@@ -1,0 +1,10 @@
+{
+  "name": "Infinite Bubble",
+  "short_name": "Bubble",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#04031a",
+  "theme_color": "#04031a",
+  "icons": [{ "src": "img/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

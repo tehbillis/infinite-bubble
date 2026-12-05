@@ -1,3 +1,53 @@
 # Infinite Bubble
 
-An astrology-themed, mobile-first bubble shooter.
+A spooky, cosy, astrology-themed bubble shooter for the browser. Built mobile-first, and it also plays well on tablets and desktops. No accounts, no build step and no dependencies: it's plain HTML, CSS and JavaScript.
+
+## Play locally
+
+```sh
+python3 -m http.server 8000
+# then open http://localhost:8000
+```
+
+Opening `index.html` directly also works.
+
+## What's in it
+
+- **Endless campaign.** Each 10-level chapter belongs to a zodiac sign and ends with a *Full Moon* boss. After Pisces the zodiac cycles round again (Aries II…), so the levels never run out.
+- **Two kinds of sky.** *Still skies* fit on one screen. *Tall skies* reveal more of the board as you clear the lower orbs.
+- **Goals.** Either clear every orb, or free the trapped familiars (owls, black cats, butterflies or bats, depending on the theme) by dropping them.
+- **Obstacles.** Tombstones can't be matched and have to be dropped. On some levels a *veil* pushes the whole sky down every few casts.
+- **Star Forge.** A level builder that makes random levels at Gentle, Mystic, Wicked or Nightmare difficulty. Every *cosmic code* (e.g. `K7Q2M`) builds the same level each time, so codes can be shared.
+- **Earned powerups.** Comet, Moon Bomb, Prism Orb and Crystal Ball are brewed in the Apothecary with stardust ✨. Stardust is earned by winning levels, popping golden orbs and drawing the Daily Fortune. Using a powerup doesn't spend a cast.
+- **Cosmic Meter.** Every orb cleared fills the arc around the launcher. When it's full you get a free powerup. Win streaks start the next level with the meter pre-charged.
+- **Lives.** Each player has 5 lives, and one regenerates every 5 minutes. A life is lost only when a level is lost (or abandoned after the first cast).
+- **Daily Fortune & horoscope.** Draw one tarot card a day for rewards that grow with your streak. A daily horoscope for your sign appears on the home screen.
+- **Themes.** Midnight Zodiac, Haunted Hollow, Crystal Tarot and Blood Moon. Each theme restyles the orbs, the animated sky, the UI and the words of praise. Orbs differ by symbol as well as colour, so the game stays playable for colour-blind players.
+- **Players.** Like Memory Snap 2: pick who's playing, or create a player with a name and a zodiac sign. Progress is saved in the browser (`localStorage`).
+
+## How levels are balanced
+
+Levels are generated from a seed (`js/levels.js`). A small bot (`js/solver.js`) then plays each new level, and the casts allowed and the star thresholds come from how many casts the bot needed. This keeps difficulty consistent across endless random layouts, and if the bot can't solve a layout it gets re-rolled.
+
+Calibration for the first 300 campaign levels is pre-computed in `js/calibration.js`, so phones don't need to run it. Later levels and Star Forge levels are calibrated when they're generated.
+
+```sh
+node tools/sim.js 1 100 3      # weaker and stronger bots play levels 1-100; shows win rates and stars
+node tools/sim.js forge        # the same for each Star Forge difficulty
+node tools/sim.js bake 300     # regenerate js/calibration.js (do this after changing levels/board/solver)
+```
+
+## Code map
+
+| File | What it does |
+| --- | --- |
+| `js/board.js` | Hex grid, matching, floating detection and shot tracing (pure logic) |
+| `js/levels.js` | Campaign and Star Forge level generation, plus calibration |
+| `js/solver.js` | The bot used for calibration and `tools/sim.js` |
+| `js/game.js` | Aiming, flight, scoring, powerups and all in-game animation |
+| `js/render.js` | Cached orb sprites and the animated sky |
+| `js/themes.js` | Theme definitions |
+| `js/storage.js` | Players, lives, stardust, powerups and daily rewards |
+| `js/audio.js` | Synthesised sound effects and music (Web Audio, no files) |
+| `js/content.js` | Horoscopes, tarot fortunes and tutorial tips |
+| `js/ui.js` | Screens, menus, modals and boot |

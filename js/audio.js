@@ -1,0 +1,157 @@
+'use strict';
+// All sound is synthesised with the Web Audio API: no audio files to load.
+
+const Sound = {
+  ctx: null,
+  master: null,
+  sfxGain: null,
+  musicGain: null,
+  enabled: true,
+  musicOn: true,
+  musicTimer: null,
+  musicStep: 0,
+
+  // Must be called from a user gesture (browsers block audio until then).
+  unlock() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = 0.8;
+      this.master.connect(this.ctx.destination);
+      this.sfxGain = this.ctx.createGain();
+      this.sfxGain.gain.value = 0.6;
+      this.sfxGain.connect(this.master);
+      this.musicGain = this.ctx.createGain();
+      this.musicGain.gain.value = 0.0;
+      // A feedback delay gives the music a dreamy, cavernous tail.
+      const delay = this.ctx.createDelay(1.5);
+      delay.delayTime.value = 0.42;
+      const fb = this.ctx.createGain();
+      fb.gain.value = 0.38;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 2200;
+      this.musicGain.connect(this.master);
+      this.musicGain.connect(delay);
+      delay.connect(lp);
+      lp.connect(fb);
+      fb.connect(delay);
+      lp.connect(this.master);
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+    this.updateMusic();
+  },
+
+  setEnabled(on) { this.enabled = on; },
+  setMusic(on) { this.musicOn = on; this.updateMusic(); },
+
+  tone({ freq = 440, type = 'sine', dur = 0.15, vol = 0.3, attack = 0.005, slide = 0, delay = 0, dest }) {
+    if (!this.ctx || !this.enabled && !dest) return;
+    const t = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    if (slide) osc.frequency.exponentialRampToValueAtTime(Math.max(30, freq * slide), t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(g);
+    g.connect(dest || this.sfxGain);
+    osc.start(t);
+    osc.stop(t + dur + 0.05);
+  },
+
+  noise({ dur = 0.2, vol = 0.2, freq = 1200, q = 1, delay = 0, type = 'bandpass' }) {
+    if (!this.ctx || !this.enabled) return;
+    const t = this.ctx.currentTime + delay;
+    const len = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const f = this.ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.value = freq;
+    f.Q.value = q;
+    const g = this.ctx.createGain();
+    g.gain.value = vol;
+    src.connect(f);
+    f.connect(g);
+    g.connect(this.sfxGain);
+    src.start(t);
+  },
+
+  // ---- Effects ----
+  shoot() { this.noise({ dur: 0.18, vol: 0.25, freq: 900, q: 0.8 }); this.tone({ freq: 520, slide: 1.8, dur: 0.12, vol: 0.08, type: 'triangle' }); },
+  bounce() { this.tone({ freq: 900, dur: 0.05, vol: 0.06, type: 'square' }); },
+  land() { this.tone({ freq: 220, slide: 0.6, dur: 0.1, vol: 0.15, type: 'sine' }); },
+  pop(i = 0, combo = 0) {
+    const scale = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+    const semi = scale[Math.min(scale.length - 1, i)] + Math.min(12, combo * 2);
+    const f = 523.25 * Math.pow(2, semi / 12);
+    this.tone({ freq: f, dur: 0.12, vol: 0.18, type: 'sine', slide: 1.5 });
+    this.tone({ freq: f * 2, dur: 0.08, vol: 0.05, type: 'triangle' });
+  },
+  drop(i = 0) { this.tone({ freq: 1200 - Math.min(i, 20) * 30, slide: 0.5, dur: 0.25, vol: 0.06, type: 'sine', delay: i * 0.025 }); },
+  chime(n = 0) {
+    const notes = [659.25, 783.99, 987.77, 1174.66, 1318.5];
+    this.tone({ freq: notes[n % notes.length], dur: 0.6, vol: 0.14, type: 'sine' });
+    this.tone({ freq: notes[n % notes.length] * 2, dur: 0.4, vol: 0.04, type: 'sine' });
+  },
+  star(i) { this.tone({ freq: [784, 988, 1318][i] || 1318, dur: 0.5, vol: 0.2, type: 'triangle' }); this.tone({ freq: ([784, 988, 1318][i] || 1318) * 1.5, dur: 0.6, vol: 0.06, delay: 0.05 }); },
+  click() { this.tone({ freq: 660, dur: 0.05, vol: 0.08, type: 'triangle' }); },
+  swap() { this.tone({ freq: 400, slide: 1.6, dur: 0.1, vol: 0.1, type: 'sine' }); },
+  powerup() { [0, 4, 7, 12].forEach((s, i) => this.tone({ freq: 440 * Math.pow(2, s / 12), dur: 0.25, vol: 0.12, type: 'triangle', delay: i * 0.06 })); },
+  boom() { this.noise({ dur: 0.6, vol: 0.5, freq: 200, q: 0.5, type: 'lowpass' }); this.tone({ freq: 120, slide: 0.3, dur: 0.5, vol: 0.3 }); },
+  comet() { this.noise({ dur: 0.8, vol: 0.3, freq: 2000, q: 0.4 }); this.tone({ freq: 300, slide: 4, dur: 0.6, vol: 0.1, type: 'sawtooth' }); },
+  spirit() { [0, 5, 9, 12].forEach((s, i) => this.tone({ freq: 660 * Math.pow(2, s / 12), dur: 0.3, vol: 0.09, type: 'sine', delay: i * 0.07 })); },
+  praise() { [0, 4, 7, 11, 14].forEach((s, i) => this.tone({ freq: 392 * Math.pow(2, s / 12), dur: 0.35, vol: 0.1, type: 'triangle', delay: i * 0.05 })); },
+  descend() { this.tone({ freq: 110, slide: 0.7, dur: 0.6, vol: 0.25, type: 'sawtooth' }); this.noise({ dur: 0.5, vol: 0.15, freq: 300, type: 'lowpass' }); },
+  win() {
+    [0, 4, 7, 12, 16, 19, 24].forEach((s, i) => this.tone({ freq: 392 * Math.pow(2, s / 12), dur: 0.5, vol: 0.13, type: 'triangle', delay: i * 0.09 }));
+  },
+  lose() { [0, -3, -7, -12].forEach((s, i) => this.tone({ freq: 330 * Math.pow(2, s / 12), dur: 0.6, vol: 0.12, type: 'sine', delay: i * 0.22 })); },
+  coin(i = 0) { this.tone({ freq: 1568, dur: 0.08, vol: 0.07, type: 'square', delay: i * 0.04 }); this.tone({ freq: 2093, dur: 0.12, vol: 0.06, type: 'square', delay: i * 0.04 + 0.05 }); },
+  flip() { this.noise({ dur: 0.15, vol: 0.2, freq: 3000, q: 1 }); },
+
+  // ---- Music: a slow, slightly eerie music-box loop in A minor. ----
+  updateMusic() {
+    if (!this.ctx) return;
+    const want = this.musicOn;
+    this.musicGain.gain.setTargetAtTime(want ? 0.22 : 0, this.ctx.currentTime, 0.5);
+    if (want && !this.musicTimer) {
+      this.musicTimer = setInterval(() => this.musicTick(), 300);
+    } else if (!want && this.musicTimer) {
+      clearInterval(this.musicTimer);
+      this.musicTimer = null;
+    }
+  },
+
+  musicTick() {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    // Chord roots: Am, F, C, E (with a spooky major-third E for tension).
+    const chords = [[57, 60, 64, 69], [53, 57, 60, 65], [48, 55, 60, 64], [52, 56, 59, 64]];
+    const step = this.musicStep++;
+    const chord = chords[Math.floor(step / 16) % chords.length];
+    const midi = n => 440 * Math.pow(2, (n - 69) / 12);
+    const pattern = [0, 2, 1, 3, 2, 1, 3, 2];
+    if (step % 2 === 0) {
+      const note = chord[pattern[(step / 2) % pattern.length]] + 12;
+      this.tone({ freq: midi(note), dur: 1.2, vol: 0.12, type: 'sine', attack: 0.01, dest: this.musicGain });
+      this.tone({ freq: midi(note) * 3, dur: 0.4, vol: 0.015, type: 'sine', dest: this.musicGain });
+    }
+    if (step % 16 === 0) {
+      this.tone({ freq: midi(chord[0] - 12), dur: 4.6, vol: 0.09, type: 'triangle', attack: 0.8, dest: this.musicGain });
+      this.tone({ freq: midi(chord[2] - 12), dur: 4.6, vol: 0.05, type: 'sine', attack: 1.2, dest: this.musicGain });
+    }
+  },
+};
+
+const Haptics = {
+  enabled: true,
+  buzz(ms) { if (this.enabled && navigator.vibrate) navigator.vibrate(ms); },
+};
