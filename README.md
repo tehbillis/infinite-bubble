@@ -20,7 +20,7 @@ Opening `index.html` directly also works.
 - **Star Forge.** A level builder that makes random levels at Gentle, Mystic, Wicked or Nightmare difficulty. Every *cosmic code* (e.g. `K7Q2M`) builds the same level each time, so codes can be shared.
 - **Earned powerups.** Comet, Moon Bomb, Prism Orb and Crystal Ball are brewed in the Apothecary with stardust ✨. Stardust is earned by winning levels, popping golden orbs and drawing the Daily Fortune. Using a powerup doesn't spend a cast.
 - **Cosmic Meter.** Every orb cleared fills the arc around the launcher. When it's full you get a free powerup. Win streaks start the next level with the meter pre-charged.
-- **Lives.** Each player has 5 lives, and one regenerates every 5 minutes. A life is lost only when a level is lost (or abandoned after the first cast).
+- **Lives.** Each player has 10 lives, and one regenerates every 5 minutes. A life is lost only when a level is lost (or abandoned after the first cast).
 - **Daily Moon Tasks.** Three small goals each day (pop 180 orbs, free 8 familiars, reach a ×4 combo…). Each pays stardust, and finishing all three earns a bonus gift.
 - **Helpful hints.** Pause for a few seconds and a suggested shot glows. On the first levels a hand shows how to drag. The lose screen shows how close you came ("Only 2 familiars left!").
 - **Daily Fortune & horoscope.** Draw one tarot card a day for rewards that grow with your streak. A daily horoscope for your sign appears on the home screen.

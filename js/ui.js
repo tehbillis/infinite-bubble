@@ -294,7 +294,7 @@ function livesModal() {
   openModal({
     title: 'Lives',
     body: el('div', {}, [
-      el('p', { style: { fontSize: '2rem', letterSpacing: '4px' }, text: '💜'.repeat(p.lives) + '🖤'.repeat(CONFIG.MAX_LIVES - p.lives) }),
+      el('p', { style: { fontSize: '1.35rem', letterSpacing: '2px' }, text: '💜'.repeat(p.lives) + '🖤'.repeat(CONFIG.MAX_LIVES - p.lives) }),
       el('p', { text: `A new life arrives every ${CONFIG.LIFE_REGEN_MS / 60000} minutes, up to ${CONFIG.MAX_LIVES}. You only lose one when a level gets the better of you.` }),
       timer,
     ]),
@@ -617,7 +617,7 @@ function failLevel() {
   openModal({
     title: 'The stars will wait',
     body: el('div', {}, [
-      el('p', { style: { fontSize: '1.8rem', letterSpacing: '4px' }, text: '💜'.repeat(p.lives) + '🖤'.repeat(CONFIG.MAX_LIVES - p.lives) }),
+      el('p', { style: { fontSize: '1.35rem', letterSpacing: '2px' }, text: '💜'.repeat(p.lives) + '🖤'.repeat(CONFIG.MAX_LIVES - p.lives) }),
       el('p', { text: p.lives ? `You have ${p.lives} ${p.lives === 1 ? 'life' : 'lives'} left. Try again?` : 'You’re out of lives for now.' }),
     ]),
     dismissable: false,

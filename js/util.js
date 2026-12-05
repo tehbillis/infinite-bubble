@@ -86,7 +86,7 @@ const U = {
 
 // Shared constants.
 const CONFIG = {
-  MAX_LIVES: 5,
+  MAX_LIVES: 10,
   LIFE_REGEN_MS: 5 * 60 * 1000,
   STORAGE_KEY: 'infiniteBubble.v1',
   PRICES: { comet: 60, bomb: 50, prism: 40, crystal: 30, moves: 30, lives: 120 },
