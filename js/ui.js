@@ -658,7 +658,13 @@ function pauseGame() {
   });
 }
 $('pauseButton').addEventListener('click', () => { Sound.click(); pauseGame(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden && App.screen === 'gameScreen') pauseGame(); });
+document.addEventListener('visibilitychange', () => {
+  Sound.setHidden(document.hidden);
+  if (document.hidden && App.screen === 'gameScreen') pauseGame();
+});
+// Some mobile browsers skip visibilitychange when the tab is backgrounded or frozen.
+window.addEventListener('pagehide', () => Sound.setHidden(true));
+window.addEventListener('pageshow', () => { if (!document.hidden) Sound.setHidden(false); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && App.screen === 'gameScreen') { if (modalOpen()) return; pauseGame(); }
   if ((e.key === ' ' || e.key === 'Tab') && App.screen === 'gameScreen' && !modalOpen()) {
