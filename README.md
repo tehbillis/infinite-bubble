@@ -58,3 +58,14 @@ node tools/sim.js bake 300     # regenerate js/calibration.js (do this after cha
 | `js/constellations.js` | Zodiac constellation star patterns |
 | `js/calibration.js` | Generated calibration table for campaign levels 1-300 |
 | `js/ui.js` | Screens, menus, modals and boot |
+
+## License
+
+© 2026 William Green. Infinite Bubble is licensed under [Creative Commons Attribution-NonCommercial 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (CC BY-NC 4.0). See [LICENSE](LICENSE).
+
+You're welcome to fork, change and share it, as long as you:
+
+- **Credit it:** "Infinite Bubble by William Green", with a link to this repository, and say if you changed it.
+- **Don't use it commercially:** no selling it or making money from it without my permission.
+
+For commercial use, get in touch through GitHub.
