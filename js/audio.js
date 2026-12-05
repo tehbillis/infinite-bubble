@@ -44,6 +44,18 @@ const Sound = {
     this.updateMusic();
   },
 
+  // Called when the page is hidden or shown (switching apps, locking the
+  // phone, minimising the browser): suspend all audio so music stops, then
+  // pick up again on return.
+  setHidden(hidden) {
+    if (!this.ctx) return;
+    if (hidden) {
+      if (this.ctx.state === 'running') this.ctx.suspend();
+    } else if (this.ctx.state === 'suspended') {
+      this.ctx.resume();
+    }
+  },
+
   setEnabled(on) { this.enabled = on; },
   setMusic(on) { this.musicOn = on; this.updateMusic(); },
 

@@ -292,7 +292,8 @@ const Sky = {
     g.fillRect(0, 0, sw, sh);
     const mix = mk(sw, sh);
     // The moon stays crisp as its own sprite.
-    const mr = Math.min(w, h) * 0.07 + 18;
+    const portrait = h > w;
+    const mr = portrait ? Math.min(w, h) * 0.055 + 12 : Math.min(w, h) * 0.07 + 18;
     const ms = Math.ceil(mr * 8);
     const moon = mk(ms, ms), m = moon.getContext('2d');
     const mx = ms / 2, my = ms / 2;
@@ -312,7 +313,8 @@ const Sky = {
       m.fill();
     });
     this.layers = {
-      base, mix, moon, moonX: w * 0.82 - ms / 2, moonY: h * 0.13 - ms / 2,
+      base, mix, moon,
+      moonX: w * (portrait ? 0.86 : 0.82) - ms / 2, moonY: h * (portrait ? 0.05 : 0.13) - ms / 2,
       nebulae: th.nebula.map(col => radial(col)),
       fog: radial('rgba(200,255,220,1)', 64),
       glow: radial('rgba(255,255,255,1)', 32),
