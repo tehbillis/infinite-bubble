@@ -16,7 +16,23 @@ Opening `index.html` directly also works.
 - **Endless campaign.** Each 10-level chapter belongs to a zodiac sign and ends with a *Full Moon* boss. After Pisces the zodiac cycles round again (Aries II…), so the levels never run out.
 - **Two kinds of sky.** *Still skies* fit on one screen. *Tall skies* reveal more of the board as you clear the lower orbs.
 - **Goals.** Either clear every orb, or free the trapped familiars (owls, black cats, butterflies or bats, depending on the theme) by dropping them.
-- **Obstacles.** Tombstones can't be matched and have to be dropped. On some levels a *veil* pushes the whole sky down every few casts. From level 41 the campaign adds *thorn-locked orbs* (they can't match until a pop right next to them breaks the thorns), and from level 81 *shifting orbs* (a rainbow halo; they change colour after every cast). Star Forge's Wicked and Nightmare skies use both.
+- **Obstacles.** Tombstones can't be matched and have to be dropped. On some levels a *veil* pushes the whole sky down every few casts. Then the campaign introduces a new special orb every 10–20 levels, each on its own first level with a tip, and mixes them into later levels (one kind at a time until level 150, two until 300, then three):
+
+  | From | Obstacle | How it works |
+  | --- | --- | --- |
+  | 31 | 💎 Crystal | An icy shell stops the orb matching. Land a cast beside it to crack it (some take two hits). |
+  | 41 | 🌿 Thorns | Can't match until a pop right beside it breaks the thorns. |
+  | 61 | 🌫️ Veiled | Its colour is hidden until a pop beside it lifts the veil. |
+  | 81 | 🌈 Shifting | Changes to the next colour after every cast. |
+  | 101 | ⏳ Hourglass | Pop or drop it within 8 casts for +3 casts, or it turns to stone. |
+  | 121 | 🧿 Hex | Land beside it without popping anything and your next orb changes colour. |
+  | 141 | 🧪 Cauldron | Fills from pops beside it; after three it boils over into a free Prism Orb. |
+  | 161 | 🪞 Lunar mirror | Shots glance off it. The aim guide shows the bounce. |
+  | 181 | 🍄 Nightshade | Spreads into a neighbouring orb every 3 casts; pops beside it make it wither. |
+  | 201 | 🦇 Wandering | Hops to a new spot after every cast. |
+  | 221 | 🌑 Eclipse | Every 7 casts the sky goes dark and the aim guide shrinks until you free the sun orb. |
+
+  Star Forge uses them too: Mystic gets one gentle kind, Wicked thorns plus two others, Nightmare thorns, shifting orbs and three others.
 - **Skill shots.** A shot lined up dead centre on the seam between two touching orbs slips through into the empty pocket behind them, for bonus points.
 - **Star Forge.** A level builder that makes random levels at Gentle, Mystic, Wicked or Nightmare difficulty. Wicked and Nightmare also trim the casts the bot would allow. Every *cosmic code* (e.g. `K7Q2M`) builds the same level each time, so codes can be shared.
 - **Earned powerups.** Comet, Moon Bomb, Prism Orb and Crystal Ball are brewed in the Apothecary with stardust ✨. Stardust is earned by winning levels, popping golden orbs and drawing the Daily Fortune. Using a powerup doesn't spend a cast. Tap the little orb beside the launcher to *bank* a loaded powerup (including a Cosmic Charge) and keep casting orbs; tap again to bring it back.
@@ -38,7 +54,7 @@ Calibration for the first 300 campaign levels is pre-computed in `js/calibration
 
 ```sh
 node tools/sim.js 1 100 3      # weaker and stronger bots play levels 1-100; shows win rates and stars
-node tools/sim.js forge        # the same for each Star Forge difficulty
+node tools/sim.js forge        # the same for each Star Forge difficulty (N=12 for more skies)
 node tools/sim.js bake 300     # regenerate js/calibration.js (do this after changing levels/board/solver)
 ```
 

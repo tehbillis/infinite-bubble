@@ -54,6 +54,9 @@ class Game {
     this.loadedFree = false; // true when it came from the Cosmic Meter
     this.banked = null; // { id, free }: a powerup parked in the "next" slot
     this.skillShots = 0;
+    this.board.shadeClock = 0;
+    this.eclipse = false; // the sky is dark until the sun orb is freed
+    this.sinceEclipse = 0;
     this.proj = null;
     this.pops = [];
     this.falls = [];
@@ -295,7 +298,7 @@ class Game {
     this.proj = {
       points: res.points, total, dist: 0, seg: 1,
       x: this.shooterX, y: this.shooterY, kind, color: this.current.color,
-      cell: res.cell, hits: res.hits || [], trail: [], slips: res.slips || [],
+      cell: res.cell, hits: res.hits || [], trail: [], slips: res.slips || [], mirrors: res.mirrors || [],
     };
     if (this.loaded) {
       if (!this.loadedFree) { this.hooks.onPowerupUsed(this.loaded); this.powerupsUsed++; }
@@ -330,6 +333,13 @@ class Game {
       i++;
     }
     if (i !== p.seg && i < p.points.length) { Sound.bounce(); p.seg = i; }
+    while (p.mirrors.length && Math.hypot(p.mirrors[0].x - p.x, p.mirrors[0].y - p.y) < GRID.R) {
+      const m = p.mirrors.shift();
+      const o = this.board.get(m.cell[0], m.cell[1]);
+      if (o) { o.vx += (m.x - this.board.x(m.cell[0], m.cell[1])) * -4; o.flash = 1; }
+      this.burst(m.x, m.y, '#e8f4ff', 10, 200);
+      Sound.tone({ freq: 1400, slide: 1.4, dur: 0.12, vol: 0.08, type: 'triangle' });
+    }
     while (p.slips.length && Math.hypot(p.slips[0].x - p.x, p.slips[0].y - p.y) < GRID.R) {
       const sl = p.slips.shift();
       p.slipped = (p.slipped || 0) + 1;
@@ -357,6 +367,7 @@ class Game {
     let popped = [];
     let originX = p.x, originY = p.y;
     const before = { freed: this.freed, stardust: this.stardust };
+    let contact = null;
     let poppedCount = 0;
 
     p.slipped = (p.slipped || 0) + p.slips.length; // any not yet reached
@@ -381,6 +392,15 @@ class Game {
       board.set(r, c, orb);
       originX = board.x(r, c); originY = board.y(r) + off;
       this.impact(originX, originY, p.x, p.y);
+      // Crystal shells beside the landing spot crack (and may shatter).
+      contact = board.contact(p.cell);
+      for (const [cr, cc] of contact.cracked.concat(contact.shattered)) {
+        const x = board.x(cr, cc), y = board.y(cr) + off;
+        const gone = !board.get(cr, cc).crystal;
+        this.burst(x, y, '#dff6ff', gone ? 16 : 6, gone ? 240 : 120);
+        if (gone) this.parts.push({ type: 'ring', x, y, r0: GRID.R * 0.7, r1: GRID.R * 1.9, life: 0.3, max: 0.3, color: '#dff6ff', width: 3 });
+        Sound.tone({ freq: gone ? 2200 : 1700, slide: 0.7, dur: 0.1, vol: 0.07, type: 'square' });
+      }
       if (p.kind === 'prism') {
         const colors = [...new Set(board.neighbors(r, c).map(([a, b]) => board.get(a, b)).filter(o => o && o.color >= 0).map(o => o.color))];
         const union = new Map();
@@ -407,14 +427,29 @@ class Game {
       else Sound.land();
     }
 
-    // Pops break the thorns on locked orbs next to them.
+    // Pops break thorns, lift veils, wither nightshade and fill cauldrons beside them.
     if (popped.length) {
-      for (const [r, c] of board.unlockAround(popped)) {
-        const x = board.x(r, c), y = board.y(r) + off;
-        this.burst(x, y, '#b7f08a', 10, 160);
-        this.parts.push({ type: 'ring', x, y, r0: GRID.R * 0.8, r1: GRID.R * 1.8, life: 0.35, max: 0.35, color: '#b7f08a', width: 3 });
-        const o = board.get(r, c);
-        if (o) o.s = 1.2;
+      const re = board.reactAround(popped);
+      const fx = (cells, color) => {
+        for (const [r, c] of cells) {
+          const x = board.x(r, c), y = board.y(r) + off;
+          this.burst(x, y, color, 10, 160);
+          this.parts.push({ type: 'ring', x, y, r0: GRID.R * 0.8, r1: GRID.R * 1.8, life: 0.35, max: 0.35, color, width: 3 });
+          const o = board.get(r, c);
+          if (o) o.s = 1.2;
+        }
+      };
+      fx(re.unlocked, '#b7f08a');
+      fx(re.unveiled, '#e6dcff');
+      if (re.withered.length) {
+        fx(re.withered, '#c58cff');
+        poppedCount += this.popCells(re.withered, 0.1, true);
+        this.floatText(originX, originY - 62, 'Nightshade withers!', '#d9b8ff', 15);
+      }
+      if (re.overflow.length) {
+        fx(re.overflow, '#7dffb0');
+        poppedCount += this.popCells(re.overflow, 0.1, true);
+        for (let i = 0; i < re.overflow.length; i++) this.spillCauldron();
       }
     }
 
@@ -422,6 +457,9 @@ class Game {
     const floating = board.floating();
     const droppedCount = this.dropCells(floating, poppedCount ? 0.12 + Math.min(poppedCount, 12) * POP_STAGGER : 0.05);
     board.trim();
+
+    // Touched a hex orb without popping anything: the next orb is cursed.
+    if (contact && contact.hexed && !poppedCount) this.curse();
 
     const cleared = poppedCount + droppedCount;
     const success = poppedCount > 0;
@@ -468,10 +506,38 @@ class Game {
       }
     }
 
-    // Shifting orbs take their next colour.
+    // End of the cast: hourglasses tick, nightshade spreads, shifting orbs
+    // recolour and wandering orbs hop.
     const inPlay = this.presentColors(false);
-    if (this.board.shiftColors(this.level.palette.filter(k => inPlay.has(k)))) {
-      this.board.eachCell((r, c, o) => { if (o.shift) o.s = 0.8; });
+    const eoc = board.endOfCast(Math.random, this.level.palette.filter(k => inPlay.has(k)));
+    if (eoc.shifted) board.eachCell((r, c, o) => { if (o.shift) o.s = 0.8; });
+    for (const [r, c] of eoc.petrified) {
+      const x = board.x(r, c), y = board.y(r) + off;
+      this.burst(x, y, '#bdb6cf', 14, 160);
+      this.floatText(x, y - 20, 'Too late…', '#bdb6cf', 14);
+      Sound.tone({ freq: 160, slide: 0.6, dur: 0.4, vol: 0.18, type: 'triangle' });
+    }
+    for (const [r, c] of eoc.spread) {
+      const x = board.x(r, c), y = board.y(r) + off;
+      const o = board.get(r, c);
+      o.s = 0.5;
+      this.burst(x, y, '#9a5cff', 16, 140);
+      this.floatText(x, y - 20, 'Nightshade spreads!', '#c58cff', 14);
+      Sound.tone({ freq: 140, slide: 1.3, dur: 0.35, vol: 0.16, type: 'sawtooth' });
+    }
+    for (const [[fr, fc], [tr, tc]] of eoc.hops) {
+      const o = board.get(tr, tc);
+      o.wx += board.x(fr, fc) - board.x(tr, tc);
+      o.wy += board.y(fr) - board.y(tr);
+      o.vy -= 120;
+      Sound.tone({ freq: 900, slide: 1.5, dur: 0.08, vol: 0.05, type: 'sine' });
+    }
+    if (eoc.spread.length || eoc.petrified.length) this.aim.trace = null;
+
+    // Eclipse: every few casts the sky goes dark until the sun orb is freed.
+    if (this.level.eclipseEvery) {
+      if (this.eclipse && !board.count(o => o.sun)) this.endEclipse();
+      else if (!this.eclipse && ++this.sinceEclipse >= this.level.eclipseEvery && !this.objectiveMet()) this.startEclipse();
     }
 
     // The veil descends.
@@ -499,6 +565,7 @@ class Game {
       n++;
       if (o.kind === 'spirit') this.freeSpirit(board.x(r, c), board.y(r) + off);
       if (o.kind === 'star') this.collectStar(board.x(r, c), board.y(r) + off);
+      this.orbLeaves(o, board.x(r, c), board.y(r) + off);
       this.pops.push({ o, x: board.x(r, c), y: board.y(r) + off, delay: baseDelay + i * POP_STAGGER, t: 0, i, started: false });
     });
     return n;
@@ -515,6 +582,7 @@ class Game {
       const x = board.x(r, c), y = board.y(r) + off;
       if (o.kind === 'spirit') this.freeSpirit(x, y, baseDelay + 0.2);
       if (o.kind === 'star') this.collectStar(x, y);
+      this.orbLeaves(o, x, y);
       this.falls.push({ o, x, y, vx: (Math.random() - 0.5) * 160, vy: -60 - Math.random() * 120, rot: 0, vr: (Math.random() - 0.5) * 8, delay: baseDelay + Math.random() * 0.08, bounced: false, life: 1 });
     }
     if (n) for (let i = 0; i < Math.min(n, 10); i++) Sound.drop(i);
@@ -555,6 +623,65 @@ class Game {
     Sound.descend();
     Haptics.buzz(40);
     this.showBanner('The veil descends…', 0, this.theme.ui.danger);
+  }
+
+  // A hex orb was touched without a pop: the orb now in the launcher turns
+  // into a random colour (often not the one you wanted).
+  curse() {
+    const colors = [...this.presentColors(false).keys()];
+    const pool = colors.length ? colors : this.level.palette;
+    const others = pool.filter(k => k !== this.current.color);
+    this.current = { kind: 'n', color: U.pick(Math.random, others.length ? others : pool), cursed: true };
+    this.burst(this.shooterX, this.shooterY, '#b45cff', 22, 200);
+    this.floatText(this.shooterX, this.shooterY - 56, 'Hexed!', '#d38cff', 18);
+    Sound.tone({ freq: 300, slide: 0.5, dur: 0.4, vol: 0.15, type: 'sawtooth' });
+    Haptics.buzz(30);
+  }
+
+  // A cauldron boiled over: a free Prism Orb, loaded or banked.
+  spillCauldron() {
+    let where = null;
+    if (!this.loaded) { this.loaded = 'prism'; this.loadedFree = true; where = 'launcher'; }
+    else if (!this.banked) { this.banked = { id: 'prism', free: true }; where = 'bank'; }
+    this.showBanner(where ? 'The cauldron overflows!' : 'Cauldron overflows… but your hands are full', 1, '#7dffb0');
+    if (where) this.burst(where === 'launcher' ? this.shooterX : this.nextX, where === 'launcher' ? this.shooterY : this.nextY, '#7dffb0', 24, 220);
+    Sound.powerup();
+  }
+
+  startEclipse() {
+    const off = this.offsetY();
+    const pool = this.board.cells().filter(([r, , o]) => o.kind === 'n' && o.color >= 0 && !o.lock && !o.crystal && this.board.y(r) + off > GRID.R);
+    if (!pool.length) return;
+    // Prefer an orb near the bottom so the sun is within reach.
+    const low = Math.max(...pool.map(([r]) => r));
+    const near = pool.filter(([r]) => r >= low - 3);
+    U.pick(Math.random, near)[2].sun = true;
+    this.eclipse = true;
+    this.sinceEclipse = 0;
+    this.showBanner('Eclipse!', 1, '#ffb347');
+    Sound.descend();
+    Haptics.buzz(40);
+  }
+
+  endEclipse() {
+    this.eclipse = false;
+    this.sinceEclipse = 0;
+    this.board.eachCell((r, c, o) => { o.sun = false; });
+    this.showBanner('The sun returns!', 1, '#ffd34d');
+    Sky.excitement = 0.8;
+    Sound.praise();
+  }
+
+  // An orb is leaving the board (popped or dropped): hourglass and sun rewards.
+  orbLeaves(o, x, y) {
+    if (o.veil) o.veil = false; // show its true colour as it goes
+    if (o.timer > 0 && !this.won) {
+      o.timer = 0;
+      this.shots += HOURGLASS_BONUS;
+      this.floatText(x, y - 30, `+${HOURGLASS_BONUS} casts ⏳`, '#ffe9a0', 18);
+      Sound.coin();
+    }
+    o.sun = false; // the eclipse check at the end of the cast sees it's gone
   }
 
   // Jiggle orbs near an impact.
@@ -909,6 +1036,9 @@ class Game {
 
   orbColor(o) {
     if (o.kind === 'stone') return '#bdb6cf';
+    if (o.kind === 'mirror') return '#e8f4ff';
+    if (o.kind === 'shade') return '#9a5cff';
+    if (o.kind === 'cauldron') return '#7dffb0';
     if (o.kind === 'spirit') return '#ffffff';
     if (o.color >= 0) return this.theme.orbs[o.color].fill;
     return '#ffffff';
@@ -935,9 +1065,16 @@ class Game {
   drawOrb(o, x, y, scale = 1, alpha = 1, rot = 0) {
     let s = scale;
     if (o.kind === 'spirit') { y += Math.sin(this.t * 3 + o.ph) * 1.5; s *= 1 + Math.sin(this.t * 4 + o.ph) * 0.03; }
-    this.drawSprite(Sprites.orbKey(o), x, y, s, alpha, rot);
+    if (o.kind === 'mirror' || o.kind === 'shade' || o.kind === 'cauldron') { this.drawBlocker(o, x, y, s, alpha); return; }
+    if (o.wander) this.drawWings(x, y, s, alpha, o.ph || 0);
+    if (o.veil) this.drawVeil(x, y, s, alpha, o.ph || 0);
+    else this.drawSprite(Sprites.orbKey(o), x, y, s, alpha, rot);
+    if (o.crystal) this.drawCrystal(x, y, s, alpha, o.crystal);
     if (o.lock) this.drawThorns(x, y, s, alpha, o.ph || 0);
     if (o.shift) this.drawShift(x, y, s, alpha);
+    if (o.hex) this.drawHex(x, y, s, alpha);
+    if (o.timer > 0) this.drawTimer(x, y, s, alpha, o.timer);
+    if (o.cursed) this.drawHex(x, y, s * 0.8, alpha * 0.8);
     if (o.kind === 'star') {
       this.drawSprite('star', x, y, s * (1 + Math.sin(this.t * 5 + o.ph) * 0.05), alpha);
       const g = this.ctx;
@@ -948,6 +1085,199 @@ class Game {
         this.sparkle(x + Math.cos(ang) * GRID.R * 0.95, y + Math.sin(ang) * GRID.R * 0.95, 4);
       }
     }
+  }
+
+  // Mirrors, nightshade and cauldrons: drawn by hand (there are only a few).
+  drawBlocker(o, x, y, s, alpha) {
+    const g = this.ctx, R = GRID.R * s;
+    g.save();
+    g.globalAlpha = alpha;
+    g.translate(x, y);
+    if (o.kind === 'mirror') {
+      // A silvered lunar disc with a crescent and a moving glint.
+      const grad = g.createRadialGradient(-R * 0.3, -R * 0.35, R * 0.1, 0, 0, R);
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.5, '#c9d6ea');
+      grad.addColorStop(1, '#5d6b8a');
+      g.fillStyle = grad;
+      g.beginPath(); g.arc(0, 0, R * 0.95, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#f4f8ff'; g.lineWidth = 2.2 * s;
+      g.stroke();
+      g.fillStyle = 'rgba(40,50,90,0.55)';
+      g.beginPath(); g.arc(R * 0.08, 0, R * 0.5, 0, Math.PI * 2); g.arc(R * 0.28, -R * 0.08, R * 0.44, 0, Math.PI * 2, true); g.fill('evenodd');
+      const k = (this.t * 0.6 + (o.ph || 0)) % 2;
+      if (k < 1 || o.flash > 0) {
+        g.globalAlpha = alpha * (o.flash > 0 ? o.flash : Math.sin(k * Math.PI) * 0.8);
+        g.strokeStyle = '#ffffff'; g.lineWidth = 3 * s;
+        g.beginPath(); g.moveTo(-R * 0.6, R * 0.2); g.lineTo(-R * 0.1, -R * 0.55); g.stroke();
+      }
+      if (o.flash > 0) o.flash = Math.max(0, o.flash - 0.05);
+    } else if (o.kind === 'shade') {
+      // Nightshade: a dark, pulsing berry with leaves.
+      const pulse = 1 + Math.sin(this.t * 3 + (o.ph || 0)) * 0.04;
+      const grad = g.createRadialGradient(-R * 0.3, -R * 0.3, R * 0.1, 0, 0, R);
+      grad.addColorStop(0, '#b07cff');
+      grad.addColorStop(0.55, '#4a1d8f');
+      grad.addColorStop(1, '#14052e');
+      g.fillStyle = grad;
+      g.beginPath(); g.arc(0, 0, R * 0.92 * pulse, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#3fae5a';
+      for (const a of [-2.2, -1.6, -1.0]) {
+        g.save(); g.rotate(a + Math.PI / 2);
+        g.beginPath(); g.ellipse(0, -R * 0.78, R * 0.16, R * 0.38, 0, 0, Math.PI * 2); g.fill();
+        g.restore();
+      }
+      g.fillStyle = 'rgba(255,255,255,0.35)';
+      g.beginPath(); g.arc(-R * 0.3, -R * 0.25, R * 0.18, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#e9d6ff';
+      g.font = `700 ${R * 0.8}px Nunito, system-ui, sans-serif`;
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('☠︎', 0, R * 0.12);
+    } else {
+      // Cauldron: an iron pot whose brew rises as it fills.
+      const fill = (o.charge || 0) / CAULDRON_FULL;
+      g.fillStyle = '#1d1a26';
+      g.beginPath(); g.arc(0, R * 0.1, R * 0.88, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#6c6680'; g.lineWidth = 2 * s; g.stroke();
+      g.save();
+      g.beginPath(); g.arc(0, R * 0.1, R * 0.78, 0, Math.PI * 2); g.clip();
+      const top = R * 0.88 - fill * R * 1.4;
+      g.fillStyle = '#3ddc84';
+      g.fillRect(-R, top + Math.sin(this.t * 4) * 1.5, R * 2, R * 2);
+      g.restore();
+      g.fillStyle = '#2a2633';
+      g.fillRect(-R * 0.95, -R * 0.6, R * 1.9, R * 0.28);
+      for (let i = 0; i < 2; i++) {
+        const k = (this.t * 0.8 + i * 0.5 + (o.ph || 0)) % 1;
+        g.globalAlpha = alpha * (1 - k) * (0.4 + fill * 0.6);
+        g.fillStyle = '#7dffb0';
+        g.beginPath(); g.arc((i ? 0.3 : -0.25) * R, -R * 0.7 - k * R * 0.8, R * (0.12 + 0.1 * k), 0, Math.PI * 2); g.fill();
+      }
+      g.globalAlpha = alpha;
+      g.fillStyle = '#ffffff';
+      g.font = `800 ${R * 0.55}px Nunito, system-ui, sans-serif`;
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(`${o.charge || 0}/${CAULDRON_FULL}`, 0, R * 0.42);
+    }
+    g.restore();
+  }
+
+  // Veiled orb: swirling mist hides its colour.
+  drawVeil(x, y, s, alpha, ph) {
+    const g = this.ctx, R = GRID.R * s;
+    g.save();
+    g.globalAlpha = alpha;
+    g.translate(x, y);
+    const grad = g.createRadialGradient(-R * 0.3, -R * 0.35, R * 0.1, 0, 0, R);
+    grad.addColorStop(0, '#f2ecff');
+    grad.addColorStop(0.6, '#9b92b8');
+    grad.addColorStop(1, '#4b4466');
+    g.fillStyle = grad;
+    g.beginPath(); g.arc(0, 0, R * 0.95, 0, Math.PI * 2); g.fill();
+    g.rotate(this.t * 0.8 + ph);
+    g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 2 * s;
+    for (let i = 0; i < 3; i++) {
+      g.rotate((Math.PI * 2) / 3);
+      g.beginPath(); g.arc(R * 0.25, 0, R * 0.45, -1, 1.4); g.stroke();
+    }
+    g.rotate(-(this.t * 0.8 + ph));
+    g.fillStyle = 'rgba(60,40,100,0.85)';
+    g.font = `900 ${R}px Nunito, system-ui, sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('?', 0, R * 0.08);
+    g.restore();
+  }
+
+  // Crystal shell: faceted ice over the orb; cracks show when it has 1 hit left.
+  drawCrystal(x, y, s, alpha, hp) {
+    const g = this.ctx, R = GRID.R * s;
+    g.save();
+    g.globalAlpha = alpha;
+    g.translate(x, y);
+    g.fillStyle = hp > 1 ? 'rgba(220,245,255,0.5)' : 'rgba(220,245,255,0.32)';
+    g.strokeStyle = 'rgba(240,252,255,0.95)';
+    g.lineWidth = 2 * s;
+    g.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+      g[i ? 'lineTo' : 'moveTo'](Math.cos(a) * R * 1.02, Math.sin(a) * R * 1.02);
+    }
+    g.closePath(); g.fill(); g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,0.6)'; g.lineWidth = 1.2 * s;
+    g.beginPath(); g.moveTo(-R * 0.5, -R * 0.55); g.lineTo(-R * 0.1, -R * 0.2); g.lineTo(R * 0.45, -R * 0.5); g.stroke();
+    if (hp === 1) {
+      g.strokeStyle = 'rgba(255,255,255,0.95)'; g.lineWidth = 1.6 * s;
+      g.beginPath(); g.moveTo(R * 0.7, -R * 0.3); g.lineTo(R * 0.15, R * 0.05); g.lineTo(R * 0.3, R * 0.4); g.lineTo(-R * 0.2, R * 0.75);
+      g.moveTo(R * 0.15, R * 0.05); g.lineTo(-R * 0.45, R * 0.15); g.stroke();
+    }
+    g.restore();
+  }
+
+  // Hex sigil: a watching eye on the orb.
+  drawHex(x, y, s, alpha) {
+    const g = this.ctx, R = GRID.R * s;
+    g.save();
+    g.globalAlpha = alpha;
+    g.translate(x, y);
+    g.strokeStyle = '#2a0a3d'; g.lineWidth = 4 * s;
+    g.beginPath(); g.arc(0, 0, R * 0.93, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = '#d38cff'; g.lineWidth = 2 * s;
+    g.setLineDash([4 * s, 3 * s]);
+    g.lineDashOffset = -this.t * 10;
+    g.beginPath(); g.arc(0, 0, R * 0.93, 0, Math.PI * 2); g.stroke();
+    g.setLineDash([]);
+    g.fillStyle = 'rgba(30,5,50,0.75)';
+    g.beginPath(); g.ellipse(0, R * 0.05, R * 0.5, R * 0.3, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#e3b3ff';
+    const look = Math.sin(this.t * 1.3) * R * 0.15;
+    g.beginPath(); g.arc(look, R * 0.05, R * 0.16, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
+
+  // Hourglass orb: casts left before it turns to stone.
+  drawTimer(x, y, s, alpha, left) {
+    const g = this.ctx, R = GRID.R * s;
+    const urgent = left <= 2;
+    g.save();
+    g.globalAlpha = alpha;
+    g.translate(x, y);
+    g.strokeStyle = urgent ? `rgba(255,90,90,${0.6 + 0.4 * Math.sin(this.t * 10)})` : '#ffe9a0';
+    g.lineWidth = 3 * s;
+    g.beginPath(); g.arc(0, 0, R * 0.98, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * left) / HOURGLASS_CASTS); g.stroke();
+    g.fillStyle = 'rgba(25,10,45,0.85)';
+    g.beginPath(); g.arc(R * 0.55, R * 0.55, R * 0.42, 0, Math.PI * 2); g.fill();
+    g.fillStyle = urgent ? '#ff8a8a' : '#ffe9a0';
+    g.font = `900 ${R * 0.55}px Nunito, system-ui, sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(String(left), R * 0.55, R * 0.58);
+    g.font = `${R * 0.5}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+    g.fillText('⏳', -R * 0.5, -R * 0.55);
+    g.restore();
+  }
+
+  // Wandering orb: little bat wings that flap.
+  drawWings(x, y, s, alpha, ph) {
+    const g = this.ctx, R = GRID.R * s;
+    const flap = Math.sin(this.t * 9 + ph) * 0.35;
+    g.save();
+    g.globalAlpha = alpha;
+    g.translate(x, y);
+    g.fillStyle = '#2a1640';
+    g.strokeStyle = '#c9a8ff'; g.lineWidth = 1.2 * s;
+    for (const side of [-1, 1]) {
+      g.save();
+      g.scale(side, 1);
+      g.rotate(-flap);
+      g.beginPath();
+      g.moveTo(R * 0.7, -R * 0.2);
+      g.quadraticCurveTo(R * 1.3, -R * 0.9, R * 1.55, -R * 0.3);
+      g.quadraticCurveTo(R * 1.3, -R * 0.25, R * 1.25, 0);
+      g.quadraticCurveTo(R * 1.05, -R * 0.1, R * 0.95, R * 0.15);
+      g.quadraticCurveTo(R * 0.85, 0, R * 0.7, R * 0.2);
+      g.closePath(); g.fill(); g.stroke();
+      g.restore();
+    }
+    g.restore();
   }
 
   // Bramble ring over a thorn-locked orb.
@@ -1071,6 +1401,29 @@ class Game {
       const s = o.s < 1 ? U.easeOutBack(Math.min(1, o.s)) : o.s;
       this.drawOrb(o, x, y, s);
     });
+    // Eclipse: the sky goes dark; only the sun orb glows through.
+    if (this.eclipse) {
+      g.fillStyle = 'rgba(5,0,15,0.62)';
+      g.fillRect(-10, -10, this.W + 20, this.dangerY + 10);
+      board.eachCell((r, c, o) => {
+        if (!o.sun) return;
+        const x = board.x(r, c) + o.wx, y = board.y(r) + off + o.wy;
+        const pulse = 1 + Math.sin(this.t * 5) * 0.12;
+        const rg = g.createRadialGradient(x, y, GRID.R * 0.6, x, y, GRID.R * 2.6 * pulse);
+        rg.addColorStop(0, 'rgba(255,211,77,0.7)');
+        rg.addColorStop(1, 'rgba(255,140,40,0)');
+        g.fillStyle = rg;
+        g.beginPath(); g.arc(x, y, GRID.R * 2.6 * pulse, 0, Math.PI * 2); g.fill();
+        this.drawOrb(o, x, y, 1.05);
+        g.save();
+        g.translate(x, y);
+        g.rotate(this.t);
+        g.strokeStyle = '#ffd34d'; g.lineWidth = 2;
+        for (let i = 0; i < 8; i++) { g.rotate(Math.PI / 4); g.beginPath(); g.moveTo(GRID.R * 1.1, 0); g.lineTo(GRID.R * 1.45, 0); g.stroke(); }
+        g.restore();
+      });
+    }
+
     // Occasional shimmer sweeping across the field.
     const sweep = (this.t * 0.35) % 3;
     if (sweep < 1) {
@@ -1165,7 +1518,7 @@ class Game {
         acc += Math.hypot(tr.points[i].x - tr.points[i - 1].x, tr.points[i].y - tr.points[i - 1].y);
         if (i === 1) limit = acc + 150;
       }
-      limit = Math.min(limit, 520);
+      limit = Math.min(limit, this.eclipse ? 110 : 520);
     }
     const spacing = 18;
     let dist = (this.t * 60) % spacing;
