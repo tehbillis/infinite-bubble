@@ -214,6 +214,51 @@ function renderHome() {
   const lp = Levels.campaign(p.unlocked);
   $('playSub').textContent = `Level ${p.unlocked} · ${lp.title}`;
   $('fortuneBadge').hidden = !Store.dailyAvailable(p);
+  renderQuests();
+  Sky.setConstellation(sign.id);
+}
+
+function renderQuests() {
+  const p = App.player;
+  const qs = Store.quests(p);
+  const rows = qs.list.map(q => {
+    const def = QUESTS.find(d => d.id === q.id);
+    const complete = q.progress >= q.goal;
+    const reward = QUEST_REWARDS[q.tier];
+    return el('div', { class: `quest${complete ? ' complete' : ''}${q.claimed ? ' claimed' : ''}` }, [
+      el('span', { class: 'quest-icon', text: def.icon }),
+      el('div', { class: 'quest-main' }, [
+        el('p', { class: 'quest-text', text: def.text(q.goal) }),
+        el('div', { class: 'quest-bar' }, el('div', { class: 'quest-fill', style: { width: `${(q.progress / q.goal) * 100}%` } })),
+      ]),
+      q.claimed
+        ? el('span', { class: 'quest-done', text: '✓' })
+        : el('button', {
+          type: 'button', class: `btn btn-small ${complete ? 'btn-primary' : 'btn-ghost'}`, disabled: !complete,
+          onclick: () => { q.claimed = true; grant(p, { stardust: reward }); Sound.coin(); Sound.powerup(); toast(`✨ +${reward} stardust`); maybeQuestBonus(); renderHome(); },
+        }, complete ? `Claim ${reward}✨` : `${q.progress}/${q.goal}`),
+    ]);
+  });
+  const allClaimed = qs.list.every(q => q.claimed);
+  $('quests').replaceChildren(
+    el('div', { class: 'quests-head' }, [el('h3', { text: '🌙 Moon Tasks' }), el('span', { class: 'quests-sub', text: allClaimed ? 'All done! New tasks tomorrow.' : 'Finish all three for a bonus gift' })]),
+    ...rows,
+  );
+}
+
+function maybeQuestBonus() {
+  const p = App.player;
+  const qs = Store.quests(p);
+  if (qs.bonusClaimed || !qs.list.every(q => q.claimed)) return;
+  qs.bonusClaimed = true;
+  const id = U.pick(Math.random, ['comet', 'bomb', 'prism', 'crystal']);
+  const reward = { stardust: 25, powerups: { [id]: 1 } };
+  grant(p, reward);
+  setTimeout(() => openModal({
+    title: 'Moon blessing!',
+    body: el('div', {}, [el('p', { text: 'You completed every Moon Task today. The moon smiles upon you:' }), rewardChips(reward)]),
+    actions: [{ label: 'Wonderful ✦', primary: true }],
+  }), 300);
 }
 
 function updateResources() {
@@ -308,7 +353,9 @@ function startLevel(level) {
   showScreen('gameScreen');
   $('hudTitle').textContent = App.current.mode === 'campaign' ? `${App.current.n} · ${level.title}` : `Forge · ${level.title}`;
   const meterStart = p.winStreak >= 4 ? 0.99 : p.winStreak >= 2 ? 0.5 : 0;
+  App.reported = null;
   App.game.start(level, { meterStart });
+  Sky.setConstellation(App.current.mode === 'campaign' ? level.sign.id : null);
   renderPowerbar();
   showIntro(level);
 }
@@ -365,6 +412,10 @@ function renderPowerbar() {
 function onPowerTap(id) {
   const p = App.player, g = App.game;
   Sound.unlock();
+  if (g.phase === 'over' || g.phase === 'frenzy' || g.phase === 'fly' || g.phase === 'settle') {
+    if (g.phase === 'fly' || g.phase === 'settle') toast('Wait for the orbs to settle…');
+    return;
+  }
   if (g.loaded === id && !g.loadedFree) { g.unloadPowerup(); renderPowerbar(); return; }
   if (!(p.powerups[id] > 0)) {
     const price = CONFIG.PRICES[id];
@@ -414,13 +465,23 @@ function updateHud(s) {
 // ---------- End of level ----------
 function onLevelEnd(result) {
   const p = App.player;
-  p.stats.popped += result.popped || 0;
-  p.stats.dropped += result.dropped || 0;
-  p.stats.spirits += result.freed || 0;
+  // A level can end more than once (lose, keep going, end again): count deltas.
+  const prev = App.reported || {};
+  const d = k => Math.max(0, (result[k] || 0) - (prev[k] || 0));
+  p.stats.popped += d('popped');
+  p.stats.dropped += d('dropped');
+  p.stats.spirits += d('freed');
   p.stats.bestCombo = Math.max(p.stats.bestCombo, result.bestCombo || 0);
+  App.reported = result;
+  App.questStats = {
+    orbs: d('popped') + d('dropped'), freed: d('freed'), golden: d('goldens'), powerups: d('powerupsUsed'),
+    combo: result.bestCombo || 0, bigDrop: result.maxDrop || 0, wins: result.won ? 1 : 0, stars: result.won ? result.stars : 0,
+  };
   Store.save();
-  if (result.won) return winModal(result);
-  loseModal(result);
+  if (result.won) winModal(result);
+  else loseModal(result);
+  const done = Store.questProgress(p, App.questStats);
+  if (done.length) setTimeout(() => { toast(`🌙 Moon task complete! Claim it on the home screen.`); Sound.chime(4); }, result.won ? 2200 : 600);
 }
 
 function winModal(result) {
@@ -487,6 +548,7 @@ function winModal(result) {
 
 function loseModal(result) {
   const p = App.player;
+  App.game.paused = false;
   const price = CONFIG.PRICES.moves * (result.continues + 1);
   const why = result.reason === 'danger' ? 'The darkness reached your launcher!' : 'You ran out of casts…';
   const extra = result.reason === 'danger' ? 'Banish the lowest rows and get 3 more casts' : `Get ${CONFIG.EXTRA_SHOTS} more casts`;
@@ -526,7 +588,7 @@ function failLevel() {
 // ---------- Pause ----------
 function pauseGame() {
   const g = App.game;
-  if (!g.active || g.phase === 'over' || modalOpen()) return;
+  if (!g.active || g.phase === 'over' || g.phase === 'frenzy' || modalOpen()) return;
   g.paused = true;
   const p = App.player;
   const costs = g.usedShot;
@@ -598,6 +660,8 @@ function howToPlay() {
 }
 
 // ---------- Map ----------
+const NODE_GAP = 92;
+
 function openMap() {
   closeModal();
   const p = App.player;
@@ -608,35 +672,64 @@ function openMap() {
   let currentNode = null;
   for (let ch = 0; ch < chapters; ch++) {
     const info = Levels.campaign(ch * 10 + 1);
-    const chapterEl = el('div', { class: 'chapter' });
+    const pathEl = el('div', { class: 'chapter-path', style: { height: `${NODE_GAP * 10 + 20}px` } });
+    const art = constellationSvg(info.sign.id, 'chapter-art');
+    if (art) pathEl.append(art);
+    // The winding trail between nodes.
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'map-line');
+    svg.setAttribute('viewBox', `0 0 100 ${NODE_GAP * 10 + 20}`);
+    svg.setAttribute('preserveAspectRatio', 'none');
+    const nodeXY = n => [50 + Math.sin(n * 0.9) * 28, (10 - (((n - 1) % 10) + 1)) * NODE_GAP + 50];
+    const trail = (from, to, cls) => {
+      const pl = document.createElementNS(ns, 'polyline');
+      const list = [];
+      for (let n = from; n <= to; n++) { const [x, y] = nodeXY(n); list.push(`${x},${y}`); }
+      pl.setAttribute('points', list.join(' '));
+      pl.setAttribute('class', cls);
+      pl.setAttribute('vector-effect', 'non-scaling-stroke');
+      svg.append(pl);
+    };
+    const first = ch * 10 + 1, lastN = ch * 10 + 10;
+    trail(first, lastN, 'trail');
+    const reached = Math.min(lastN, p.unlocked);
+    if (reached > first) trail(first, reached, 'trail lit');
+    pathEl.append(svg);
+
     for (let i = 1; i <= 10; i++) {
       const n = ch * 10 + i;
       const rec = p.levels[n];
       const locked = n > p.unlocked;
       const boss = i === 10;
-      const x = 50 + Math.sin(n * 0.9) * 28;
+      const [x, y] = nodeXY(n);
+      const gift = !rec && (n % 5 === 0);
       const node = el('button', {
         type: 'button',
         class: `node${rec ? ' done' : ''}${locked ? ' locked' : ''}${boss ? ' boss' : ''}${n === p.unlocked ? ' current' : ''}`,
-        style: { left: `${x}%` },
+        style: { left: `${x}%`, top: `${y}px` },
         'aria-label': `Level ${n}${locked ? ' (locked)' : rec ? `, ${rec.stars} stars` : ''}`,
         onclick: () => { if (locked) { toast('Win the levels before it to unlock ✦'); return; } Sound.click(); levelPreview(n); },
       }, [
         boss ? '🌕' : String(n),
         rec ? el('span', { class: 'node-stars', html: [0, 1, 2].map(k => (k < rec.stars ? '★' : '<span class="off">★</span>')).join('') }) : null,
+        gift ? el('span', { class: 'node-gift', text: '🎁' }) : null,
         n === p.unlocked ? avatarEl(p.sign, 'node-you') : null,
       ]);
       if (n === p.unlocked) currentNode = node;
-      chapterEl.append(el('div', { class: 'node-row' }, node));
+      pathEl.append(node);
     }
-    chapterEl.append(el('div', { class: 'chapter-head' }, [
-      el('span', { class: 'chapter-glyph', text: signGlyph(info.sign) }),
-      el('div', {}, [
-        el('p', { class: 'chapter-name', text: info.cycle > 1 ? `${info.sign.name} ${U.roman(info.cycle)}` : info.sign.name }),
-        el('p', { class: 'chapter-sub', text: `${info.sign.dates} · ${info.sign.element}` }),
+    const chapterStars = Array.from({ length: 10 }, (_, i) => p.levels[ch * 10 + i + 1]?.stars || 0).reduce((a, b) => a + b, 0);
+    map.append(el('div', { class: 'chapter' }, [
+      el('div', { class: 'chapter-head' }, [
+        el('span', { class: 'chapter-glyph', text: signGlyph(info.sign) }),
+        el('div', {}, [
+          el('p', { class: 'chapter-name', text: info.cycle > 1 ? `${info.sign.name} ${U.roman(info.cycle)}` : info.sign.name }),
+          el('p', { class: 'chapter-sub', text: `${info.sign.dates} · ${info.sign.element} · ★ ${chapterStars}/30` }),
+        ]),
       ]),
+      pathEl,
     ]));
-    map.append(chapterEl);
   }
   $('mapStars').textContent = `★ ${Store.totalStars(p)}`;
   showScreen('mapScreen');

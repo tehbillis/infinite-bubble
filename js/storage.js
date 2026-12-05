@@ -45,6 +45,7 @@ const Store = {
     p.settings ??= { sound: true, music: true, haptics: true };
     p.tips ??= {};
     p.winStreak ??= 0;
+    p.quests ??= null;
     return p;
   },
 
@@ -139,6 +140,39 @@ const Store = {
     p.stats.losses++;
     p.winStreak = 0;
     this.save();
+  },
+
+  // ---- Daily Moon Tasks ----
+  quests(p) {
+    const today = U.todayKey();
+    if (!p.quests || p.quests.day !== today) {
+      const rng = U.rng(U.hash(`${p.id}|quests|${today}`));
+      const picks = U.shuffle(rng, QUESTS).slice(0, 3);
+      p.quests = {
+        day: today, bonusClaimed: false,
+        list: picks.map(q => {
+          const tier = Math.floor(rng() * 3);
+          return { id: q.id, tier, goal: q.goals[tier], progress: 0, claimed: false };
+        }),
+      };
+      this.save();
+    }
+    return p.quests;
+  },
+
+  // Feed level stats into today's tasks. Returns the tasks that just completed.
+  questProgress(p, stats) {
+    const qs = this.quests(p);
+    const done = [];
+    for (const q of qs.list) {
+      const def = QUESTS.find(d => d.id === q.id);
+      if (!def || q.progress >= q.goal) continue;
+      const v = stats[def.stat] || 0;
+      q.progress = Math.min(q.goal, def.max ? Math.max(q.progress, v) : q.progress + v);
+      if (q.progress >= q.goal) done.push(q);
+    }
+    this.save();
+    return done;
   },
 
   // ---- Daily fortune ----

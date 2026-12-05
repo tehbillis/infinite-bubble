@@ -48,11 +48,24 @@ const PATTERNS = {
     const k = Math.cos(5 * (a + Math.PI / 2)) * 0.5 + 0.5;
     return d < 0.22 + 0.24 * Math.pow(k, 3);
   },
+  wings: (x, y) => {
+    const dx = Math.abs(x - 0.5);
+    return (dx < 0.08 && y < 0.7) || (dx >= 0.08 && y < 0.15 + dx * 1.1 - Math.abs(Math.sin(dx * 14)) * 0.12);
+  },
+  crown: (x, y) => y > 0.45 ? Math.abs(x - 0.5) < 0.45 : y < 0.12 || Math.abs(Math.sin(x * Math.PI * 3)) > 0.55 + y * 0.6 || y > 0.35,
+  spiral: (x, y, px, py) => {
+    const dx = px - 0.5, dy = py - 0.35;
+    const d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+    return py < 0.06 || Math.abs(((d * 26 - a) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI) > 1.3;
+  },
+  twinmoons: (x, y, px, py) => ((px - 0.27) ** 2 + (py - 0.34) ** 2 < 0.075 && (px - 0.36) ** 2 + (py - 0.28) ** 2 > 0.035)
+    || ((px - 0.73) ** 2 + (py - 0.34) ** 2 < 0.075 && (px - 0.64) ** 2 + (py - 0.28) ** 2 > 0.035) || py < 0.05,
+  lantern: (x, y) => (y < 0.1 && Math.abs(x - 0.5) < 0.12) || (y >= 0.1 && Math.abs(x - 0.5) < 0.18 + Math.sin(U.clamp((y - 0.1) / 0.85, 0, 1) * Math.PI) * 0.3),
   cauldron: (x, y) => (y > 0.25 && Math.abs(x - 0.5) < 0.42 - (y - 0.62) ** 2 * 1.1) || (y <= 0.12 && Math.abs(x - 0.5) < 0.45),
 };
-const STATIC_PATTERNS = ['full', 'pyramid', 'diamond', 'moon', 'heart', 'eye', 'rings', 'waves', 'columns', 'hourglass', 'checker', 'star', 'funnel', 'cauldron'];
-const BOSS_PATTERNS = ['moon', 'eye', 'star', 'heart', 'cauldron'];
-const REVEAL_PATTERNS = ['full', 'waves', 'columns', 'checker', 'full', 'hourglass'];
+const STATIC_PATTERNS = ['full', 'pyramid', 'diamond', 'moon', 'heart', 'eye', 'rings', 'waves', 'columns', 'hourglass', 'checker', 'star', 'funnel', 'cauldron', 'wings', 'crown', 'spiral', 'twinmoons', 'lantern'];
+const BOSS_PATTERNS = ['moon', 'eye', 'star', 'heart', 'cauldron', 'wings', 'crown', 'lantern'];
+const REVEAL_PATTERNS = ['full', 'waves', 'columns', 'checker', 'full', 'hourglass', 'spiral', 'lantern'];
 
 const Levels = {
   // Pre-baked results for the first campaign levels (js/calibration.js), plus

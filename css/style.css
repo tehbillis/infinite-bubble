@@ -433,3 +433,37 @@ h1, h2, h3, p { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition: none !important; }
 }
+
+/* ---------- Pass 2: Moon Tasks ---------- */
+.quests { background: var(--panel); border-radius: var(--radius); padding: 14px 16px; border: 1px solid rgba(255, 255, 255, 0.1); display: flex; flex-direction: column; gap: 10px; }
+.quests-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.quests-head h3 { font-family: var(--serif); color: var(--accent); font-size: 1.05rem; }
+.quests-sub { font-size: 0.75rem; color: var(--muted); }
+.quest { display: flex; align-items: center; gap: 10px; }
+.quest-icon { font-size: 1.4rem; width: 32px; text-align: center; flex: none; }
+.quest-main { flex: 1; min-width: 0; }
+.quest-text { font-size: 0.9rem; margin-bottom: 5px; }
+.quest-bar { height: 7px; border-radius: 4px; background: rgba(0, 0, 0, 0.4); overflow: hidden; }
+.quest-fill { height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--accent2), var(--accent)); transition: width 0.6s; }
+.quest .btn { flex: none; min-width: 84px; padding: 8px 10px; font-size: 0.8rem; }
+.quest.complete:not(.claimed) .btn { animation: playPulse 1.6s infinite; }
+.quest.claimed { opacity: 0.55; }
+.quest-done { width: 84px; text-align: center; color: var(--accent); font-size: 1.3rem; }
+
+/* ---------- Pass 2: Star Map ---------- */
+.map { display: flex; flex-direction: column-reverse; padding: 10px 0 80px; }
+.chapter { display: flex; flex-direction: column-reverse; align-items: center; padding: 0; }
+.chapter-path { position: relative; width: 100%; }
+.chapter-art { position: absolute; left: 10%; top: 12%; width: 80%; height: 76%; opacity: 0.35; pointer-events: none; }
+.chapter-art line { stroke: var(--accent); stroke-width: 0.6; stroke-linecap: round; }
+.chapter-art circle { fill: #fff; animation: twinkle 3s ease-in-out infinite; }
+@keyframes twinkle { 50% { opacity: 0.3; } }
+.map-line .trail { fill: none; stroke: rgba(255, 255, 255, 0.18); stroke-width: 6; stroke-dasharray: 2 12; stroke-linecap: round; }
+.map-line .trail.lit { stroke: var(--accent); stroke-width: 5; stroke-dasharray: none; opacity: 0.55; filter: drop-shadow(0 0 4px var(--accent)); }
+.node { top: auto; transform: translateY(-50%); }
+.node.boss { top: auto; }
+.node:active { transform: translateY(-50%) scale(0.92); }
+.node.current { animation: nodePulse2 1.4s ease-in-out infinite; }
+@keyframes nodePulse2 { 50% { transform: translateY(-50%) scale(1.12); box-shadow: 0 0 40px var(--accent); } }
+.node-gift { position: absolute; top: -10px; left: -10px; font-size: 1.1rem; animation: float 2.4s ease-in-out infinite; }
+.node-row { display: none; }

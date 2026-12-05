@@ -206,6 +206,53 @@ const Sky = {
 
   setTheme(theme) { this.theme = theme; this.seed(); },
 
+  // Faint zodiac constellation drawn into the sky (null to hide).
+  constellation: null,
+  conT: 0,
+  setConstellation(signId) {
+    if (this.constellation === signId) return;
+    this.constellation = signId;
+    this.conT = 0;
+  },
+
+  drawConstellation(g, dt) {
+    const c = this.constellation && CONSTELLATIONS[this.constellation];
+    if (!c) return;
+    this.conT += dt;
+    const size = Math.min(this.w * 0.82, this.h * 0.42, 520);
+    const ox = this.w / 2 - size / 2, oy = this.h * 0.32 - size / 2;
+    const P = ([x, y]) => [ox + x * size, oy + y * size];
+    const draw = U.clamp(this.conT / 2.2, 0, 1);
+    const glow = 0.16 + this.excitement * 0.25;
+    g.save();
+    g.lineWidth = 1.4;
+    g.strokeStyle = this.theme.ui.accent;
+    g.shadowColor = this.theme.ui.accent;
+    g.shadowBlur = 8;
+    const total = c.lines.length;
+    c.lines.forEach(([a, b], i) => {
+      const k = U.clamp(draw * total - i, 0, 1);
+      if (k <= 0) return;
+      const [x1, y1] = P(c.stars[a]), [x2, y2] = P(c.stars[b]);
+      g.globalAlpha = glow;
+      g.beginPath();
+      g.moveTo(x1, y1);
+      g.lineTo(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k);
+      g.stroke();
+    });
+    g.shadowBlur = 14;
+    g.fillStyle = '#ffffff';
+    c.stars.forEach((st, i) => {
+      const [x, y] = P(st);
+      const tw = 0.55 + 0.45 * Math.sin(this.t * 2 + i * 1.3);
+      g.globalAlpha = Math.min(1, draw * 2) * (0.35 + glow) * tw + 0.1;
+      g.beginPath();
+      g.arc(x, y, (i % 3 === 0 ? 2.6 : 1.8) * (1 + this.excitement * 0.5), 0, Math.PI * 2);
+      g.fill();
+    });
+    g.restore();
+  },
+
   resize() {
     this.dpr = Math.min(2, window.devicePixelRatio || 1);
     this.w = window.innerWidth;
@@ -295,6 +342,8 @@ const Sky = {
       }
     }
     g.globalAlpha = 1;
+
+    this.drawConstellation(g, dt);
 
     // Shooting stars.
     if (Math.random() < dt * (0.12 + this.excitement)) {

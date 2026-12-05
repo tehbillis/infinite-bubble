@@ -37,6 +37,14 @@ class Game {
     this.stardust = 0;
     this.popped = 0;
     this.dropped = 0;
+    this.maxDrop = 0;
+    this.goldens = 0;
+    this.powerupsUsed = 0;
+    this.lostT = 0;
+    this.won = false;
+    this.saidOneLeft = false;
+    this.saidLastCast = false;
+    this.fireworkT = 0;
     this.sinceDescend = 0;
     this.foresight = 0;
     this.loaded = null; // powerup loaded into the launcher
@@ -206,15 +214,17 @@ class Game {
 
   // Load an owned powerup (UI checks the inventory). Returns false if not now.
   loadPowerup(id) {
+    this.aim.trace = null;
     if (this.phase !== 'aim' && this.phase !== 'intro') return false;
     if (id === 'crystal') {
       this.foresight += 5;
+      this.powerupsUsed++;
       Sound.powerup();
       this.floatText(this.shooterX, this.shooterY - 60, 'Foresight ×5', '#d9b8ff', 22);
       this.emitHud();
       return true;
     }
-    if (this.loaded && !this.loadedFree) return false;
+    if (this.loaded) return false;
     this.loaded = id;
     this.loadedFree = false;
     Sound.powerup();
@@ -225,6 +235,7 @@ class Game {
   }
 
   unloadPowerup() {
+    this.aim.trace = null;
     if (!this.loaded || this.loadedFree || this.phase !== 'aim') return null;
     const id = this.loaded;
     this.loaded = null;
@@ -245,7 +256,7 @@ class Game {
       cell: res.cell, hits: res.hits || [], trail: [],
     };
     if (this.loaded) {
-      if (!this.loadedFree) this.hooks.onPowerupUsed(this.loaded);
+      if (!this.loadedFree) { this.hooks.onPowerupUsed(this.loaded); this.powerupsUsed++; }
       this.loaded = null;
       this.loadedFree = false;
     } else {
@@ -287,6 +298,7 @@ class Game {
 
   // ---------- Landing & resolution ----------
   land() {
+    this.aim.trace = null;
     const p = this.proj;
     this.proj = null;
     const board = this.board, off = this.offsetY();
@@ -355,6 +367,7 @@ class Game {
     const pts = Math.round((poppedCount * 10 + droppedCount * 20 + (droppedCount >= 5 ? droppedCount * 10 : 0)) * mult + freedNow * 100 + (this.stardust - before.stardust) * 15);
     this.popped += poppedCount;
     this.dropped += droppedCount;
+    this.maxDrop = Math.max(this.maxDrop, droppedCount);
     if (pts > 0) {
       this.score += pts;
       this.floatText(originX, originY - 10, `+${pts}`, '#ffffff', 18 + Math.min(16, cleared));
@@ -440,6 +453,7 @@ class Game {
 
   collectStar(x, y) {
     this.stardust += 3;
+    this.goldens++;
     for (let i = 0; i < 6; i++) {
       this.parts.push({ type: 'dust', x, y, tx: this.W - 40, ty: -10, t: -i * 0.06, life: 1, color: '#ffe066' });
     }
@@ -448,6 +462,7 @@ class Game {
   }
 
   descend() {
+    this.aim.trace = null;
     const rng = Math.random;
     const palette = [...this.presentColors(false).keys()];
     const colors = palette.length ? palette : this.level.palette;
@@ -491,15 +506,26 @@ class Game {
 
   // ---------- End of level ----------
   checkEnd() {
+    this.aim.trace = null;
     if (this.objectiveMet()) return this.win();
     if (this.dangerReached()) return this.lose('danger');
     if (this.shots <= 0 && !this.loaded) return this.lose('shots');
     this.refreshShotColors();
     this.phase = 'aim';
+    if (this.level.objective === 'rescue' && this.spiritsTotal - this.freed === 1 && !this.saidOneLeft) {
+      this.saidOneLeft = true;
+      this.showBanner('One left!', 1, '#ffffff');
+      Sound.chime(3);
+    } else if (this.shots === 1 && !this.saidLastCast) {
+      this.saidLastCast = true;
+      this.showBanner('Last cast!', 1, this.theme.ui.danger);
+      Sound.descend();
+    }
     this.emitHud();
   }
 
   win() {
+    this.won = true;
     this.phase = 'frenzy';
     this.frenzyT = 0;
     this.frenzyFast = false;
@@ -539,7 +565,7 @@ class Game {
       const stars = this.score >= ss[2] ? 3 : this.score >= ss[1] ? 2 : 1;
       setTimeout(() => this.hooks.onEnd({
         won: true, score: this.score, stars, stardust: this.stardust, freed: this.freed,
-        popped: this.popped, dropped: this.dropped, bestCombo: this.bestCombo,
+        popped: this.popped, dropped: this.dropped, bestCombo: this.bestCombo, ...this.statsSnapshot(),
       }), 350);
     }
   }
@@ -548,12 +574,24 @@ class Game {
     this.phase = 'over';
     Sound.lose();
     Haptics.buzz(80);
-    setTimeout(() => this.hooks.onEnd({ won: false, reason, score: this.score, continues: this.continues }), 500);
+    this.lostT = 0.001;
+    setTimeout(() => this.hooks.onEnd({ won: false, reason, score: this.score, continues: this.continues, ...this.statsSnapshot() }), 700);
+  }
+
+  statsSnapshot() {
+    return {
+      popped: this.popped, dropped: this.dropped, freed: this.freed, bestCombo: this.bestCombo,
+      maxDrop: this.maxDrop, goldens: this.goldens, powerupsUsed: this.powerupsUsed,
+      spiritsLeft: this.spiritsTotal - this.freed, orbsLeft: this.board.count(),
+    };
   }
 
   // Called by the UI after the player spends stardust to keep going.
   continueGame(reason) {
+    this.aim.trace = null;
+    this.paused = false;
     this.continues++;
+    this.lostT = 0;
     if (reason === 'danger') {
       const low = this.board.lowestRow();
       const cells = this.board.cells().filter(([r]) => r >= low - 3).map(([r, c]) => [r, c]);
@@ -577,6 +615,17 @@ class Game {
       const a = Math.random() * Math.PI * 2, s = speed * (0.3 + Math.random() * 0.7);
       this.parts.push({ type: 'spark', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.5 + Math.random() * 0.5, max: 1, color, size: 2 + Math.random() * 3 });
     }
+  }
+
+  firework(x, y) {
+    const cols = this.theme.orbs.map(o => o.fill);
+    const col = U.pick(Math.random, cols);
+    for (let i = 0; i < 26; i++) {
+      const a = (i / 26) * Math.PI * 2, sp = 160 + Math.random() * 60;
+      this.parts.push({ type: 'spark', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.9, max: 0.9, color: Math.random() < 0.3 ? '#ffffff' : col, size: 2.5 });
+    }
+    this.parts.push({ type: 'ring', x, y, r0: 4, r1: 60, life: 0.4, max: 0.4, color: col, width: 3 });
+    Sound.tone({ freq: 900 + Math.random() * 600, slide: 0.5, dur: 0.3, vol: 0.04, type: 'sine' });
   }
 
   floatText(x, y, text, color, size = 18) {
@@ -632,6 +681,14 @@ class Game {
     }
     if (this.phase === 'frenzy') this.updateFrenzy(dt);
 
+    if (this.won) {
+      this.fireworkT -= dt;
+      if (this.fireworkT <= 0 && this.parts.length < 450) {
+        this.fireworkT = 0.22 + Math.random() * 0.35;
+        this.firework(30 + Math.random() * (this.W - 60), 60 + Math.random() * this.H * 0.45);
+      }
+    }
+    if (this.lostT > 0) this.lostT += dt;
     this.descendAnim += (0 - this.descendAnim) * Math.min(1, dt * 7);
     this.shake = Math.max(0, this.shake - dt * 30);
     if (this.swapAnim) this.swapAnim = Math.max(0, this.swapAnim - dt * 5);
@@ -673,9 +730,13 @@ class Game {
         f.bounced = true;
         f.vy = -f.vy * 0.45;
         f.y = this.H - 26;
-        this.burst(f.x, f.y, this.orbColor(f.o), 5, 140);
+        this.burst(f.x, f.y, this.orbColor(f.o), 8, 200);
+        this.parts.push({ type: 'ring', x: f.x, y: f.y, r0: 4, r1: GRID.R * 1.6, life: 0.3, max: 0.3, color: this.orbColor(f.o), width: 3 });
       }
       if (f.bounced) f.life -= dt * 2.2;
+      if (!f.bounced && Math.random() < 0.35 && this.parts.length < 400) {
+        this.parts.push({ type: 'spark', x: f.x, y: f.y, vx: (Math.random() - 0.5) * 30, vy: -20, life: 0.4, max: 0.4, color: this.orbColor(f.o), size: 2 });
+      }
     }
     this.falls = this.falls.filter(f => f.life > 0 && f.y < this.H + 60);
 
@@ -777,11 +838,34 @@ class Game {
       g.fillRect(0, 0, this.W, 40);
     }
 
+    // Gilded ceiling.
+    if (off > -12) {
+      g.save();
+      g.strokeStyle = this.theme.ui.accent;
+      g.globalAlpha = 0.5;
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(0, off + 1);
+      g.lineTo(this.W, off + 1);
+      g.stroke();
+      g.fillStyle = this.theme.ui.accent;
+      for (let x = GRID.R; x < this.W; x += GRID.D) {
+        g.beginPath();
+        g.moveTo(x, off - 2);
+        g.lineTo(x + 3, off + 1);
+        g.lineTo(x, off + 4);
+        g.lineTo(x - 3, off + 1);
+        g.fill();
+      }
+      g.restore();
+    }
+
     // The field.
+    const jitter = this.lostT > 0 ? Math.min(3, this.lostT * 4) : 0;
     for (const [r, c, o] of board.cells()) {
       const y = board.y(r) + off + o.wy;
       if (y < -GRID.D || y > this.H + GRID.D || o.delay > 0) continue;
-      const x = board.x(r, c) + o.wx;
+      const x = board.x(r, c) + o.wx + (jitter ? (Math.random() - 0.5) * jitter : 0);
       const s = o.s < 1 ? U.easeOutBack(Math.min(1, o.s)) : o.s;
       this.drawOrb(o, x, y, s);
     }
@@ -841,6 +925,20 @@ class Game {
       g.fillText(t.text, t.x, t.y);
     }
     g.globalAlpha = 1;
+
+    // Soft vignette, plus a cold dimming when the level is lost.
+    if (!this.vignette || this.vignetteH !== this.H) {
+      this.vignetteH = this.H;
+      this.vignette = g.createRadialGradient(this.W / 2, this.H * 0.45, this.H * 0.35, this.W / 2, this.H * 0.45, this.H * 0.8);
+      this.vignette.addColorStop(0, 'rgba(0,0,0,0)');
+      this.vignette.addColorStop(1, 'rgba(0,0,10,0.45)');
+    }
+    g.fillStyle = this.vignette;
+    g.fillRect(-10, -10, this.W + 20, this.H + 20);
+    if (this.lostT > 0) {
+      g.fillStyle = `rgba(20,0,30,${Math.min(0.45, this.lostT * 0.6)})`;
+      g.fillRect(-10, -10, this.W + 20, this.H + 20);
+    }
 
     if (this.banner) this.drawBanner();
   }
@@ -924,6 +1022,21 @@ class Game {
       g.stroke();
     }
     g.restore();
+
+    // Glow when the Cosmic Meter is nearly full.
+    if (this.meter >= 0.75 && !this.loaded) {
+      const k = 0.5 + 0.5 * Math.sin(this.t * 7);
+      g.save();
+      g.globalAlpha = 0.25 + 0.35 * k;
+      const rg = g.createRadialGradient(x, y, R, x, y, R * 3.2);
+      rg.addColorStop(0, '#9ff3ff');
+      rg.addColorStop(1, 'rgba(159,243,255,0)');
+      g.fillStyle = rg;
+      g.beginPath();
+      g.arc(x, y, R * 3.2, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+    }
 
     // Cosmic Meter arc.
     g.save();
