@@ -1,0 +1,268 @@
+'use strict';
+// The hex grid of orbs. Pure logic (no DOM), shared by the game, the level
+// generator and tools/sim.js. Coordinates are in "board units": an orb is
+// 40 units across and the board is 11 orbs wide. Odd-parity rows are shifted
+// half an orb to the right and hold one orb fewer, so the board has no gaps.
+
+const GRID = (() => {
+  const COLS = 11, D = 40, R = 20;
+  return { COLS, D, R, RH: D * Math.sqrt(3) / 2, W: COLS * D };
+})();
+
+const NEIGHBORS_SHIFTED = [[0, -1], [0, 1], [-1, 0], [-1, 1], [1, 0], [1, 1]];
+const NEIGHBORS_FLUSH = [[0, -1], [0, 1], [-1, -1], [-1, 0], [1, -1], [1, 0]];
+
+class Board {
+  constructor(parity = 0) {
+    this.rows = [];
+    this.parity = parity;
+  }
+
+  clone() {
+    const b = new Board(this.parity);
+    b.rows = this.rows.map(row => row.map(o => (o ? { color: o.color, kind: o.kind, lock: o.lock || 0, shift: !!o.shift } : null)));
+    return b;
+  }
+
+  isShifted(r) { return ((r + this.parity) & 1) === 1; }
+  rowLen(r) { return this.isShifted(r) ? GRID.COLS - 1 : GRID.COLS; }
+  valid(r, c) { return r >= 0 && c >= 0 && c < this.rowLen(r); }
+
+  get(r, c) {
+    const row = this.rows[r];
+    return row && c >= 0 && c < this.rowLen(r) ? row[c] : null;
+  }
+
+  set(r, c, orb) {
+    while (this.rows.length <= r) this.rows.push(new Array(GRID.COLS).fill(null));
+    this.rows[r][c] = orb;
+  }
+
+  x(r, c) { return GRID.R + c * GRID.D + (this.isShifted(r) ? GRID.R : 0); }
+  y(r) { return GRID.R + r * GRID.RH; }
+
+  neighbors(r, c) {
+    const dirs = this.isShifted(r) ? NEIGHBORS_SHIFTED : NEIGHBORS_FLUSH;
+    const out = [];
+    for (const [dr, dc] of dirs) if (this.valid(r + dr, c + dc)) out.push([r + dr, c + dc]);
+    return out;
+  }
+
+  cells() {
+    const out = [];
+    for (let r = 0; r < this.rows.length; r++) {
+      for (let c = 0; c < this.rowLen(r); c++) {
+        const orb = this.rows[r][c];
+        if (orb) out.push([r, c, orb]);
+      }
+    }
+    return out;
+  }
+
+  // Visit every orb without allocating (used in per-frame loops).
+  eachCell(fn) {
+    for (let r = 0; r < this.rows.length; r++) {
+      const row = this.rows[r], len = this.rowLen(r);
+      for (let c = 0; c < len; c++) if (row[c]) fn(r, c, row[c]);
+    }
+  }
+
+  count(pred = () => true) {
+    let n = 0;
+    for (const [, , orb] of this.cells()) if (pred(orb)) n++;
+    return n;
+  }
+
+  isEmpty() { return this.rows.every(row => row.every(o => !o)); }
+
+  lowestRow() {
+    for (let r = this.rows.length - 1; r >= 0; r--) {
+      if (this.rows[r].some((o, c) => o && c < this.rowLen(r))) return r;
+    }
+    return -1;
+  }
+
+  trim() {
+    while (this.rows.length && this.rows[this.rows.length - 1].every(o => !o)) this.rows.pop();
+  }
+
+  // Same-colour connected group containing (r, c). Stones and spirits (colour -1)
+  // never match, and neither do thorn-locked orbs until their lock is broken.
+  group(r, c) {
+    const start = this.get(r, c);
+    if (!start || start.color < 0 || start.lock) return [];
+    const color = start.color;
+    const seen = new Set([r * 64 + c]);
+    const stack = [[r, c]];
+    const out = [];
+    while (stack.length) {
+      const [cr, cc] = stack.pop();
+      out.push([cr, cc]);
+      for (const [nr, nc] of this.neighbors(cr, cc)) {
+        const key = nr * 64 + nc;
+        if (seen.has(key)) continue;
+        const o = this.get(nr, nc);
+        if (o && o.color === color && !o.lock) { seen.add(key); stack.push([nr, nc]); }
+      }
+    }
+    return out;
+  }
+
+  // Cells no longer connected (through any orbs) to the ceiling row.
+  floating() {
+    const seen = new Set();
+    const stack = [];
+    for (let c = 0; c < this.rowLen(0); c++) {
+      if (this.get(0, c)) { seen.add(c); stack.push([0, c]); }
+    }
+    while (stack.length) {
+      const [r, c] = stack.pop();
+      for (const [nr, nc] of this.neighbors(r, c)) {
+        const key = nr * 64 + nc;
+        if (!seen.has(key) && this.get(nr, nc)) { seen.add(key); stack.push([nr, nc]); }
+      }
+    }
+    return this.cells().filter(([r, c]) => !seen.has(r * 64 + c)).map(([r, c]) => [r, c]);
+  }
+
+  // Popping next to a thorn-locked orb breaks its lock. Returns the cells unlocked.
+  unlockAround(cells) {
+    const out = [];
+    for (const [r, c] of cells) {
+      for (const [nr, nc] of this.neighbors(r, c)) {
+        const o = this.get(nr, nc);
+        if (o && o.lock) { o.lock = 0; out.push([nr, nc]); }
+      }
+    }
+    return out;
+  }
+
+  // Shifting orbs take on the next colour still in play after every cast.
+  shiftColors(colors) {
+    if (!colors.length) return 0;
+    let n = 0;
+    this.eachCell((r, c, o) => {
+      if (!o.shift || o.color < 0) return;
+      const i = colors.indexOf(o.color);
+      o.color = colors[(i + 1) % colors.length];
+      n++;
+    });
+    return n;
+  }
+
+  remove(list) {
+    for (const [r, c] of list) if (this.rows[r]) this.rows[r][c] = null;
+  }
+
+  // Push a new row in at the top (the "veil descends"). fill(c) returns an orb or null.
+  pushRowTop(fill) {
+    this.parity ^= 1;
+    const row = new Array(GRID.COLS).fill(null);
+    for (let c = 0; c < this.rowLen(0); c++) row[c] = fill(c);
+    this.rows.unshift(row);
+  }
+
+  // Follow a shot fired from (x, y) at `angle` (radians; PI/2 = straight up) with
+  // the grid's top edge drawn at offsetY. Returns the polyline and landing cell.
+  // With opts.pierce the shot flies through orbs to the ceiling, listing them in `hits`.
+  trace(x, y, angle, offsetY, opts = {}) {
+    const { W, R, D, RH } = GRID;
+    let dx = Math.cos(angle), dy = -Math.sin(angle);
+    const points = [{ x, y }];
+    const step = opts.step || R / 3;
+    const hitDist2 = (D * (opts.pierce ? 0.95 : 0.78)) ** 2;
+    const hits = [], pierced = new Set();
+    const slipped = new Set(), slips = []; // skill shots: orbs slipped between
+    for (let i = 0; i < 6000; i++) {
+      x += dx * step;
+      y += dy * step;
+      if (x < R) { x = 2 * R - x; dx = -dx; points.push({ x: R, y }); }
+      else if (x > W - R) { x = 2 * (W - R) - x; dx = -dx; points.push({ x: W - R, y }); }
+      if (y - R <= offsetY) {
+        y = offsetY + R;
+        points.push({ x, y });
+        return opts.pierce ? { points, hits, cell: null } : { points, cell: this.snap(x, y, offsetY), slips };
+      }
+      const rr = Math.round((y - offsetY - R) / RH);
+      let touching = null;
+      for (let r = Math.max(0, rr - 1); r <= rr + 1; r++) {
+        const row = this.rows[r];
+        if (!row) continue;
+        const by = this.y(r) + offsetY;
+        if (Math.abs(by - y) >= D) continue;
+        const shift = this.isShifted(r) ? R : 0;
+        const cc = Math.round((x - R - shift) / D);
+        const len = this.rowLen(r);
+        for (let c = Math.max(0, cc - 1); c <= Math.min(len - 1, cc + 1); c++) {
+          if (!row[c]) continue;
+          const key = r * 64 + c;
+          if (slipped.has(key)) continue;
+          const bx = this.x(r, c);
+          if ((bx - x) ** 2 + (by - y) ** 2 >= hitDist2) continue;
+          if (opts.pierce) {
+            if (!pierced.has(key)) { pierced.add(key); hits.push([r, c]); }
+            continue;
+          }
+          (touching ||= []).push([r, c]);
+        }
+      }
+      if (touching) {
+        const gap = this.slipGap(touching, x, y - offsetY, dx, dy, slipped);
+        if (gap) {
+          for (const [r, c] of gap) slipped.add(r * 64 + c);
+          slips.push({ x, y });
+          continue;
+        }
+        points.push({ x, y });
+        return { points, cell: this.snap(x, y, offsetY), slips };
+      }
+    }
+    return { points, cell: null, hits };
+  }
+
+  // Skill shot: a shot lined up dead centre on the seam between two touching
+  // orbs slips through into the empty pocket behind them. `touching` lists the
+  // orbs the shot is in contact with; (x, y) is in board space. Returns the pair
+  // slipped between, or null if the shot sticks.
+  slipGap(touching, x, y, dx, dy, slipped) {
+    const TOL = GRID.D * 0.14; // how far off the seam still counts as dead centre
+    for (const [ar, ac] of touching) {
+      for (const [br, bc] of this.neighbors(ar, ac)) {
+        if (!this.get(br, bc) || slipped.has(br * 64 + bc)) continue;
+        // Every orb being touched must be one of the pair.
+        if (!touching.every(([r, c]) => (r === ar && c === ac) || (r === br && c === bc))) continue;
+        const ax = this.x(ar, ac), ay = this.y(ar), bx = this.x(br, bc), by = this.y(br);
+        const ux = (bx - ax) / GRID.D, uy = (by - ay) / GRID.D;
+        const mx = (ax + bx) / 2, my = (ay + by) / 2;
+        if (Math.abs((x - mx) * ux + (y - my) * uy) > TOL) continue; // off the seam
+        if (Math.abs(dx * ux + dy * uy) > 0.5) continue; // not heading through the gap
+        // The pocket behind the pair (their shared neighbour on the far side) must be empty.
+        const ahead = this.neighbors(ar, ac).filter(([r, c]) => this.neighbors(br, bc).some(([r2, c2]) => r2 === r && c2 === c))
+          .find(([r, c]) => (this.x(r, c) - mx) * dx + (this.y(r) - my) * dy > 0);
+        if (!ahead || this.get(ahead[0], ahead[1])) continue;
+        return [[ar, ac], [br, bc]];
+      }
+    }
+    return null;
+  }
+
+  // Nearest empty cell to (x, y) that is attached to the ceiling or another orb.
+  snap(x, y, offsetY) {
+    const r0 = Math.round((y - offsetY - GRID.R) / GRID.RH);
+    let best = null, bestD = Infinity;
+    for (let r = Math.max(0, r0 - 1); r <= r0 + 1; r++) {
+      for (let c = 0; c < this.rowLen(r); c++) {
+        if (this.get(r, c)) continue;
+        const attached = r === 0 || this.neighbors(r, c).some(([a, b]) => this.get(a, b));
+        if (!attached) continue;
+        const d = (x - this.x(r, c)) ** 2 + (y - offsetY - this.y(r)) ** 2;
+        if (d < bestD) { bestD = d; best = [r, c]; }
+      }
+    }
+    if (best) return best;
+    const r = Math.max(0, r0);
+    return [r, U.clamp(Math.round((x - GRID.R - (this.isShifted(r) ? GRID.R : 0)) / GRID.D), 0, this.rowLen(r) - 1)];
+  }
+}
+
+if (typeof module !== 'undefined') module.exports = { GRID, Board };

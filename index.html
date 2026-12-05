@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="description" content="Infinite Bubble: a spooky, cosy, astrology-themed bubble shooter with endless levels.">
+  <meta name="theme-color" content="#04031a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>Infinite Bubble</title>
+  <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@600;800&family=Nunito:wght@600;700;800;900&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <canvas id="sky" aria-hidden="true"></canvas>
+
+  <main id="app">
+    <!-- Choose or create a player -->
+    <section class="screen" id="playersScreen" aria-labelledby="playersHeading">
+      <div class="logo" aria-hidden="true">
+        <span class="logo-orb o1"></span><span class="logo-orb o2"></span><span class="logo-orb o3"></span>
+      </div>
+      <h1 class="title">Infinite <span>Bubble</span></h1>
+      <p class="subtitle">Pop the stars. Free the familiars.</p>
+      <div class="panel">
+        <h2 class="panel-title" id="playersHeading">Who's gazing tonight?</h2>
+        <div class="player-grid" id="playerGrid"></div>
+      </div>
+    </section>
+
+    <!-- New player -->
+    <section class="screen" id="newPlayerScreen" aria-labelledby="newPlayerHeading" hidden>
+      <form class="panel" id="newPlayerForm" novalidate>
+        <h2 class="panel-title" id="newPlayerHeading">A new stargazer</h2>
+        <label class="field-label" for="playerName">Your name</label>
+        <input class="text-input" type="text" id="playerName" maxlength="16" autocomplete="off" placeholder="Type your name" required>
+        <p class="field-label" id="signLabel">Your sign</p>
+        <div class="sign-picker" id="signPicker" role="radiogroup" aria-labelledby="signLabel"></div>
+        <p class="sign-detail" id="signDetail"></p>
+        <p class="form-error" id="formError" role="alert"></p>
+        <div class="button-row">
+          <button type="button" class="btn btn-ghost" id="cancelNewPlayer">Back</button>
+          <button type="submit" class="btn btn-primary">Begin ✦</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Home -->
+    <section class="screen" id="homeScreen" hidden>
+      <header class="topbar">
+        <button type="button" class="who" id="switchPlayer" aria-label="Switch player">
+          <span class="avatar" id="homeAvatar"></span>
+          <span class="who-text"><span class="who-name" id="homeName"></span><span class="who-sub">Switch</span></span>
+        </button>
+        <div class="resources">
+          <button type="button" class="pill lives" id="livesPill" aria-label="Lives"><span class="pill-icon">💜</span><span id="livesCount">5</span><span class="pill-sub" id="livesTimer"></span></button>
+          <button type="button" class="pill dust" id="dustPill" aria-label="Stardust"><span class="pill-icon">✨</span><span id="dustCount">0</span></button>
+        </div>
+      </header>
+
+      <div class="home-hero">
+        <h1 class="title small">Infinite <span>Bubble</span></h1>
+        <article class="horoscope" id="horoscope"></article>
+      </div>
+
+      <button type="button" class="btn btn-play" id="playButton">
+        <span class="play-label">Play</span>
+        <span class="play-sub" id="playSub">Level 1</span>
+      </button>
+
+      <section class="quests" id="quests" aria-label="Moon Tasks"></section>
+
+      <nav class="home-grid" aria-label="Menu">
+        <button type="button" class="tile" id="mapButton"><span class="tile-icon">🗺️</span><span>Star Map</span></button>
+        <button type="button" class="tile" id="forgeButton"><span class="tile-icon">🔮</span><span>Star Forge</span></button>
+        <button type="button" class="tile" id="fortuneButton"><span class="tile-icon">🃏</span><span>Daily Fortune</span><span class="badge" id="fortuneBadge" hidden>!</span></button>
+        <button type="button" class="tile" id="shopButton"><span class="tile-icon">🧪</span><span>Apothecary</span></button>
+        <button type="button" class="tile" id="themesButton"><span class="tile-icon">🎨</span><span>Themes</span></button>
+        <button type="button" class="tile" id="settingsButton"><span class="tile-icon">⚙️</span><span>Settings</span></button>
+      </nav>
+    </section>
+
+    <!-- Star map (campaign levels) -->
+    <section class="screen screen-scroll" id="mapScreen" hidden>
+      <header class="subbar">
+        <button type="button" class="btn btn-small btn-ghost back">← Home</button>
+        <h2 class="subbar-title">Star Map</h2>
+        <span class="subbar-stat" id="mapStars"></span>
+      </header>
+      <div class="map" id="map"></div>
+    </section>
+
+    <!-- Star Forge (random levels at a chosen difficulty) -->
+    <section class="screen screen-scroll" id="forgeScreen" hidden>
+      <header class="subbar">
+        <button type="button" class="btn btn-small btn-ghost back">← Home</button>
+        <h2 class="subbar-title">Star Forge</h2>
+        <span class="subbar-stat"></span>
+      </header>
+      <div class="panel">
+        <p class="panel-hint">Forge a brand-new sky. Every cosmic code makes a different level: share yours with a friend!</p>
+        <p class="field-label">Difficulty</p>
+        <div class="choice-grid" id="forgeDifficulty" role="radiogroup" aria-label="Difficulty"></div>
+        <p class="field-label">Sky</p>
+        <div class="chip-row" id="forgeLayout" role="radiogroup" aria-label="Sky layout"></div>
+        <p class="field-label">Goal</p>
+        <div class="chip-row" id="forgeObjective" role="radiogroup" aria-label="Goal"></div>
+        <p class="field-label"><label for="forgeCode">Cosmic code</label></p>
+        <div class="code-row">
+          <input class="text-input code-input" id="forgeCode" maxlength="8" autocomplete="off" spellcheck="false">
+          <button type="button" class="btn btn-ghost" id="forgeShuffle" aria-label="New random code">🎲</button>
+        </div>
+        <div class="forge-preview"><canvas id="forgePreview" width="220" height="200" aria-label="Preview of the level"></canvas><div class="forge-facts" id="forgeFacts"></div></div>
+        <button type="button" class="btn btn-primary btn-wide" id="forgePlay">Cast the sky ✦</button>
+      </div>
+    </section>
+
+    <!-- Apothecary (spend stardust) -->
+    <section class="screen screen-scroll" id="shopScreen" hidden>
+      <header class="subbar">
+        <button type="button" class="btn btn-small btn-ghost back">← Home</button>
+        <h2 class="subbar-title">Apothecary</h2>
+        <span class="subbar-stat" id="shopDust"></span>
+      </header>
+      <p class="panel-hint center">Stardust ✨ is earned by winning levels, collecting golden orbs and drawing your daily fortune.</p>
+      <div class="shop-grid" id="shopGrid"></div>
+    </section>
+
+    <!-- Themes -->
+    <section class="screen screen-scroll" id="themesScreen" hidden>
+      <header class="subbar">
+        <button type="button" class="btn btn-small btn-ghost back">← Home</button>
+        <h2 class="subbar-title">Themes</h2>
+        <span class="subbar-stat"></span>
+      </header>
+      <div class="theme-grid" id="themeGrid"></div>
+    </section>
+
+    <!-- The game -->
+    <section class="screen screen-game" id="gameScreen" hidden>
+      <aside class="side-panel side-left" id="sideLeft" aria-hidden="true"></aside>
+      <aside class="side-panel side-right" id="sideRight" aria-hidden="true"></aside>
+      <div class="game-col">
+        <header class="hud">
+          <button type="button" class="hud-btn" id="pauseButton" aria-label="Pause">❚❚</button>
+          <div class="hud-mid">
+            <p class="hud-title" id="hudTitle"></p>
+            <div class="score-bar" aria-hidden="true"><div class="score-fill" id="scoreFill"></div><span class="score-star s2">★</span><span class="score-star s3">★</span></div>
+          </div>
+          <div class="hud-right">
+            <p class="hud-score" id="hudScore">0</p>
+            <p class="hud-goal" id="hudGoal"></p>
+          </div>
+        </header>
+        <div class="stage" id="stage"><canvas id="gameCanvas"></canvas></div>
+        <div class="powerbar" id="powerbar"></div>
+        <p class="sr-only" aria-live="polite" id="announcer"></p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Level intro / tip card -->
+  <div class="intro-card" id="introCard" hidden></div>
+
+  <!-- Modal -->
+  <div class="modal-backdrop" id="modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <h2 class="modal-title" id="modalTitle"></h2>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="button-row" id="modalActions"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <script src="js/util.js"></script>
+  <script src="js/board.js"></script>
+  <script src="js/solver.js"></script>
+  <script src="js/calibration.js"></script>
+  <script src="js/levels.js"></script>
+  <script src="js/themes.js"></script>
+  <script src="js/content.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/constellations.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>
