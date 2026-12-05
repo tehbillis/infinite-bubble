@@ -1,0 +1,189 @@
+'use strict';
+// Players and their progress, saved in the browser (localStorage). No login:
+// like Memory Snap 2, anyone on the device can create a player and pick a sign.
+
+const POWERUPS = {
+  comet: { id: 'comet', name: 'Comet', icon: '☄️', desc: 'Blazes straight through every orb in its path.' },
+  bomb: { id: 'bomb', name: 'Moon Bomb', icon: '🌕', desc: 'Bursts every orb around where it lands, tombstones too.' },
+  prism: { id: 'prism', name: 'Prism Orb', icon: '🌈', desc: 'Matches any colour it touches.' },
+  crystal: { id: 'crystal', name: 'Crystal Ball', icon: '🔮', desc: 'Foresee the full path and landing spot for 5 casts.' },
+};
+
+const Store = {
+  data: null,
+
+  load() {
+    try { this.data = JSON.parse(localStorage.getItem(CONFIG.STORAGE_KEY)); } catch { this.data = null; }
+    if (!this.data || !Array.isArray(this.data.players)) this.data = { version: 1, players: [], lastPlayer: null };
+    for (const p of this.data.players) this.migrate(p);
+    return this.data;
+  },
+
+  save() {
+    try { localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(this.data)); } catch { /* private mode: play on */ }
+  },
+
+  newPlayer(name, sign) {
+    return this.migrate({
+      id: `p${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`,
+      name, sign, created: Date.now(),
+    });
+  },
+
+  // Fill in any fields missing from older saves.
+  migrate(p) {
+    p.theme ??= 'zodiac';
+    p.unlocked ??= 1; // highest playable campaign level
+    p.levels ??= {}; // { [n]: { stars, score } }
+    p.stardust ??= CONFIG.START_GIFT.stardust;
+    p.powerups ??= { ...CONFIG.START_GIFT.powerups };
+    p.lives ??= CONFIG.MAX_LIVES;
+    p.lifeTs ??= Date.now();
+    p.daily ??= { last: null, streak: 0 };
+    p.stats ??= { popped: 0, dropped: 0, wins: 0, losses: 0, bestCombo: 0, spirits: 0 };
+    p.forge ??= {}; // best score per "difficulty|code"
+    p.settings ??= { sound: true, music: true, haptics: true };
+    p.tips ??= {};
+    p.winStreak ??= 0;
+    p.quests ??= null;
+    return p;
+  },
+
+  addPlayer(name, sign) {
+    const p = this.newPlayer(name, sign);
+    this.data.players.push(p);
+    this.save();
+    return p;
+  },
+
+  findPlayer(name) {
+    const lower = name.trim().toLowerCase();
+    return this.data.players.find(p => p.name.toLowerCase() === lower);
+  },
+
+  deletePlayer(p) {
+    this.data.players = this.data.players.filter(x => x !== p);
+    this.save();
+  },
+
+  // ---- Lives: one regenerates every 5 minutes, up to the cap. ----
+  refreshLives(p, now = Date.now()) {
+    if (p.lives >= CONFIG.MAX_LIVES) { p.lifeTs = now; return; }
+    const gained = Math.floor((now - p.lifeTs) / CONFIG.LIFE_REGEN_MS);
+    if (gained > 0) {
+      p.lives = Math.min(CONFIG.MAX_LIVES, p.lives + gained);
+      p.lifeTs = p.lives >= CONFIG.MAX_LIVES ? now : p.lifeTs + gained * CONFIG.LIFE_REGEN_MS;
+      this.save();
+    }
+  },
+
+  msToNextLife(p, now = Date.now()) {
+    this.refreshLives(p, now);
+    return p.lives >= CONFIG.MAX_LIVES ? 0 : CONFIG.LIFE_REGEN_MS - (now - p.lifeTs);
+  },
+
+  loseLife(p) {
+    this.refreshLives(p);
+    if (p.lives >= CONFIG.MAX_LIVES) p.lifeTs = Date.now(); // the regen clock starts now
+    p.lives = Math.max(0, p.lives - 1);
+    this.save();
+  },
+
+  refillLives(p) {
+    p.lives = CONFIG.MAX_LIVES;
+    p.lifeTs = Date.now();
+    this.save();
+  },
+
+  // ---- Stardust & powerups (earned, never bought with money). ----
+  spend(p, amount) {
+    if (p.stardust < amount) return false;
+    p.stardust -= amount;
+    this.save();
+    return true;
+  },
+
+  earn(p, amount) {
+    p.stardust += amount;
+    this.save();
+  },
+
+  givePowerup(p, id, n = 1) {
+    p.powerups[id] = (p.powerups[id] || 0) + n;
+    this.save();
+  },
+
+  usePowerup(p, id) {
+    if (!p.powerups[id]) return false;
+    p.powerups[id]--;
+    this.save();
+    return true;
+  },
+
+  totalStars(p) {
+    return Object.values(p.levels).reduce((s, l) => s + (l.stars || 0), 0);
+  },
+
+  // Record a campaign win; returns info about what changed.
+  recordWin(p, n, stars, score) {
+    const prev = p.levels[n];
+    const first = !prev;
+    p.levels[n] = { stars: Math.max(stars, prev?.stars || 0), score: Math.max(score, prev?.score || 0) };
+    if (n >= p.unlocked) p.unlocked = n + 1;
+    p.stats.wins++;
+    p.winStreak++;
+    this.save();
+    return { first, improved: !prev || stars > prev.stars, newBest: !prev || score > prev.score };
+  },
+
+  recordLoss(p) {
+    p.stats.losses++;
+    p.winStreak = 0;
+    this.save();
+  },
+
+  // ---- Daily Moon Tasks ----
+  quests(p) {
+    const today = U.todayKey();
+    if (!p.quests || p.quests.day !== today) {
+      const rng = U.rng(U.hash(`${p.id}|quests|${today}`));
+      const picks = U.shuffle(rng, QUESTS).slice(0, 3);
+      p.quests = {
+        day: today, bonusClaimed: false,
+        list: picks.map(q => {
+          const tier = Math.floor(rng() * 3);
+          return { id: q.id, tier, goal: q.goals[tier], progress: 0, claimed: false };
+        }),
+      };
+      this.save();
+    }
+    return p.quests;
+  },
+
+  // Feed level stats into today's tasks. Returns the tasks that just completed.
+  questProgress(p, stats) {
+    const qs = this.quests(p);
+    const done = [];
+    for (const q of qs.list) {
+      const def = QUESTS.find(d => d.id === q.id);
+      if (!def || q.progress >= q.goal) continue;
+      const v = stats[def.stat] || 0;
+      q.progress = Math.min(q.goal, def.max ? Math.max(q.progress, v) : q.progress + v);
+      if (q.progress >= q.goal) done.push(q);
+    }
+    this.save();
+    return done;
+  },
+
+  // ---- Daily fortune ----
+  dailyAvailable(p) { return p.daily.last !== U.todayKey(); },
+
+  claimDaily(p) {
+    const today = U.todayKey();
+    const gap = p.daily.last ? U.daysBetween(p.daily.last, today) : 99;
+    p.daily.streak = gap === 1 ? p.daily.streak + 1 : 1;
+    p.daily.last = today;
+    this.save();
+    return p.daily.streak;
+  },
+};

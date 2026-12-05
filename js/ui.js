@@ -1,0 +1,1023 @@
+'use strict';
+// Screens, menus and the flow between them. Boots the game at the bottom.
+
+const { $, el } = U;
+const ELEMENT_COLORS = { Fire: '#ff7a59', Earth: '#4fc487', Air: '#5fb4ff', Water: '#9a7bff' };
+const findSign = id => SIGNS.find(s => s.id === id) || SIGNS[0];
+
+const App = {
+  player: null,
+  game: null,
+  screen: null,
+  pendingSign: 'aries',
+  current: null, // what is being played: { mode: 'campaign', n } or { mode: 'forge', opts }
+  forge: { difficulty: 'mystic', layout: 'any', objective: 'any', code: Levels.randomCode() },
+};
+
+// ---------- Generic helpers ----------
+function avatarEl(signId, cls = '') {
+  const sign = findSign(signId);
+  const node = el('span', { class: `avatar ${cls}`.trim(), 'aria-hidden': 'true', text: signGlyph(sign) });
+  node.style.setProperty('--avatar-bg', ELEMENT_COLORS[sign.element]);
+  return node;
+}
+
+function showScreen(id) {
+  for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id;
+  App.screen = id;
+  if (id !== 'gameScreen' && App.game) App.game.stop();
+  if (id !== 'gameScreen') $('introCard').hidden = true;
+}
+
+let toastTimer;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.hidden = false;
+  t.style.animation = 'none';
+  void t.offsetWidth;
+  t.style.animation = '';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+}
+
+function openModal({ title, body, actions = [], dismissable = true, onClose }) {
+  $('modalTitle').textContent = title;
+  const b = $('modalBody');
+  b.replaceChildren();
+  if (typeof body === 'string') b.append(el('p', { text: body }));
+  else if (body) b.append(body);
+  $('modalActions').replaceChildren(...actions.map(a => el('button', {
+    type: 'button', class: `btn ${a.primary ? 'btn-primary' : 'btn-ghost'}${a.small ? ' btn-quiet' : ''}`, disabled: a.disabled,
+    onclick: () => { Sound.click(); if (!a.keepOpen) closeModal(); a.onClick?.(); },
+  }, a.label)));
+  const m = $('modal');
+  m.hidden = false;
+  m.onclick = e => { if (dismissable && e.target === m) { closeModal(); onClose?.(); } };
+  const first = $('modalActions').querySelector('.btn-primary') || $('modalActions').querySelector('button');
+  first?.focus({ preventScroll: true });
+}
+
+function closeModal() { $('modal').hidden = true; }
+function modalOpen() { return !$('modal').hidden; }
+
+function bump(id) {
+  const n = $(id);
+  n.classList.remove('bump');
+  void n.offsetWidth;
+  n.classList.add('bump');
+}
+
+function rewardChips(r) {
+  const out = [];
+  if (r.stardust) out.push(el('span', { class: 'reward-chip', text: `✨ +${r.stardust}` }));
+  for (const [id, n] of Object.entries(r.powerups || {})) if (n) out.push(el('span', { class: 'reward-chip', text: `${POWERUPS[id].icon} ${POWERUPS[id].name} ×${n}` }));
+  if (r.lives) out.push(el('span', { class: 'reward-chip', text: `💜 +${r.lives} life` }));
+  out.forEach((c, i) => { c.style.animationDelay = `${0.3 + i * 0.15}s`; });
+  return el('div', {}, out);
+}
+
+function grant(p, r) {
+  if (r.stardust) Store.earn(p, r.stardust);
+  for (const [id, n] of Object.entries(r.powerups || {})) if (n) Store.givePowerup(p, id, n);
+  if (r.lives) { Store.refreshLives(p); p.lives = Math.min(CONFIG.MAX_LIVES, p.lives + r.lives); Store.save(); }
+}
+
+function applyPlayerSettings() {
+  const p = App.player;
+  const theme = getTheme(p.theme);
+  applyThemeCss(theme);
+  Sky.setTheme(theme);
+  App.game?.setTheme(theme);
+  Sound.setEnabled(p.settings.sound);
+  Sound.setMusic(p.settings.music);
+  Haptics.enabled = p.settings.haptics;
+}
+
+// ---------- Players ----------
+function renderPlayers() {
+  const grid = $('playerGrid');
+  grid.replaceChildren();
+  for (const p of Store.data.players) {
+    grid.append(el('div', { class: 'player-tile' }, [
+      el('button', { type: 'button', class: 'player-pick', 'aria-label': `Play as ${p.name}`, onclick: () => selectPlayer(p) }, [
+        avatarEl(p.sign),
+        el('span', { class: 'player-name', text: p.name }),
+        el('span', { class: 'player-meta', text: `Level ${p.unlocked} · ★ ${Store.totalStars(p)}` }),
+      ]),
+      el('button', { type: 'button', class: 'player-delete', 'aria-label': `Remove ${p.name}`, text: '×', onclick: () => confirmDelete(p) }),
+    ]));
+  }
+  grid.append(el('button', { type: 'button', class: 'player-new', onclick: openNewPlayer }, [
+    el('span', { class: 'player-new-plus', text: '+' }),
+    el('span', { class: 'player-name', text: 'New player' }),
+  ]));
+}
+
+function confirmDelete(p) {
+  openModal({
+    title: `Remove ${p.name}?`,
+    body: 'Their stars, stardust and powerups will vanish into the void.',
+    actions: [{ label: 'Keep' }, { label: 'Remove', primary: true, onClick: () => { Store.deletePlayer(p); renderPlayers(); } }],
+  });
+}
+
+function goToPlayers() {
+  closeModal();
+  App.player = null;
+  applyThemeCss(getTheme('zodiac'));
+  Sky.setTheme(getTheme('zodiac'));
+  renderPlayers();
+  showScreen('playersScreen');
+}
+
+function renderSignPicker() {
+  const picker = $('signPicker');
+  picker.replaceChildren(...SIGNS.map(sign => {
+    const selected = sign.id === App.pendingSign;
+    return el('button', {
+      type: 'button', role: 'radio', class: 'sign-option', 'aria-checked': String(selected), 'aria-label': sign.name,
+      tabindex: selected ? '0' : '-1',
+      onclick: () => { App.pendingSign = sign.id; Sound.click(); renderSignPicker(); picker.querySelector('[aria-checked="true"]').focus(); },
+    }, [avatarEl(sign.id), sign.name]);
+  }));
+  const s = findSign(App.pendingSign);
+  $('signDetail').textContent = `${s.name} · ${s.dates} · ${s.element} sign, ${s.trait} and bright`;
+}
+
+function openNewPlayer() {
+  $('playerName').value = '';
+  $('formError').textContent = '';
+  App.pendingSign = SIGNS[Math.floor(Math.random() * 12)].id;
+  renderSignPicker();
+  showScreen('newPlayerScreen');
+  $('playerName').focus();
+}
+
+$('newPlayerForm').addEventListener('submit', e => {
+  e.preventDefault();
+  Sound.unlock();
+  const name = $('playerName').value.trim().replace(/\s+/g, ' ');
+  if (!name) $('formError').textContent = 'Please type your name.';
+  else if (Store.findPlayer(name)) $('formError').textContent = 'That name is taken. Try another!';
+  else {
+    const p = Store.addPlayer(name, App.pendingSign);
+    selectPlayer(p);
+    setTimeout(() => welcomeModal(p), 400);
+    return;
+  }
+  $('playerName').focus();
+});
+$('cancelNewPlayer').addEventListener('click', goToPlayers);
+
+function welcomeModal(p) {
+  const sign = findSign(p.sign);
+  openModal({
+    title: `Welcome, ${p.name}`,
+    body: el('div', {}, [
+      el('p', { text: `The ${sign.name} stars have been expecting you. Here's a little something to begin your journey:` }),
+      rewardChips({ stardust: CONFIG.START_GIFT.stardust, powerups: CONFIG.START_GIFT.powerups }),
+    ]),
+    actions: [{ label: 'Let’s play! ✦', primary: true, onClick: () => startCampaign(p.unlocked) }],
+  });
+  Sound.powerup();
+}
+
+function selectPlayer(p) {
+  Sound.unlock();
+  App.player = p;
+  Store.data.lastPlayer = p.id;
+  Store.save();
+  applyPlayerSettings();
+  goHome();
+}
+
+// ---------- Home ----------
+function goHome() {
+  closeModal();
+  renderHome();
+  showScreen('homeScreen');
+}
+
+function renderHome() {
+  const p = App.player;
+  const sign = findSign(p.sign);
+  $('homeAvatar').replaceWith(Object.assign(avatarEl(p.sign), { id: 'homeAvatar' }));
+  $('homeName').textContent = p.name;
+  updateResources();
+  const h = Horoscope.forDay(sign);
+  const date = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  $('horoscope').replaceChildren(
+    el('div', { class: 'horo-head' }, [avatarEl(p.sign), el('div', {}, [el('p', { class: 'horo-title', text: `${sign.name} · Today's reading` }), el('p', { class: 'horo-date', text: date })])]),
+    el('p', { class: 'horo-text', text: h.text }),
+    el('div', { class: 'horo-facts' }, [el('span', { text: `Mood: ${h.mood}` }), el('span', { text: `Lucky orb: ${h.lucky}` }), el('span', { text: `Lucky number: ${h.number}` })]),
+  );
+  const lp = Levels.campaign(p.unlocked);
+  $('playSub').textContent = `Level ${p.unlocked} · ${lp.title}`;
+  $('fortuneBadge').hidden = !Store.dailyAvailable(p);
+  renderQuests();
+  Sky.setConstellation(sign.id);
+}
+
+function renderQuests() {
+  const p = App.player;
+  const qs = Store.quests(p);
+  const rows = qs.list.map(q => {
+    const def = QUESTS.find(d => d.id === q.id);
+    const complete = q.progress >= q.goal;
+    const reward = QUEST_REWARDS[q.tier];
+    return el('div', { class: `quest${complete ? ' complete' : ''}${q.claimed ? ' claimed' : ''}` }, [
+      el('span', { class: 'quest-icon', text: def.icon }),
+      el('div', { class: 'quest-main' }, [
+        el('p', { class: 'quest-text', text: def.text(q.goal) }),
+        el('div', { class: 'quest-bar' }, el('div', { class: 'quest-fill', style: { width: `${(q.progress / q.goal) * 100}%` } })),
+      ]),
+      q.claimed
+        ? el('span', { class: 'quest-done', text: '✓' })
+        : el('button', {
+          type: 'button', class: `btn btn-small ${complete ? 'btn-primary' : 'btn-ghost'}`, disabled: !complete,
+          onclick: () => { q.claimed = true; grant(p, { stardust: reward }); Sound.coin(); Sound.powerup(); toast(`✨ +${reward} stardust`); maybeQuestBonus(); renderHome(); },
+        }, complete ? `Claim ${reward}✨` : `${q.progress}/${q.goal}`),
+    ]);
+  });
+  const allClaimed = qs.list.every(q => q.claimed);
+  $('quests').replaceChildren(
+    el('div', { class: 'quests-head' }, [el('h3', { text: '🌙 Moon Tasks' }), el('span', { class: 'quests-sub', text: allClaimed ? 'All done! New tasks tomorrow.' : 'Finish all three for a bonus gift' })]),
+    ...rows,
+  );
+}
+
+function maybeQuestBonus() {
+  const p = App.player;
+  const qs = Store.quests(p);
+  if (qs.bonusClaimed || !qs.list.every(q => q.claimed)) return;
+  qs.bonusClaimed = true;
+  const id = U.pick(Math.random, ['comet', 'bomb', 'prism', 'crystal']);
+  const reward = { stardust: 25, powerups: { [id]: 1 } };
+  grant(p, reward);
+  setTimeout(() => openModal({
+    title: 'Moon blessing!',
+    body: el('div', {}, [el('p', { text: 'You completed every Moon Task today. The moon smiles upon you:' }), rewardChips(reward)]),
+    actions: [{ label: 'Wonderful ✦', primary: true }],
+  }), 300);
+}
+
+function updateResources() {
+  const p = App.player;
+  if (!p) return;
+  const ms = Store.msToNextLife(p);
+  $('livesCount').textContent = p.lives;
+  $('livesTimer').textContent = p.lives >= CONFIG.MAX_LIVES ? 'Full' : U.fmtClock(ms);
+  $('dustCount').textContent = U.fmtNum(p.stardust);
+}
+setInterval(() => { if (App.player && App.screen === 'homeScreen') updateResources(); }, 1000);
+
+$('switchPlayer').addEventListener('click', goToPlayers);
+$('playButton').addEventListener('click', () => { Sound.unlock(); startCampaign(App.player.unlocked); });
+$('mapButton').addEventListener('click', openMap);
+$('forgeButton').addEventListener('click', openForge);
+$('shopButton').addEventListener('click', openShop);
+$('dustPill').addEventListener('click', openShop);
+$('themesButton').addEventListener('click', openThemes);
+$('settingsButton').addEventListener('click', openSettings);
+$('fortuneButton').addEventListener('click', openFortune);
+$('livesPill').addEventListener('click', livesModal);
+for (const b of document.querySelectorAll('.back')) b.addEventListener('click', () => { Sound.click(); goHome(); });
+
+function livesModal() {
+  const p = App.player;
+  Store.refreshLives(p);
+  const full = p.lives >= CONFIG.MAX_LIVES;
+  const timer = el('p', { class: 'muted' });
+  const tick = () => { timer.textContent = p.lives >= CONFIG.MAX_LIVES ? 'Your lives are full!' : `Next life in ${U.fmtClock(Store.msToNextLife(p))}`; };
+  tick();
+  const iv = setInterval(() => { if (modalOpen()) tick(); else clearInterval(iv); }, 1000);
+  openModal({
+    title: 'Lives',
+    body: el('div', {}, [
+      el('p', { style: { fontSize: '1.35rem', letterSpacing: '2px' }, text: '💜'.repeat(p.lives) + '🖤'.repeat(CONFIG.MAX_LIVES - p.lives) }),
+      el('p', { text: `A new life arrives every ${CONFIG.LIFE_REGEN_MS / 60000} minutes, up to ${CONFIG.MAX_LIVES}. You only lose one when a level gets the better of you.` }),
+      timer,
+    ]),
+    actions: [
+      { label: 'Close' },
+      full ? null : { label: `Refill · ${CONFIG.PRICES.lives} ✨`, primary: true, disabled: p.stardust < CONFIG.PRICES.lives, onClick: () => { Store.spend(p, CONFIG.PRICES.lives); Store.refillLives(p); Sound.powerup(); updateResources(); bump('livesPill'); toast('Lives refilled! 💜'); } },
+    ].filter(Boolean),
+  });
+}
+
+function outOfLives(retry) {
+  const p = App.player;
+  const timer = el('p', { class: 'result-score' });
+  const tick = () => {
+    Store.refreshLives(p);
+    if (p.lives > 0) { closeModal(); toast('A life has returned! 💜'); retry?.(); return; }
+    timer.textContent = U.fmtClock(Store.msToNextLife(p));
+  };
+  tick();
+  const iv = setInterval(() => { if (modalOpen()) tick(); else clearInterval(iv); }, 1000);
+  openModal({
+    title: 'Out of lives',
+    body: el('div', {}, [
+      el('p', { text: 'The spirits need a moment to recharge. Your next life arrives in' }),
+      timer,
+      el('p', { class: 'muted', text: 'Tip: draw your Daily Fortune for free goodies while you wait.' }),
+    ]),
+    actions: [
+      { label: 'Wait', onClick: goHome },
+      { label: `Refill · ${CONFIG.PRICES.lives} ✨`, primary: true, disabled: p.stardust < CONFIG.PRICES.lives, onClick: () => { Store.spend(p, CONFIG.PRICES.lives); Store.refillLives(p); Sound.powerup(); retry?.(); } },
+    ],
+  });
+}
+
+// ---------- Starting levels ----------
+function startCampaign(n) {
+  const p = App.player;
+  Store.refreshLives(p);
+  if (p.lives <= 0) return outOfLives(() => startCampaign(n));
+  const params = Levels.campaign(n);
+  App.current = { mode: 'campaign', n };
+  startLevel(Levels.generate(params));
+}
+
+function startForge(opts = App.forge) {
+  const p = App.player;
+  Store.refreshLives(p);
+  if (p.lives <= 0) return outOfLives(() => startForge(opts));
+  App.current = { mode: 'forge', opts: { ...opts } };
+  startLevel(Levels.generate(Levels.forge(opts)));
+}
+
+function startLevel(level) {
+  closeModal();
+  const p = App.player;
+  showScreen('gameScreen');
+  $('hudTitle').textContent = App.current.mode === 'campaign' ? `${App.current.n} · ${level.title}` : `Forge · ${level.title}`;
+  const meterStart = p.winStreak >= 4 ? 0.99 : p.winStreak >= 2 ? 0.5 : 0;
+  App.reported = null;
+  App.game.start(level, { meterStart, holdIntro: true });
+  Sky.setConstellation(App.current.mode === 'campaign' ? level.sign.id : null);
+  renderPowerbar();
+  renderSidePanels(level);
+  showIntro(level);
+}
+
+// Wide screens: decorate the space beside the game column.
+function renderSidePanels(level) {
+  const p = App.player;
+  const theme = getTheme(p.theme);
+  const sign = App.current.mode === 'campaign' ? level.sign : findSign(p.sign);
+  const h = Horoscope.forDay(findSign(p.sign));
+  $('sideLeft').replaceChildren(
+    el('p', { class: 'side-kicker', text: App.current.mode === 'campaign' ? `Chapter of ${sign.name}` : 'Star Forge' }),
+    constellationSvg(sign.id, 'side-art'),
+    el('h3', { class: 'side-title', text: level.title }),
+    el('p', { class: 'side-text', text: level.objective === 'rescue' ? `Free all ${level.spirits} ${theme.spirit.name} ${theme.spirit.glyph}` : 'Clear every orb from the sky' }),
+    el('p', { class: 'side-text muted', text: [level.layout === 'reveal' ? 'Tall sky: more hides above' : 'Still sky', level.descendEvery ? `veil descends every ${level.descendEvery} casts` : null].filter(Boolean).join(' · ') }),
+    el('p', { class: 'side-text muted', text: 'Tip: Space swaps orbs · Esc pauses' }),
+  );
+  const qs = Store.quests(p);
+  $('sideRight').replaceChildren(
+    el('p', { class: 'side-kicker', text: 'Tonight’s reading' }),
+    el('p', { class: 'side-text', text: h.text }),
+    el('p', { class: 'side-kicker', style: { marginTop: '18px' }, text: '🌙 Moon Tasks' }),
+    ...qs.list.map(q => {
+      const def = QUESTS.find(d => d.id === q.id);
+      return el('div', { class: 'side-quest' }, [
+        el('span', { text: `${def.icon} ${def.text(q.goal)}` }),
+        el('div', { class: 'quest-bar' }, el('div', { class: 'quest-fill', style: { width: `${(q.progress / q.goal) * 100}%` } })),
+      ]);
+    }),
+    el('p', { class: 'side-text muted', style: { marginTop: '14px' }, text: `💜 ${p.lives}/${CONFIG.MAX_LIVES} lives · ✨ ${U.fmtNum(p.stardust)} stardust` }),
+  );
+}
+
+let introTimer;
+function showIntro(level) {
+  const p = App.player;
+  const theme = getTheme(p.theme);
+  const card = $('introCard');
+  const goal = level.objective === 'rescue'
+    ? `Free all ${level.spirits} ${theme.spirit.name} ${theme.spirit.glyph}`
+    : 'Clear every orb from the sky';
+  const n = App.current.mode === 'campaign' ? App.current.n : 0;
+  const tipEntry = Object.entries(TIPS).find(([id, t]) => !p.tips[id] && t.at(n, level));
+  const children = [
+    el('h3', { text: App.current.mode === 'campaign' ? `Level ${n}` : 'Star Forge' }),
+    el('p', { text: level.title }),
+    el('p', { class: 'intro-goal', text: `${goal} in ${level.shots} casts` }),
+  ];
+  if (p.winStreak >= 2) children.push(el('p', { class: 'intro-goal', text: `🔥 Lucky streak ×${p.winStreak}: Cosmic Meter boosted!` }));
+  if (tipEntry) {
+    const [id, tip] = tipEntry;
+    p.tips[id] = true;
+    Store.save();
+    children.push(el('p', { class: 'intro-tip' }, [el('b', { text: tip.title }), tip.text]));
+  }
+  // The card stays up until the player is ready.
+  children.push(el('button', { type: 'button', class: 'btn btn-primary intro-ok', onclick: () => { Sound.click(); App.game.dismissIntro(); } }, 'Got it ✦'));
+  card.replaceChildren(...children);
+  card.classList.remove('out');
+  card.hidden = false;
+  clearTimeout(introTimer);
+  const hide = () => { card.classList.add('out'); introTimer = setTimeout(() => { card.hidden = true; }, 400); };
+  App.game.onIntroSkip = () => { clearTimeout(introTimer); hide(); };
+  card.querySelector('.intro-ok').focus({ preventScroll: true });
+}
+
+function renderPowerbar() {
+  const p = App.player;
+  const bar = $('powerbar');
+  bar.replaceChildren(...Object.values(POWERUPS).map(pu => {
+    const count = p.powerups[pu.id] || 0;
+    const g = App.game;
+    const active = (g.loaded === pu.id && !g.loadedFree) || (g.banked && g.banked.id === pu.id && !g.banked.free);
+    return el('button', {
+      type: 'button', class: `power${count ? '' : ' empty'}${active ? ' active' : ''}`, 'aria-label': `${pu.name}: ${count} left`,
+      onclick: () => onPowerTap(pu.id),
+    }, [
+      el('span', { class: 'power-icon', text: pu.icon }),
+      el('span', { text: pu.name.replace('Moon ', '').replace(' Orb', '').replace('Crystal ', '') }),
+      el('span', { class: 'power-count', text: count ? String(count) : '+' }),
+    ]);
+  }));
+}
+
+function onPowerTap(id) {
+  const p = App.player, g = App.game;
+  Sound.unlock();
+  if (g.phase === 'over' || g.phase === 'frenzy' || g.phase === 'fly' || g.phase === 'settle') {
+    if (g.phase === 'fly' || g.phase === 'settle') toast('Wait for the orbs to settle…');
+    return;
+  }
+  if (g.loaded === id && !g.loadedFree) { g.unloadPowerup(); renderPowerbar(); return; }
+  if (g.banked && g.banked.id === id && !g.banked.free && !g.loaded) { g.unbankPowerup(); renderPowerbar(); return; }
+  if (!(p.powerups[id] > 0)) {
+    const price = CONFIG.PRICES[id];
+    g.paused = true;
+    openModal({
+      title: `${POWERUPS[id].icon} ${POWERUPS[id].name}`,
+      body: el('div', {}, [el('p', { text: POWERUPS[id].desc }), el('p', { class: 'muted', text: `You have ${U.fmtNum(p.stardust)} ✨` })]),
+      actions: [
+        { label: 'Not now', onClick: () => { g.paused = false; } },
+        { label: `Brew · ${price} ✨`, primary: true, disabled: p.stardust < price, onClick: () => { g.paused = false; Store.spend(p, price); Store.givePowerup(p, id); onPowerTap(id); } },
+      ],
+      onClose: () => { g.paused = false; },
+    });
+    return;
+  }
+  if (g.loadPowerup(id)) {
+    if (id === 'crystal') Store.usePowerup(p, 'crystal');
+    renderPowerbar();
+  } else {
+    toast(g.loaded && g.banked ? 'Both slots are full: cast one first!' : 'Wait for the orbs to settle…');
+  }
+}
+
+// HUD updates from the game.
+let lastHud = {};
+function updateHud(s) {
+  const p = App.player;
+  const theme = getTheme(p.theme);
+  $('hudScore').textContent = U.fmtNum(s.score);
+  const [, s2, s3] = s.starScores;
+  $('scoreFill').style.width = `${Math.min(100, (s.score / s3) * 100)}%`;
+  const st2 = document.querySelector('.score-star.s2'), st3 = document.querySelector('.score-star.s3');
+  st2.style.left = `${(s2 / s3) * 100}%`;
+  st3.style.left = '97%';
+  st2.classList.toggle('lit', s.score >= s2);
+  st3.classList.toggle('lit', s.score >= s3);
+  const goal = $('hudGoal');
+  let text = s.objective === 'rescue' ? `${theme.spirit.glyph} ${s.spiritsLeft} to free` : `${s.orbsLeft} orbs left`;
+  if (s.descendIn > 0 && s.descendIn <= 2) text = `Veil in ${s.descendIn}!`;
+  goal.textContent = text;
+  goal.classList.toggle('warn', (s.descendIn > 0 && s.descendIn <= 2) || s.shots <= 3);
+  if (lastHud.loaded !== s.loaded || lastHud.loadedFree !== s.loadedFree || lastHud.banked !== s.banked) renderPowerbar();
+  if (lastHud.spiritsLeft !== undefined && s.spiritsLeft < lastHud.spiritsLeft) $('announcer').textContent = `${s.spiritsLeft} left to free`;
+  lastHud = s;
+}
+
+// ---------- End of level ----------
+function onLevelEnd(result) {
+  const p = App.player;
+  // A level can end more than once (lose, keep going, end again): count deltas.
+  const prev = App.reported || {};
+  const d = k => Math.max(0, (result[k] || 0) - (prev[k] || 0));
+  p.stats.popped += d('popped');
+  p.stats.dropped += d('dropped');
+  p.stats.spirits += d('freed');
+  p.stats.bestCombo = Math.max(p.stats.bestCombo, result.bestCombo || 0);
+  App.reported = result;
+  App.questStats = {
+    orbs: d('popped') + d('dropped'), freed: d('freed'), golden: d('goldens'), powerups: d('powerupsUsed'),
+    combo: result.bestCombo || 0, bigDrop: result.maxDrop || 0, wins: result.won ? 1 : 0, stars: result.won ? result.stars : 0,
+  };
+  Store.save();
+  if (result.won) winModal(result);
+  else loseModal(result);
+  const done = Store.questProgress(p, App.questStats);
+  if (done.length) setTimeout(() => { toast(`🌙 Moon task complete! Claim it on the home screen.`); Sound.chime(4); }, result.won ? 2200 : 600);
+}
+
+function winModal(result) {
+  const p = App.player;
+  const theme = getTheme(p.theme);
+  const cur = App.current;
+  const reward = { stardust: result.stardust || 0, powerups: {} };
+  let headline = 'Victory!';
+  if (cur.mode === 'campaign') {
+    const before = p.levels[cur.n];
+    const info = Store.recordWin(p, cur.n, result.stars, result.score);
+    if (info.first) {
+      reward.stardust += 10 + result.stars * 5;
+      if (cur.n % 10 === 0) {
+        headline = 'Full Moon conquered!';
+        App.constellationWin = Levels.campaign(cur.n).sign;
+        reward.stardust += 40;
+        for (let i = 0; i < 2; i++) { const id = U.pick(Math.random, ['comet', 'bomb', 'prism', 'crystal']); reward.powerups[id] = (reward.powerups[id] || 0) + 1; }
+      } else if (cur.n % 5 === 0) {
+        const id = U.pick(Math.random, ['bomb', 'prism', 'crystal']);
+        reward.powerups[id] = 1;
+      }
+    } else {
+      reward.stardust += Math.max(3, (result.stars - (before?.stars || 0)) * 5);
+    }
+  } else {
+    p.stats.wins++;
+    p.winStreak++;
+    reward.stardust += 5 + result.stars * 4;
+    const key = `${cur.opts.difficulty}|${cur.opts.code}`;
+    p.forge[key] = Math.max(p.forge[key] || 0, result.score);
+  }
+  grant(p, reward);
+
+  let art = null;
+  if (App.constellationWin) {
+    const sign = App.constellationWin;
+    App.constellationWin = null;
+    art = el('div', { class: 'win-constellation' }, [constellationSvg(sign.id, 'draw-in'), el('p', { text: `${sign.name} constellation complete!` })]);
+  }
+  const stars = el('div', { class: 'stars-row' }, [0, 1, 2].map(() => el('span', { class: 'big-star', text: '★' })));
+  const score = el('p', { class: 'result-score', text: '0' });
+  const lines = el('div', { class: 'result-lines' }, [
+    el('div', { class: 'result-line' }, ['Orbs popped', el('b', { text: U.fmtNum(result.popped) })]),
+    el('div', { class: 'result-line' }, ['Orbs dropped', el('b', { text: U.fmtNum(result.dropped) })]),
+    result.freed ? el('div', { class: 'result-line' }, [`${theme.spirit.glyph} Familiars freed`, el('b', { text: String(result.freed) })]) : null,
+    result.bestCombo >= 2 ? el('div', { class: 'result-line' }, ['Best combo', el('b', { text: `×${result.bestCombo}` })]) : null,
+    result.skillShots ? el('div', { class: 'result-line' }, ['🎯 Skill shots', el('b', { text: String(result.skillShots) })]) : null,
+  ]);
+  const actions = cur.mode === 'campaign'
+    ? [{ label: 'Star Map', onClick: openMap }, { label: `Level ${cur.n + 1} ▶`, primary: true, onClick: () => startCampaign(cur.n + 1) }]
+    : [
+      { label: 'Replay', onClick: () => startForge(cur.opts) },
+      { label: 'New sky ✦', primary: true, onClick: () => { App.forge.code = Levels.randomCode(); startForge(App.forge); } },
+      { label: '🔮 Star Forge', small: true, onClick: openForge },
+      { label: '🏠 Home', small: true, onClick: goHome },
+    ];
+  openModal({
+    title: headline,
+    body: el('div', {}, [art, stars, score, lines, el('p', { class: 'muted', style: { marginTop: '10px' }, text: 'Rewards' }), rewardChips(reward)]),
+    actions,
+    dismissable: false,
+  });
+  // Animate stars and count the score up.
+  [...stars.children].forEach((s, i) => {
+    if (i < result.stars) setTimeout(() => { s.classList.add('lit'); Sound.star(i); Haptics.buzz(20); }, 350 + i * 380);
+  });
+  const t0 = performance.now();
+  const count = now => {
+    const k = Math.min(1, (now - t0) / 900);
+    score.textContent = U.fmtNum(result.score * U.easeOutCubic(k));
+    if (k < 1 && modalOpen()) requestAnimationFrame(count);
+  };
+  requestAnimationFrame(count);
+  Sky.excitement = 2;
+}
+
+function loseModal(result) {
+  const p = App.player;
+  App.game.paused = false;
+  const price = CONFIG.PRICES.moves * (result.continues + 1);
+  const why = result.reason === 'danger' ? 'The darkness reached your launcher!' : 'You ran out of casts…';
+  const theme = getTheme(p.theme);
+  const left = App.game.level.objective === 'rescue'
+    ? `Only ${result.spiritsLeft} ${result.spiritsLeft === 1 ? 'familiar' : theme.spirit.name} left to free ${theme.spirit.glyph}`
+    : `Only ${result.orbsLeft} ${result.orbsLeft === 1 ? 'orb' : 'orbs'} left!`;
+  const extra = result.reason === 'danger' ? 'Banish the lowest rows and get 3 more casts' : `Get ${CONFIG.EXTRA_SHOTS} more casts`;
+  openModal({
+    title: 'So close!',
+    body: el('div', {}, [
+      el('p', { text: why }),
+      el('p', { class: 'near-miss', text: left }),
+      el('p', { class: 'muted', style: { marginTop: '8px' }, text: `${extra} for ${price} ✨? You have ${U.fmtNum(p.stardust)} ✨.` }),
+    ]),
+    dismissable: false,
+    actions: [
+      { label: 'Give up', onClick: () => failLevel() },
+      { label: `Keep going · ${price} ✨`, primary: true, disabled: p.stardust < price, onClick: () => { Store.spend(p, price); App.game.continueGame(result.reason); } },
+    ],
+  });
+}
+
+function failLevel() {
+  const p = App.player;
+  Store.loseLife(p);
+  Store.recordLoss(p);
+  const cur = App.current;
+  openModal({
+    title: 'The stars will wait',
+    body: el('div', {}, [
+      el('p', { style: { fontSize: '1.35rem', letterSpacing: '2px' }, text: '💜'.repeat(p.lives) + '🖤'.repeat(CONFIG.MAX_LIVES - p.lives) }),
+      el('p', { text: p.lives ? `You have ${p.lives} ${p.lives === 1 ? 'life' : 'lives'} left. Try again?` : 'You’re out of lives for now.' }),
+    ]),
+    dismissable: false,
+    actions: [
+      { label: cur.mode === 'campaign' ? 'Star Map' : 'Home', onClick: cur.mode === 'campaign' ? openMap : goHome },
+      { label: 'Try again', primary: true, onClick: () => (cur.mode === 'campaign' ? startCampaign(cur.n) : startForge(cur.opts)) },
+    ],
+  });
+}
+
+// ---------- Pause ----------
+function pauseGame() {
+  const g = App.game;
+  if (!g.active || g.phase === 'over' || g.phase === 'frenzy' || modalOpen()) return;
+  g.paused = true;
+  const p = App.player;
+  const costs = g.usedShot;
+  const settings = settingsList();
+  openModal({
+    title: 'Paused',
+    body: el('div', {}, [settings, costs ? el('p', { class: 'muted', style: { marginTop: '12px' }, text: 'Leaving or restarting now will cost a life.' }) : null]),
+    actions: [
+      { label: 'Quit', onClick: () => { if (costs) { Store.loseLife(p); Store.recordLoss(p); } g.stop(); App.current.mode === 'campaign' ? openMap() : goHome(); } },
+      { label: 'Restart', onClick: () => { if (costs) { Store.loseLife(p); Store.recordLoss(p); } App.current.mode === 'campaign' ? startCampaign(App.current.n) : startForge(App.current.opts); } },
+      { label: 'Resume', primary: true, onClick: () => { g.paused = false; } },
+    ],
+    onClose: () => { g.paused = false; },
+  });
+}
+$('pauseButton').addEventListener('click', () => { Sound.click(); pauseGame(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && App.screen === 'gameScreen') pauseGame(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && App.screen === 'gameScreen') { if (modalOpen()) return; pauseGame(); }
+  if ((e.key === ' ' || e.key === 'Tab') && App.screen === 'gameScreen' && !modalOpen()) {
+    e.preventDefault();
+    if (App.game.phase === 'intro') App.game.dismissIntro(); else App.game.swap();
+  }
+});
+
+// ---------- Settings ----------
+function settingsList() {
+  const p = App.player;
+  const row = (label, key, apply) => el('label', { class: 'toggle' }, [
+    el('span', { text: label }),
+    el('input', { type: 'checkbox', checked: p.settings[key], onchange: e => { p.settings[key] = e.target.checked; Store.save(); apply(e.target.checked); } }),
+  ]);
+  return el('div', { class: 'settings-list' }, [
+    row('🔊 Sound effects', 'sound', v => Sound.setEnabled(v)),
+    row('🎵 Music', 'music', v => { Sound.unlock(); Sound.setMusic(v); }),
+    row('📳 Vibration', 'haptics', v => { Haptics.enabled = v; }),
+  ]);
+}
+
+function openSettings() {
+  const p = App.player;
+  const s = p.stats;
+  openModal({
+    title: 'Settings',
+    body: el('div', {}, [
+      settingsList(),
+      el('div', { class: 'result-lines', style: { marginTop: '16px' } }, [
+        el('div', { class: 'result-line' }, ['Levels won', el('b', { text: U.fmtNum(s.wins) })]),
+        el('div', { class: 'result-line' }, ['Orbs popped', el('b', { text: U.fmtNum(s.popped + s.dropped) })]),
+        el('div', { class: 'result-line' }, ['Familiars freed', el('b', { text: U.fmtNum(s.spirits) })]),
+        el('div', { class: 'result-line' }, ['Best combo', el('b', { text: `×${s.bestCombo}` })]),
+      ]),
+    ]),
+    actions: [{ label: 'How to play', onClick: howToPlay }, { label: 'Done', primary: true }],
+  });
+}
+
+function howToPlay() {
+  openModal({
+    title: 'How to play',
+    body: el('div', { class: 'settings-list' }, [
+      el('p', { text: '✦ Drag (or move your mouse) to aim, release (or click) to cast.' }),
+      el('p', { text: '✦ Match 3+ orbs of the same kind to pop them. Anything left hanging falls for double points.' }),
+      el('p', { text: '✦ Bounce off the walls to reach tricky spots.' }),
+      el('p', { text: '✦ Tap the small orb (or press Space) to swap.' }),
+      el('p', { text: '✦ Fill the Cosmic Meter around the launcher for a free powerup.' }),
+      el('p', { text: '✦ Win streaks pre-charge your meter. Daily Fortunes give free goodies.' }),
+      el('p', { text: `✦ Lose a level and you lose a life. Lives come back one every ${CONFIG.LIFE_REGEN_MS / 60000} minutes.` }),
+    ]),
+    actions: [{ label: 'Got it', primary: true }],
+  });
+}
+
+// ---------- Map ----------
+const NODE_GAP = 92;
+
+function openMap() {
+  closeModal();
+  const p = App.player;
+  const map = $('map');
+  map.replaceChildren();
+  const last = Math.max(p.unlocked + 12, 20);
+  const chapters = Math.ceil(last / 10);
+  let currentNode = null;
+  for (let ch = 0; ch < chapters; ch++) {
+    const info = Levels.campaign(ch * 10 + 1);
+    const pathEl = el('div', { class: 'chapter-path', style: { height: `${NODE_GAP * 10 + 20}px` } });
+    const art = constellationSvg(info.sign.id, 'chapter-art');
+    if (art) pathEl.append(art);
+    // The winding trail between nodes.
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'map-line');
+    svg.setAttribute('viewBox', `0 0 100 ${NODE_GAP * 10 + 20}`);
+    svg.setAttribute('preserveAspectRatio', 'none');
+    const nodeXY = n => [50 + Math.sin(n * 0.9) * 28, (10 - (((n - 1) % 10) + 1)) * NODE_GAP + 50];
+    const trail = (from, to, cls) => {
+      const pl = document.createElementNS(ns, 'polyline');
+      const list = [];
+      for (let n = from; n <= to; n++) { const [x, y] = nodeXY(n); list.push(`${x},${y}`); }
+      pl.setAttribute('points', list.join(' '));
+      pl.setAttribute('class', cls);
+      pl.setAttribute('vector-effect', 'non-scaling-stroke');
+      svg.append(pl);
+    };
+    const first = ch * 10 + 1, lastN = ch * 10 + 10;
+    trail(first, lastN, 'trail');
+    const reached = Math.min(lastN, p.unlocked);
+    if (reached > first) trail(first, reached, 'trail lit');
+    pathEl.append(svg);
+
+    for (let i = 1; i <= 10; i++) {
+      const n = ch * 10 + i;
+      const rec = p.levels[n];
+      const locked = n > p.unlocked;
+      const boss = i === 10;
+      const [x, y] = nodeXY(n);
+      const gift = !rec && (n % 5 === 0);
+      const node = el('button', {
+        type: 'button',
+        class: `node${rec ? ' done' : ''}${locked ? ' locked' : ''}${boss ? ' boss' : ''}${n === p.unlocked ? ' current' : ''}`,
+        style: { left: `${x}%`, top: `${y}px` },
+        'aria-label': `Level ${n}${locked ? ' (locked)' : rec ? `, ${rec.stars} stars` : ''}`,
+        onclick: () => { if (locked) { toast('Win the levels before it to unlock ✦'); return; } Sound.click(); levelPreview(n); },
+      }, [
+        boss ? '🌕' : String(n),
+        rec ? el('span', { class: 'node-stars', html: [0, 1, 2].map(k => (k < rec.stars ? '★' : '<span class="off">★</span>')).join('') }) : null,
+        gift ? el('span', { class: 'node-gift', text: '🎁' }) : null,
+        n === p.unlocked ? avatarEl(p.sign, 'node-you') : null,
+      ]);
+      if (n === p.unlocked) currentNode = node;
+      pathEl.append(node);
+    }
+    const chapterStars = Array.from({ length: 10 }, (_, i) => p.levels[ch * 10 + i + 1]?.stars || 0).reduce((a, b) => a + b, 0);
+    map.append(el('div', { class: 'chapter' }, [
+      el('div', { class: 'chapter-head' }, [
+        el('span', { class: 'chapter-glyph', text: signGlyph(info.sign) }),
+        el('div', {}, [
+          el('p', { class: 'chapter-name', text: info.cycle > 1 ? `${info.sign.name} ${U.roman(info.cycle)}` : info.sign.name }),
+          el('p', { class: 'chapter-sub', text: `${info.sign.dates} · ${info.sign.element} · ★ ${chapterStars}/30` }),
+        ]),
+      ]),
+      pathEl,
+    ]));
+  }
+  $('mapStars').textContent = `★ ${Store.totalStars(p)}`;
+  showScreen('mapScreen');
+  requestAnimationFrame(() => currentNode?.scrollIntoView({ block: 'center' }));
+}
+
+function levelPreview(n) {
+  const p = App.player;
+  const params = Levels.campaign(n);
+  const lvl = Levels.generate(params);
+  const theme = getTheme(p.theme);
+  const rec = p.levels[n];
+  const goal = lvl.objective === 'rescue' ? `Free ${lvl.spirits} ${theme.spirit.name} ${theme.spirit.glyph}` : 'Clear the sky';
+  const preview = el('canvas', { width: 220, height: 200, style: { width: '60%', borderRadius: '14px', background: 'rgba(0,0,0,0.3)', margin: '4px auto 10px', display: 'block' } });
+  drawPreview(preview, lvl, theme);
+  openModal({
+    title: `Level ${n}`,
+    body: el('div', {}, [
+      el('p', { text: params.title }),
+      preview,
+      el('p', { text: `${goal} · ${lvl.shots} casts` }),
+      el('p', { class: 'muted', text: [lvl.layout === 'reveal' ? 'Tall sky' : null, lvl.descendEvery ? 'Descending veil' : null, `${lvl.palette.length} colours`].filter(Boolean).join(' · ') }),
+      rec ? el('p', { class: 'muted', text: `Best: ${'★'.repeat(rec.stars)} · ${U.fmtNum(rec.score)}` }) : null,
+    ]),
+    actions: [{ label: 'Back' }, { label: 'Play ✦', primary: true, onClick: () => startCampaign(n) }],
+  });
+}
+
+// Small thumbnail of a level's board.
+function drawPreview(canvas, lvl, theme) {
+  const g = canvas.getContext('2d');
+  g.clearRect(0, 0, canvas.width, canvas.height);
+  const rows = lvl.board.rows.length;
+  const scale = canvas.width / GRID.W;
+  const maxRows = Math.floor(canvas.height / (GRID.RH * scale));
+  const startRow = Math.max(0, rows - maxRows);
+  for (const [r, c, o] of lvl.board.cells()) {
+    if (r < startRow) continue;
+    const x = lvl.board.x(r, c) * scale, y = (lvl.board.y(r) - startRow * GRID.RH) * scale;
+    g.fillStyle = o.kind === 'stone' ? theme.stone.fill : o.kind === 'spirit' ? '#ffffff' : theme.orbs[o.color].fill;
+    g.beginPath();
+    g.arc(x, y, GRID.R * scale * 0.92, 0, Math.PI * 2);
+    g.fill();
+    if (o.kind === 'spirit' || o.kind === 'star') {
+      g.strokeStyle = o.kind === 'star' ? '#ffe066' : theme.ui.accent;
+      g.lineWidth = 2;
+      g.stroke();
+    }
+  }
+  if (startRow > 0) {
+    g.fillStyle = 'rgba(255,255,255,0.7)';
+    g.font = '700 12px Nunito, sans-serif';
+    g.textAlign = 'center';
+    g.fillText(`▲ ${startRow} more rows above`, canvas.width / 2, 14);
+  }
+}
+
+// ---------- Star Forge ----------
+function openForge() {
+  renderForge();
+  showScreen('forgeScreen');
+}
+
+function renderForge() {
+  const f = App.forge;
+  const radio = (container, items, key) => {
+    $(container).replaceChildren(...items.map(([id, label, desc]) => el('button', {
+      type: 'button', role: 'radio', class: desc ? 'choice' : 'chip', 'aria-checked': String(f[key] === id),
+      onclick: () => { f[key] = id; Sound.click(); renderForge(); },
+    }, desc ? [el('span', { class: 'choice-title', html: label }), el('span', { class: 'choice-desc', text: desc })] : label)));
+  };
+  radio('forgeDifficulty', Object.values(DIFFICULTIES).map(d => [d.id, `<b>${d.icon}</b>${d.label}`, d.blurb]), 'difficulty');
+  radio('forgeLayout', [['any', '✨ Surprise'], ['static', '🌌 Still sky'], ['reveal', '🗼 Tall sky']], 'layout');
+  radio('forgeObjective', [['any', '✨ Surprise'], ['clear', '🧹 Clear all'], ['rescue', `${getTheme(App.player.theme).spirit.glyph} Free familiars`]], 'objective');
+  const code = $('forgeCode');
+  if (document.activeElement !== code) code.value = f.code;
+  const lvl = Levels.generate(Levels.forge(f));
+  const theme = getTheme(App.player.theme);
+  drawPreview($('forgePreview'), lvl, theme);
+  const best = App.player.forge[`${f.difficulty}|${f.code}`];
+  $('forgeFacts').replaceChildren(
+    el('span', { html: `<b>${lvl.objective === 'rescue' ? `Free ${lvl.spirits} ${theme.spirit.name}` : 'Clear the sky'}</b>` }),
+    el('span', { text: `${lvl.shots} casts · ${lvl.palette.length} colours` }),
+    el('span', { text: lvl.layout === 'reveal' ? `Tall sky · ${lvl.board.rows.length} rows` : `Still sky${lvl.descendEvery ? ' · descending veil' : ''}` }),
+    best ? el('span', { text: `Your best: ${U.fmtNum(best)}` }) : el('span', { text: 'Costs a life only if you lose.' }),
+  );
+}
+
+$('forgeCode').addEventListener('input', e => {
+  const v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  e.target.value = v;
+  if (v.length >= 1) { App.forge.code = v; renderForge(); }
+});
+$('forgeShuffle').addEventListener('click', () => { App.forge.code = Levels.randomCode(); Sound.swap(); renderForge(); });
+$('forgePlay').addEventListener('click', () => { Sound.unlock(); startForge(App.forge); });
+
+// ---------- Apothecary ----------
+function openShop() {
+  renderShop();
+  showScreen('shopScreen');
+}
+
+function renderShop() {
+  const p = App.player;
+  $('shopDust').textContent = `✨ ${U.fmtNum(p.stardust)}`;
+  const items = Object.values(POWERUPS).map(pu => el('div', { class: 'shop-item' }, [
+    el('span', { class: 'shop-icon', text: pu.icon }),
+    el('span', { class: 'shop-name', text: pu.name }),
+    el('span', { class: 'shop-desc', text: pu.desc }),
+    el('span', { class: 'shop-owned', text: `Owned: ${p.powerups[pu.id] || 0}` }),
+    el('button', {
+      type: 'button', class: 'btn btn-primary', disabled: p.stardust < CONFIG.PRICES[pu.id],
+      onclick: () => { if (Store.spend(p, CONFIG.PRICES[pu.id])) { Store.givePowerup(p, pu.id); Sound.coin(); Sound.powerup(); toast(`${pu.icon} ${pu.name} brewed!`); renderShop(); } },
+    }, `${CONFIG.PRICES[pu.id]} ✨`),
+  ]));
+  Store.refreshLives(p);
+  items.push(el('div', { class: 'shop-item' }, [
+    el('span', { class: 'shop-icon', text: '💜' }),
+    el('span', { class: 'shop-name', text: 'Life Elixir' }),
+    el('span', { class: 'shop-desc', text: `Refill all ${CONFIG.MAX_LIVES} lives at once.` }),
+    el('span', { class: 'shop-owned', text: `Lives: ${p.lives}/${CONFIG.MAX_LIVES}` }),
+    el('button', {
+      type: 'button', class: 'btn btn-primary', disabled: p.stardust < CONFIG.PRICES.lives || p.lives >= CONFIG.MAX_LIVES,
+      onclick: () => { if (Store.spend(p, CONFIG.PRICES.lives)) { Store.refillLives(p); Sound.powerup(); toast('Lives refilled! 💜'); renderShop(); } },
+    }, `${CONFIG.PRICES.lives} ✨`),
+  ]));
+  $('shopGrid').replaceChildren(...items);
+}
+
+// ---------- Themes ----------
+function openThemes() {
+  renderThemes();
+  showScreen('themesScreen');
+}
+
+function renderThemes() {
+  const p = App.player;
+  $('themeGrid').replaceChildren(...Object.values(THEMES).map(t => {
+    const sw = el('div', { class: 'theme-swatch', style: { background: `linear-gradient(180deg, ${t.sky[0]}, ${t.sky[1]} 60%, ${t.sky[2]})` } },
+      t.orbs.slice(0, 6).map(o => el('i', { style: { background: o.fill }, text: o.glyph })));
+    return el('button', {
+      type: 'button', class: 'theme-card', 'aria-pressed': String(p.theme === t.id),
+      onclick: () => { p.theme = t.id; Store.save(); applyPlayerSettings(); Sound.chime(2); renderThemes(); },
+    }, [sw, el('span', { class: 'theme-name', text: t.name }), el('span', { class: 'theme-tag', text: t.tagline })]);
+  }));
+}
+
+// ---------- Daily fortune ----------
+function openFortune() {
+  const p = App.player;
+  if (!Store.dailyAvailable(p)) {
+    const now = new Date();
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    openModal({
+      title: 'Daily Fortune',
+      body: el('div', {}, [
+        el('p', { text: 'The cards have spoken for today.' }),
+        el('p', { class: 'result-score', text: U.fmtClock(midnight - now).replace(/^(\d+):/, (m, mins) => `${Math.floor(mins / 60)}h ${mins % 60}m `).replace(/ \d+$/, '') }),
+        el('p', { class: 'muted', text: `until your next reading · 🔥 ${p.daily.streak}-day streak` }),
+      ]),
+      actions: [{ label: 'OK', primary: true }],
+    });
+    return;
+  }
+  const rng = U.rng(U.hash(`${p.id}|${U.todayKey()}`));
+  const cards = U.shuffle(rng, TAROT).slice(0, 3);
+  const nextStreak = p.daily.last && U.daysBetween(p.daily.last, U.todayKey()) === 1 ? p.daily.streak + 1 : 1;
+  const reward = fortuneReward(nextStreak, rng);
+  const result = el('div', {});
+  const row = el('div', { class: 'tarot-row' });
+  let chosen = false;
+  cards.forEach(card => {
+    const node = el('button', { type: 'button', class: 'tarot', 'aria-label': 'Face-down tarot card' }, [
+      el('span', { class: 'tarot-face tarot-back', text: '✦' }),
+      el('span', { class: 'tarot-face tarot-front' }, [el('span', { class: 'tg', text: card.glyph + '︎' }), el('span', { class: 'tn', text: card.name })]),
+    ]);
+    node.addEventListener('click', () => {
+      if (chosen) return;
+      chosen = true;
+      Sound.flip();
+      node.classList.add('flipped');
+      for (const other of row.children) if (other !== node) other.classList.add('faded');
+      const streak = Store.claimDaily(p);
+      grant(p, reward);
+      $('fortuneBadge').hidden = true;
+      setTimeout(() => {
+        Sound.powerup();
+        result.replaceChildren(
+          el('p', { style: { fontFamily: 'var(--serif)', color: 'var(--accent)', fontSize: '1.15rem' }, text: card.name }),
+          el('p', { class: 'muted', text: card.meaning }),
+          rewardChips(reward),
+          el('p', { class: 'muted', style: { marginTop: '8px' }, text: `🔥 ${streak}-day streak${streak < 7 ? ' · come back tomorrow for more!' : ' · maximum magic!'}` }),
+        );
+        $('modalActions').replaceChildren(el('button', { type: 'button', class: 'btn btn-primary', onclick: () => { closeModal(); renderHome(); } }, 'Wonderful ✦'));
+      }, 750);
+    });
+    row.append(node);
+  });
+  openModal({
+    title: 'Daily Fortune',
+    body: el('div', {}, [el('p', { text: 'Choose a card. Let the stars decide your gift.' }), row, result]),
+    actions: [{ label: 'Later' }],
+  });
+}
+
+// ---------- Boot ----------
+function boot() {
+  Store.load();
+  Sky.init($('sky'));
+  Sky.setTheme(getTheme('zodiac'));
+  App.game = new Game($('gameCanvas'), {
+    theme: () => getTheme(App.player?.theme),
+    hud: updateHud,
+    onEnd: onLevelEnd,
+    onPowerupUsed: id => { Store.usePowerup(App.player, id); renderPowerbar(); },
+  });
+  let last = performance.now();
+  const loop = now => {
+    // Schedule the next frame first, so one bad frame can never freeze the game.
+    requestAnimationFrame(loop);
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    try {
+      Sky.draw(dt);
+      if (App.screen === 'gameScreen') App.game.frame(dt);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+  requestAnimationFrame(loop);
+  document.addEventListener('pointerdown', () => Sound.unlock(), { once: true });
+  goToPlayers();
+}
+
+boot();

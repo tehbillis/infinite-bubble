@@ -1,0 +1,1409 @@
+'use strict';
+// The bubble-shooter itself: aiming, flight, matching, scoring and all the
+// juicy animation. The UI talks to it through `hooks` and a few methods.
+
+const SHOT_SPEED = 2100; // board units per second
+const POP_STAGGER = 0.028;
+
+class Game {
+  constructor(canvas, hooks) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.hooks = hooks;
+    this.W = GRID.W;
+    this.H = 760;
+    this.active = false;
+    this.paused = false;
+    this.t = 0;
+    this.aim = { angle: Math.PI / 2, valid: false, down: false, trace: null, traceAngle: null };
+    this.bindInput();
+    new ResizeObserver(() => this.resize()).observe(canvas.parentElement);
+  }
+
+  // ---------- Setup ----------
+  start(level, opts = {}) {
+    this.level = level;
+    this.theme = this.hooks.theme();
+    this.board = level.board;
+    for (const [r, , orb] of this.board.cells()) this.prepOrb(orb, r * 0.045 + Math.random() * 0.18);
+    this.score = 0;
+    this.shots = level.shots;
+    this.shotsTotal = level.shots;
+    this.combo = 0;
+    this.bestCombo = 0;
+    this.meter = opts.meterStart || 0;
+    this.spiritsTotal = level.spirits;
+    this.freed = 0;
+    this.stardust = 0;
+    this.popped = 0;
+    this.dropped = 0;
+    this.maxDrop = 0;
+    this.goldens = 0;
+    this.powerupsUsed = 0;
+    this.lostT = 0;
+    this.won = false;
+    this.saidOneLeft = false;
+    this.saidLastCast = false;
+    this.fireworkT = 0;
+    this.idleT = 0;
+    this.hint = null;
+    this.shotsFired = 0;
+    this.sinceDescend = 0;
+    this.foresight = 0;
+    this.loaded = null; // powerup loaded into the launcher
+    this.loadedFree = false; // true when it came from the Cosmic Meter
+    this.banked = null; // { id, free }: a powerup parked in the "next" slot
+    this.skillShots = 0;
+    this.proj = null;
+    this.pops = [];
+    this.falls = [];
+    this.parts = [];
+    this.texts = [];
+    this.banner = null;
+    this.shake = 0;
+    this.descendAnim = 0;
+    this.usedShot = false;
+    this.continues = 0;
+    this.active = true;
+    this.paused = false;
+    this.resize();
+    this.scrollY = 0;
+    this.phase = 'intro';
+    this.introT = 0;
+    this.introHold = !!opts.holdIntro; // wait for "Got it" before play starts
+    this.introLen = level.layout === 'reveal' ? 2.6 : 1.4;
+    this.current = this.makeShot();
+    this.next = this.makeShot();
+    this.emitHud();
+  }
+
+  stop() { this.active = false; this.proj = null; }
+
+  // The intro card was read: start play (after any reveal pan finishes).
+  dismissIntro() {
+    if (this.phase !== 'intro') return;
+    this.introHold = false;
+    this.introT = Math.max(this.introT, this.introLen - 0.25);
+    this.onIntroSkip?.();
+  }
+
+  prepOrb(orb, delay = 0) {
+    orb.s = delay > 0 ? 0 : 1;
+    orb.delay = delay;
+    orb.wx = orb.wy = orb.vx = orb.vy = 0;
+    orb.ph = Math.random() * Math.PI * 2;
+    return orb;
+  }
+
+  resize() {
+    const parent = this.canvas.parentElement;
+    const cssW = parent.clientWidth, cssH = parent.clientHeight;
+    if (!cssW || !cssH) return;
+    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.canvas.width = Math.round(cssW * this.dpr);
+    this.canvas.height = Math.round(cssH * this.dpr);
+    this.canvas.style.width = cssW + 'px';
+    this.canvas.style.height = cssH + 'px';
+    this.scale = cssW / this.W;
+    this.H = cssH / this.scale;
+    this.shooterX = this.W / 2;
+    this.shooterY = this.H - 62;
+    this.nextX = this.W / 2 - 108;
+    this.nextY = this.H - 34;
+    this.dangerY = this.shooterY - 66;
+    if (this.theme) Sprites.reset(this.theme, GRID.R * this.scale * this.dpr);
+    this.aim.trace = null;
+  }
+
+  setTheme(theme) {
+    this.theme = theme;
+    Sprites.reset(theme, GRID.R * this.scale * this.dpr);
+  }
+
+  offsetY() { return -this.scrollY; }
+
+  targetScroll() {
+    if (this.level.layout !== 'reveal') return 0;
+    const low = this.board.lowestRow();
+    if (low < 0) return 0;
+    const bottom = this.board.y(low) + GRID.R;
+    return Math.max(0, bottom - (this.dangerY - 120));
+  }
+
+  // ---------- Shot colours ----------
+  presentColors(visibleOnly) {
+    const off = this.offsetY();
+    const set = new Map();
+    for (const [r, , o] of this.board.cells()) {
+      if (o.color < 0) continue;
+      if (visibleOnly && this.board.y(r) + off < -GRID.R) continue;
+      set.set(o.color, (set.get(o.color) || 0) + 1);
+    }
+    return set;
+  }
+
+  pickColor() {
+    const off = this.offsetY();
+    let pool = this.board.cells().filter(([r, , o]) => o.color >= 0 && this.board.y(r) + off > -GRID.R);
+    if (!pool.length) pool = this.board.cells().filter(([, , o]) => o.color >= 0);
+    if (!pool.length) return U.pick(Math.random, this.level.palette);
+    if (Math.random() < this.level.helpfulness) {
+      // Favour colours near the bottom, where the player can actually reach.
+      const low = Math.max(...pool.map(([r]) => r));
+      const near = pool.filter(([r]) => r >= low - 2);
+      return U.pick(Math.random, near)[2].color;
+    }
+    const colors = [...new Set(pool.map(([, , o]) => o.color))];
+    return U.pick(Math.random, colors);
+  }
+
+  makeShot() { return { kind: 'n', color: this.pickColor() }; }
+
+  refreshShotColors() {
+    const present = this.presentColors(false);
+    if (!present.size) return;
+    if (!present.has(this.current.color)) this.current = this.makeShot();
+    if (!present.has(this.next.color)) this.next = this.makeShot();
+  }
+
+  // ---------- Input ----------
+  toLocal(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    return { x: (e.clientX - rect.left) / this.scale, y: (e.clientY - rect.top) / this.scale };
+  }
+
+  bindInput() {
+    const c = this.canvas;
+    c.addEventListener('pointerdown', e => {
+      if (!this.active || this.paused) return;
+      Sound.unlock();
+      c.setPointerCapture?.(e.pointerId);
+      const p = this.toLocal(e);
+      if (this.phase === 'intro') { this.dismissIntro(); return; }
+      if (this.phase === 'frenzy') { this.frenzyFast = true; return; }
+      this.idleT = 0;
+      this.hint = null;
+      this.aim.down = true;
+      this.aim.start = p;
+      this.aim.moved = false;
+      if (this.nearShooter(p)) { this.aim.valid = false; return; }
+      this.updateAim(p);
+    });
+    c.addEventListener('pointermove', e => {
+      if (!this.active || this.paused) return;
+      const p = this.toLocal(e);
+      if (this.aim.down && this.aim.start && Math.hypot(p.x - this.aim.start.x, p.y - this.aim.start.y) > 12) this.aim.moved = true;
+      if (this.aim.down || e.pointerType === 'mouse') { this.updateAim(p); this.idleT = 0; if (this.aim.down) this.hint = null; }
+    });
+    const up = e => {
+      if (!this.active || this.paused || !this.aim.down) return;
+      this.aim.down = false;
+      const p = this.toLocal(e);
+      if (!this.aim.moved && this.nearShooter(this.aim.start)) { this.swap(); return; }
+      this.updateAim(p);
+      if (this.aim.valid && this.phase === 'aim') this.fire();
+      if (e.pointerType !== 'mouse') this.aim.valid = false;
+    };
+    c.addEventListener('pointerup', up);
+    c.addEventListener('pointercancel', () => { this.aim.down = false; this.aim.valid = false; });
+    c.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !this.aim.down) this.aim.valid = false; });
+  }
+
+  nearShooter(p) {
+    return Math.hypot(p.x - this.nextX, p.y - this.nextY) < 34 || Math.hypot(p.x - this.shooterX, p.y - this.shooterY) < 30;
+  }
+
+  updateAim(p) {
+    const dy = this.shooterY - p.y, dx = p.x - this.shooterX;
+    if (dy < 24) { this.aim.valid = false; return; }
+    this.aim.angle = U.clamp(Math.atan2(dy, dx), 0.13, Math.PI - 0.13);
+    this.aim.valid = true;
+  }
+
+  // Tap the "next" slot. With a powerup loaded, park it there (bank it) and
+  // shoot orbs meanwhile; tap again to bring it back.
+  swap() {
+    if (this.phase !== 'aim') return;
+    this.aim.trace = null;
+    if (this.loaded || this.banked) {
+      const out = this.loaded ? { id: this.loaded, free: this.loadedFree } : null;
+      this.loaded = this.banked ? this.banked.id : null;
+      this.loadedFree = this.banked ? this.banked.free : false;
+      this.banked = out;
+      if (out && !this.loaded) this.floatText(this.nextX, this.nextY - 40, 'Banked!', '#9ff3ff', 16);
+      this.emitHud();
+    } else {
+      [this.current, this.next] = [this.next, this.current];
+    }
+    this.swapAnim = 1;
+    Sound.swap();
+    Haptics.buzz(8);
+  }
+
+  // Load an owned powerup (UI checks the inventory). Returns false if not now.
+  loadPowerup(id) {
+    this.aim.trace = null;
+    if (this.phase !== 'aim' && this.phase !== 'intro') return false;
+    if (id === 'crystal') {
+      this.foresight += 5;
+      this.powerupsUsed++;
+      Sound.powerup();
+      this.floatText(this.shooterX, this.shooterY - 60, 'Foresight ×5', '#d9b8ff', 22);
+      this.emitHud();
+      return true;
+    }
+    if (this.loaded) {
+      // Bank whatever is loaded (e.g. a Cosmic Charge) to make room.
+      if (this.banked) return false;
+      this.banked = { id: this.loaded, free: this.loadedFree };
+    }
+    this.loaded = id;
+    this.loadedFree = false;
+    Sound.powerup();
+    Haptics.buzz(15);
+    this.burst(this.shooterX, this.shooterY, '#ffffff', 16, 160);
+    this.emitHud();
+    return true;
+  }
+
+  // Return a banked inventory powerup to the bag (it was never charged).
+  unbankPowerup() {
+    if (!this.banked || this.banked.free || this.phase !== 'aim') return null;
+    const id = this.banked.id;
+    this.banked = null;
+    this.emitHud();
+    return id;
+  }
+
+  unloadPowerup() {
+    this.aim.trace = null;
+    if (!this.loaded || this.loadedFree || this.phase !== 'aim') return null;
+    const id = this.loaded;
+    this.loaded = null;
+    this.emitHud();
+    return id;
+  }
+
+  // ---------- Firing & flight ----------
+  fire() {
+    if (!this.loaded && this.shots <= 0) return;
+    const kind = this.loaded || this.current.kind;
+    const res = this.board.trace(this.shooterX, this.shooterY, this.aim.angle, this.offsetY(), { pierce: kind === 'comet' });
+    if (kind !== 'comet' && !res.cell) return;
+    let total = 0;
+    for (let i = 1; i < res.points.length; i++) total += Math.hypot(res.points[i].x - res.points[i - 1].x, res.points[i].y - res.points[i - 1].y);
+    this.proj = {
+      points: res.points, total, dist: 0, seg: 1,
+      x: this.shooterX, y: this.shooterY, kind, color: this.current.color,
+      cell: res.cell, hits: res.hits || [], trail: [], slips: res.slips || [],
+    };
+    if (this.loaded) {
+      if (!this.loadedFree) { this.hooks.onPowerupUsed(this.loaded); this.powerupsUsed++; }
+      this.loaded = null;
+      this.loadedFree = false;
+    } else {
+      this.current = this.next;
+      this.next = this.makeShot();
+      this.shots--;
+    }
+    this.usedShot = true;
+    this.shotsFired++;
+    this.hint = null;
+    this.idleT = 0;
+    if (this.foresight > 0) this.foresight--;
+    this.phase = 'fly';
+    if (kind === 'comet') { Sound.comet(); this.shake = 6; } else Sound.shoot();
+    Haptics.buzz(6);
+    this.emitHud();
+  }
+
+  updateFlight(dt) {
+    const p = this.proj;
+    p.dist += SHOT_SPEED * (p.kind === 'comet' ? 0.75 : 1) * dt;
+    // Walk the polyline to find the current position.
+    let d = p.dist, i = 1;
+    while (i < p.points.length) {
+      const a = p.points[i - 1], b = p.points[i];
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      if (d <= len) { p.x = a.x + (b.x - a.x) * (d / (len || 1)); p.y = a.y + (b.y - a.y) * (d / (len || 1)); break; }
+      d -= len;
+      i++;
+    }
+    if (i !== p.seg && i < p.points.length) { Sound.bounce(); p.seg = i; }
+    while (p.slips.length && Math.hypot(p.slips[0].x - p.x, p.slips[0].y - p.y) < GRID.R) {
+      const sl = p.slips.shift();
+      p.slipped = (p.slipped || 0) + 1;
+      this.burst(sl.x, sl.y, '#ffffff', 14, 180);
+      this.parts.push({ type: 'ring', x: sl.x, y: sl.y, r0: 4, r1: GRID.D * 1.3, life: 0.35, max: 0.35, color: '#9ff3ff', width: 3 });
+      Sound.chime(5);
+    }
+    p.trail.push({ x: p.x, y: p.y });
+    if (p.trail.length > 14) p.trail.shift();
+    if (p.kind === 'comet') {
+      const off = this.offsetY();
+      const due = p.hits.filter(([r, c]) => this.board.get(r, c) && Math.hypot(this.board.x(r, c) - p.x, this.board.y(r) + off - p.y) < GRID.D * 1.1);
+      if (due.length) p.cometPopped = (p.cometPopped || 0) + this.popCells(due, 0, true);
+      if (Math.random() < 0.9) this.parts.push({ type: 'spark', x: p.x, y: p.y, vx: (Math.random() - 0.5) * 120, vy: 60 + Math.random() * 100, life: 0.6, max: 0.6, color: Math.random() < 0.5 ? '#ffd34d' : '#ff6a2b', size: 3 + Math.random() * 3 });
+    }
+    if (p.dist >= p.total) { p.x = p.points[p.points.length - 1].x; p.y = p.points[p.points.length - 1].y; this.land(); }
+  }
+
+  // ---------- Landing & resolution ----------
+  land() {
+    this.aim.trace = null;
+    const p = this.proj;
+    this.proj = null;
+    const board = this.board, off = this.offsetY();
+    let popped = [];
+    let originX = p.x, originY = p.y;
+    const before = { freed: this.freed, stardust: this.stardust };
+    let poppedCount = 0;
+
+    p.slipped = (p.slipped || 0) + p.slips.length; // any not yet reached
+    if (p.kind === 'comet') {
+      popped = p.hits;
+      poppedCount = this.popCells(p.hits.filter(([r, c]) => board.get(r, c)), 0, true) + (p.cometPopped || 0);
+    } else if (p.kind === 'bomb') {
+      const [r, c] = p.cell;
+      originX = board.x(r, c); originY = board.y(r) + off;
+      popped = board.cells().filter(([rr, cc]) => Math.hypot(board.x(rr, cc) - originX, board.y(rr) + off - originY) <= GRID.D * 2.25).map(([rr, cc]) => [rr, cc]);
+      Sound.boom();
+      Haptics.buzz([30, 20, 40]);
+      this.shake = 16;
+      this.parts.push({ type: 'ring', x: originX, y: originY, r0: 10, r1: GRID.D * 3.2, life: 0.5, max: 0.5, color: '#fff3c0', width: 10 });
+      this.parts.push({ type: 'flash', life: 0.25, max: 0.25, color: '#fff6d8' });
+      this.burst(originX, originY, '#ffe9a0', 40, 420);
+      poppedCount = this.popCells(popped, 0, true, originX, originY);
+    } else {
+      const [r, c] = p.cell;
+      const orb = this.prepOrb({ color: p.color, kind: p.kind === 'prism' ? 'prism' : 'n' });
+      orb.s = 1.25;
+      board.set(r, c, orb);
+      originX = board.x(r, c); originY = board.y(r) + off;
+      this.impact(originX, originY, p.x, p.y);
+      if (p.kind === 'prism') {
+        const colors = [...new Set(board.neighbors(r, c).map(([a, b]) => board.get(a, b)).filter(o => o && o.color >= 0).map(o => o.color))];
+        const union = new Map();
+        const counts = new Map();
+        for (const k of colors) {
+          orb.color = k;
+          const g = board.group(r, c);
+          counts.set(k, g.length);
+          if (g.length >= 3) for (const cell of g) union.set(cell[0] * 64 + cell[1], cell);
+        }
+        if (union.size) {
+          popped = [...union.values()];
+        } else {
+          // Nothing to match: settle into the most common neighbouring colour.
+          orb.color = colors.length ? colors.reduce((a, b) => ((counts.get(b) || 0) > (counts.get(a) || 0) ? b : a)) : U.pick(Math.random, this.level.palette);
+          orb.kind = 'n';
+        }
+        this.burst(originX, originY, '#ffffff', 24, 300);
+      } else {
+        const g = board.group(r, c);
+        if (g.length >= 3) popped = g;
+      }
+      if (popped.length) poppedCount = this.popCells(popped, 0, false, originX, originY);
+      else Sound.land();
+    }
+
+    // Pops break the thorns on locked orbs next to them.
+    if (popped.length) {
+      for (const [r, c] of board.unlockAround(popped)) {
+        const x = board.x(r, c), y = board.y(r) + off;
+        this.burst(x, y, '#b7f08a', 10, 160);
+        this.parts.push({ type: 'ring', x, y, r0: GRID.R * 0.8, r1: GRID.R * 1.8, life: 0.35, max: 0.35, color: '#b7f08a', width: 3 });
+        const o = board.get(r, c);
+        if (o) o.s = 1.2;
+      }
+    }
+
+    // Anything no longer hanging from the ceiling falls.
+    const floating = board.floating();
+    const droppedCount = this.dropCells(floating, poppedCount ? 0.12 + Math.min(poppedCount, 12) * POP_STAGGER : 0.05);
+    board.trim();
+
+    const cleared = poppedCount + droppedCount;
+    const success = poppedCount > 0;
+    if (success) this.combo++; else this.combo = 0;
+    this.bestCombo = Math.max(this.bestCombo, this.combo);
+    const mult = 1 + 0.25 * Math.max(0, this.combo - 1);
+    const freedNow = this.freed - before.freed;
+    const skill = p.slipped && p.kind !== 'comet' ? p.slipped : 0;
+    const pts = Math.round((poppedCount * 10 + droppedCount * 20 + (droppedCount >= 5 ? droppedCount * 10 : 0)) * mult * (skill ? 1.5 : 1) + freedNow * 100 + (this.stardust - before.stardust) * 15 + skill * 150);
+    this.popped += poppedCount;
+    this.dropped += droppedCount;
+    this.maxDrop = Math.max(this.maxDrop, droppedCount);
+    if (pts > 0) {
+      this.score += pts;
+      this.floatText(originX, originY - 10, `+${pts}`, '#ffffff', 18 + Math.min(16, cleared));
+    }
+    if (this.combo >= 2 && success) this.floatText(originX, originY - 38, `Combo ×${this.combo}`, this.theme.ui.accent, 16);
+
+    const tier = cleared >= 25 ? 3 : cleared >= 16 ? 2 : cleared >= 10 ? 1 : cleared >= 6 ? 0 : -1;
+    if (skill) {
+      this.skillShots++;
+      this.showBanner(skill > 1 ? `Skill shot ×${skill}!` : 'Skill shot!', Math.max(1, tier), '#9ff3ff');
+      this.floatText(originX, originY - 62, `+${skill * 150} threaded!`, '#9ff3ff', 16);
+      Sound.praise();
+      Haptics.buzz([15, 30, 15]);
+    } else if (tier >= 0) {
+      this.showBanner(this.theme.praise[tier], tier);
+      Sky.excitement = 0.4 + tier * 0.25;
+      Sound.praise();
+      Haptics.buzz(20 + tier * 15);
+      this.shake = Math.max(this.shake, 4 + tier * 3);
+    }
+
+    // The Cosmic Meter fills with every orb cleared; when full, a free powerup.
+    if (cleared > 0 && !this.loaded) {
+      this.meter += cleared / CONFIG.METER_GOAL;
+      if (this.meter >= 1) {
+        this.meter = 0;
+        this.loaded = U.pick(Math.random, ['bomb', 'prism', 'comet', 'prism', 'bomb']);
+        this.loadedFree = true;
+        this.showBanner('Cosmic Charge!', 1, '#9ff3ff');
+        Sound.powerup();
+        this.burst(this.shooterX, this.shooterY, '#9ff3ff', 30, 260);
+      }
+    }
+
+    // Shifting orbs take their next colour.
+    const inPlay = this.presentColors(false);
+    if (this.board.shiftColors(this.level.palette.filter(k => inPlay.has(k)))) {
+      this.board.eachCell((r, c, o) => { if (o.shift) o.s = 0.8; });
+    }
+
+    // The veil descends.
+    this.sinceDescend++;
+    if (this.level.descendEvery && this.sinceDescend >= this.level.descendEvery && !this.objectiveMet()) {
+      this.sinceDescend = 0;
+      this.descend();
+    }
+
+    this.phase = 'settle';
+    this.settleT = 0;
+    this.emitHud();
+  }
+
+  // Pop a list of cells with a staggered chain reaction. Returns how many popped.
+  popCells(cells, baseDelay = 0, force = false, ox, oy) {
+    const board = this.board, off = this.offsetY();
+    if (ox !== undefined) cells = cells.slice().sort((a, b) => Math.hypot(board.x(a[0], a[1]) - ox, board.y(a[0]) - oy + off) - Math.hypot(board.x(b[0], b[1]) - ox, board.y(b[0]) - oy + off));
+    let n = 0;
+    cells.forEach(([r, c], i) => {
+      const o = board.get(r, c);
+      if (!o) return;
+      if (!force && (o.kind === 'stone' || o.kind === 'spirit')) return;
+      board.set(r, c, null);
+      n++;
+      if (o.kind === 'spirit') this.freeSpirit(board.x(r, c), board.y(r) + off);
+      if (o.kind === 'star') this.collectStar(board.x(r, c), board.y(r) + off);
+      this.pops.push({ o, x: board.x(r, c), y: board.y(r) + off, delay: baseDelay + i * POP_STAGGER, t: 0, i, started: false });
+    });
+    return n;
+  }
+
+  dropCells(cells, baseDelay) {
+    const board = this.board, off = this.offsetY();
+    let n = 0;
+    for (const [r, c] of cells) {
+      const o = board.get(r, c);
+      if (!o) continue;
+      board.set(r, c, null);
+      n++;
+      const x = board.x(r, c), y = board.y(r) + off;
+      if (o.kind === 'spirit') this.freeSpirit(x, y, baseDelay + 0.2);
+      if (o.kind === 'star') this.collectStar(x, y);
+      this.falls.push({ o, x, y, vx: (Math.random() - 0.5) * 160, vy: -60 - Math.random() * 120, rot: 0, vr: (Math.random() - 0.5) * 8, delay: baseDelay + Math.random() * 0.08, bounced: false, life: 1 });
+    }
+    if (n) for (let i = 0; i < Math.min(n, 10); i++) Sound.drop(i);
+    if (n >= 8) this.shake = Math.max(this.shake, 6);
+    return n;
+  }
+
+  freeSpirit(x, y, delay = 0) {
+    this.freed++;
+    this.parts.push({ type: 'ghost', x, y, vy: -140, life: 1.6, max: 1.6, delay, ph: Math.random() * 6 });
+    setTimeout(() => { if (this.active) { Sound.spirit(); Haptics.buzz(25); } }, delay * 1000);
+    this.floatText(x, y - 20, 'Freed!', '#ffffff', 18);
+  }
+
+  collectStar(x, y) {
+    this.stardust += 3;
+    this.goldens++;
+    for (let i = 0; i < 6; i++) {
+      this.parts.push({ type: 'dust', x, y, tx: this.W - 40, ty: -10, t: -i * 0.06, life: 1, color: '#ffe066' });
+    }
+    Sound.coin();
+    this.floatText(x, y - 24, '+3 ✨', '#ffe066', 16);
+  }
+
+  descend() {
+    this.aim.trace = null;
+    const rng = Math.random;
+    const palette = [...this.presentColors(false).keys()];
+    const colors = palette.length ? palette : this.level.palette;
+    let prev = null;
+    this.board.pushRowTop(() => {
+      const color = prev !== null && rng() < 0.45 ? prev : U.pick(rng, colors);
+      prev = color;
+      return this.prepOrb({ color, kind: 'n' }, 0.01 + rng() * 0.15);
+    });
+    this.descendAnim = -GRID.RH;
+    this.shake = Math.max(this.shake, 8);
+    Sound.descend();
+    Haptics.buzz(40);
+    this.showBanner('The veil descends…', 0, this.theme.ui.danger);
+  }
+
+  // Jiggle orbs near an impact.
+  impact(x, y, fromX, fromY) {
+    const off = this.offsetY();
+    const dirX = x - fromX, dirY = y - fromY;
+    for (const [r, c, o] of this.board.cells()) {
+      const ox = this.board.x(r, c), oy = this.board.y(r) + off;
+      const d = Math.hypot(ox - x, oy - y);
+      if (d === 0 || d > GRID.D * 2.6) continue;
+      const k = (1 - d / (GRID.D * 2.6)) * 220;
+      o.vx += ((ox - x) / d) * k + dirX * 0.4;
+      o.vy += ((oy - y) / d) * k + dirY * 0.4;
+    }
+  }
+
+  objectiveMet() {
+    if (this.level.objective === 'rescue') return this.board.count(o => o.kind === 'spirit') === 0;
+    return this.board.isEmpty();
+  }
+
+  dangerReached() {
+    if (this.level.layout === 'reveal') return false;
+    const low = this.board.lowestRow();
+    return low >= 0 && this.board.y(low) + this.offsetY() + GRID.R > this.dangerY;
+  }
+
+  // ---------- End of level ----------
+  checkEnd() {
+    this.aim.trace = null;
+    this.hint = null;
+    this.idleT = 0;
+    if (this.objectiveMet()) return this.win();
+    if (this.dangerReached()) return this.lose('danger');
+    if (this.shots <= 0 && !this.loaded && this.banked) {
+      // Out of casts: the banked powerup is the last one.
+      this.loaded = this.banked.id;
+      this.loadedFree = this.banked.free;
+      this.banked = null;
+    }
+    if (this.shots <= 0 && !this.loaded) return this.lose('shots');
+    this.refreshShotColors();
+    this.phase = 'aim';
+    if (this.level.objective === 'rescue' && this.spiritsTotal - this.freed === 1 && !this.saidOneLeft) {
+      this.saidOneLeft = true;
+      this.showBanner('One left!', 1, '#ffffff');
+      Sound.chime(3);
+    } else if (this.shots === 1 && !this.saidLastCast) {
+      this.saidLastCast = true;
+      this.showBanner('Last cast!', 1, this.theme.ui.danger);
+      Sound.descend();
+    }
+    this.emitHud();
+  }
+
+  win() {
+    this.won = true;
+    this.phase = 'frenzy';
+    this.frenzyT = 0;
+    this.frenzyFast = false;
+    this.frenzyShots = this.shots;
+    Sound.win();
+    Haptics.buzz([20, 40, 20, 40, 60]);
+    Sky.excitement = 1.5;
+    this.showBanner(this.level.objective === 'rescue' ? 'All familiars freed!' : 'Sky cleared!', 2, this.theme.ui.accent);
+    // Rescue levels: whatever is left tumbles down for bonus points.
+    if (!this.board.isEmpty()) {
+      const rest = this.board.cells().map(([r, c]) => [r, c]);
+      const n = this.dropCells(rest, 0.4);
+      this.score += n * 10;
+      this.board.trim();
+    }
+    this.emitHud();
+  }
+
+  updateFrenzy(dt) {
+    this.frenzyT += dt;
+    const interval = this.frenzyFast ? 0.02 : Math.max(0.05, 0.16 - this.frenzyT * 0.02);
+    if (this.frenzyT > 1.0 && this.shots > 0) {
+      this.frenzyAcc = (this.frenzyAcc || 0) + dt;
+      while (this.frenzyAcc >= interval && this.shots > 0) {
+        this.frenzyAcc -= interval;
+        this.shots--;
+        this.score += 100;
+        const tx = 40 + Math.random() * (this.W - 80), ty = 60 + Math.random() * (this.H * 0.5);
+        this.parts.push({ type: 'shoot', x: this.shooterX, y: this.shooterY, tx, ty, t: 0, life: 0.5 });
+        Sound.chime(this.frenzyShots - this.shots);
+        this.emitHud();
+      }
+    }
+    if (this.shots <= 0 && this.frenzyT > 1.6 && this.falls.length === 0 && this.parts.filter(p => p.type === 'shoot').length === 0) {
+      this.phase = 'over';
+      const ss = this.level.starScores;
+      const stars = this.score >= ss[2] ? 3 : this.score >= ss[1] ? 2 : 1;
+      setTimeout(() => this.hooks.onEnd({
+        won: true, score: this.score, stars, stardust: this.stardust, freed: this.freed,
+        popped: this.popped, dropped: this.dropped, bestCombo: this.bestCombo, skillShots: this.skillShots, ...this.statsSnapshot(),
+      }), 350);
+    }
+  }
+
+  lose(reason) {
+    this.phase = 'over';
+    Sound.lose();
+    Haptics.buzz(80);
+    this.lostT = 0.001;
+    setTimeout(() => this.hooks.onEnd({ won: false, reason, score: this.score, continues: this.continues, ...this.statsSnapshot() }), 700);
+  }
+
+  statsSnapshot() {
+    return {
+      popped: this.popped, dropped: this.dropped, freed: this.freed, bestCombo: this.bestCombo,
+      maxDrop: this.maxDrop, goldens: this.goldens, powerupsUsed: this.powerupsUsed,
+      spiritsLeft: this.spiritsTotal - this.freed, orbsLeft: this.board.count(),
+    };
+  }
+
+  // Called by the UI after the player spends stardust to keep going.
+  continueGame(reason) {
+    this.aim.trace = null;
+    this.paused = false;
+    this.continues++;
+    this.lostT = 0;
+    if (reason === 'danger') {
+      const low = this.board.lowestRow();
+      const cells = this.board.cells().filter(([r]) => r >= low - 3).map(([r, c]) => [r, c]);
+      this.dropCells(cells, 0);
+      this.dropCells(this.board.floating(), 0.1);
+      this.board.trim();
+      this.shots += 3;
+    } else {
+      this.shots += CONFIG.EXTRA_SHOTS;
+    }
+    this.showBanner(`+${reason === 'danger' ? 3 : CONFIG.EXTRA_SHOTS} casts`, 1, this.theme.ui.accent);
+    Sound.powerup();
+    this.refreshShotColors();
+    this.phase = 'aim';
+    this.emitHud();
+  }
+
+  // ---------- Hints ----------
+  // After a pause, suggest a good shot (using the same evaluation as the bot).
+  findHint() {
+    const off = this.offsetY();
+    let best = null;
+    const color = this.loaded ? null : this.current.color;
+    for (let i = 0; i < 48; i++) {
+      const a = 0.16 + (Math.PI - 0.32) * (i / 47);
+      const tr = this.board.trace(this.shooterX, this.shooterY, a, off);
+      if (!tr.cell) continue;
+      let value = 0;
+      if (color !== null) {
+        const r = Solver.evaluate(this.board, tr.cell, color);
+        value = r.popped + r.dropped * 1.6 + r.spirits * 8 + r.same * 0.35;
+      }
+      // Prefer the straighter of equally good shots.
+      value -= (tr.points.length - 2) * 0.05;
+      if (!best || value > best.value) best = { value, angle: a, trace: tr };
+    }
+    this.hint = best && best.value > 0.5 ? { ...best, t: 0 } : { none: true };
+  }
+
+  drawHint(off) {
+    const h = this.hint;
+    if (!h || h.none || this.phase !== 'aim' || this.aim.down) return;
+    h.t += 1 / 60;
+    const g = this.ctx;
+    const pulse = 0.35 + 0.35 * Math.sin(this.t * 5);
+    g.save();
+    g.strokeStyle = '#ffffff';
+    g.globalAlpha = pulse;
+    g.lineWidth = 3;
+    g.setLineDash([2, 10]);
+    g.lineCap = 'round';
+    g.beginPath();
+    h.trace.points.forEach((pt, i) => (i ? g.lineTo(pt.x, pt.y) : g.moveTo(pt.x, pt.y)));
+    g.stroke();
+    g.setLineDash([]);
+    if (h.trace.cell) {
+      const [r, c] = h.trace.cell;
+      g.globalAlpha = pulse + 0.2;
+      g.beginPath();
+      g.arc(this.board.x(r, c), this.board.y(r) + off, GRID.R * (1 + 0.1 * Math.sin(this.t * 5)), 0, Math.PI * 2);
+      g.stroke();
+    }
+    // A little hand showing the drag on early levels.
+    if (this.level.n && this.level.n <= 2 && this.shotsFired < 2) {
+      const k = (this.t * 0.7) % 1;
+      const dist = 40 + U.easeOutCubic(k) * 120;
+      const hx = this.shooterX + Math.cos(h.angle) * dist, hy = this.shooterY - Math.sin(h.angle) * dist;
+      g.globalAlpha = k < 0.85 ? 1 : (1 - k) / 0.15;
+      g.font = '34px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'top';
+      g.fillText('👆', hx, hy);
+    }
+    g.restore();
+  }
+
+  // ---------- Effects ----------
+  burst(x, y, color, n = 12, speed = 200) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, s = speed * (0.3 + Math.random() * 0.7);
+      this.parts.push({ type: 'spark', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.5 + Math.random() * 0.5, max: 1, color, size: 2 + Math.random() * 3 });
+    }
+  }
+
+  firework(x, y) {
+    const cols = this.theme.orbs.map(o => o.fill);
+    const col = U.pick(Math.random, cols);
+    for (let i = 0; i < 26; i++) {
+      const a = (i / 26) * Math.PI * 2, sp = 160 + Math.random() * 60;
+      this.parts.push({ type: 'spark', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.9, max: 0.9, color: Math.random() < 0.3 ? '#ffffff' : col, size: 2.5 });
+    }
+    this.parts.push({ type: 'ring', x, y, r0: 4, r1: 60, life: 0.4, max: 0.4, color: col, width: 3 });
+    Sound.tone({ freq: 900 + Math.random() * 600, slide: 0.5, dur: 0.3, vol: 0.04, type: 'sine' });
+  }
+
+  floatText(x, y, text, color, size = 18) {
+    this.texts.push({ x: U.clamp(x, 50, this.W - 50), y, text, color, size, life: 1.1, max: 1.1 });
+  }
+
+  showBanner(text, tier = 0, color) {
+    this.banner = { text, tier, color: color || this.theme.ui.accent, t: 0, life: 1.5 };
+  }
+
+  emitHud() {
+    if (!this.level) return;
+    const descendIn = this.level.descendEvery ? this.level.descendEvery - this.sinceDescend : 0;
+    this.hooks.hud({
+      score: this.score, shots: this.shots, shotsTotal: this.shotsTotal,
+      objective: this.level.objective,
+      spiritsLeft: this.spiritsTotal - this.freed, spiritsTotal: this.spiritsTotal,
+      orbsLeft: this.board.count(),
+      starScores: this.level.starScores,
+      meter: this.meter, loaded: this.loaded, loadedFree: this.loadedFree, banked: this.banked ? this.banked.id + (this.banked.free ? '*' : '') : null,
+      foresight: this.foresight, descendIn,
+    });
+  }
+
+  // ---------- Frame ----------
+  frame(dt) {
+    if (!this.active) return;
+    if (!this.paused) this.update(dt);
+    this.draw();
+  }
+
+  update(dt) {
+    this.t += dt;
+    const target = this.targetScroll();
+    if (this.phase === 'intro') {
+      this.introT += dt;
+      // Reveal levels: pan from the top of the tower down to the play area.
+      if (this.level.layout === 'reveal') {
+        const k = U.clamp((this.introT - 0.6) / (this.introLen - 0.8), 0, 1);
+        this.scrollY = target * U.easeOutCubic(k);
+      }
+      if (this.introT >= this.introLen && !this.introHold) { this.scrollY = target; this.phase = 'aim'; this.emitHud(); }
+      else if (this.introT >= this.introLen) this.introT = this.introLen; // reveal pan done, waiting for "Got it"
+    } else {
+      this.scrollY += (target - this.scrollY) * Math.min(1, dt * 9);
+      if (Math.abs(target - this.scrollY) < 0.5) this.scrollY = target;
+    }
+
+    if (this.phase === 'fly' && this.proj) this.updateFlight(dt);
+    if (this.phase === 'aim' && !this.aim.down) {
+      this.idleT += dt;
+      const wait = this.level.n === 1 && this.shotsFired === 0 ? 0.6 : this.shotsFired < 3 && this.level.n <= 3 ? 4 : 8;
+      if (this.idleT > wait && !this.hint) this.findHint();
+    }
+    if (this.phase === 'settle') {
+      this.settleT += dt;
+      // The board is already resolved, so the player can aim again at once;
+      // pops and falls keep animating. Tall skies wait only for the camera.
+      if (this.settleT > 0.03 && Math.abs(target - this.scrollY) <= 2) this.checkEnd();
+    }
+    if (this.phase === 'frenzy') this.updateFrenzy(dt);
+
+    if (this.won) {
+      this.fireworkT -= dt;
+      if (this.fireworkT <= 0 && this.parts.length < 450) {
+        this.fireworkT = 0.22 + Math.random() * 0.35;
+        this.firework(30 + Math.random() * (this.W - 60), 60 + Math.random() * this.H * 0.45);
+      }
+    }
+    if (this.lostT > 0) this.lostT += dt;
+    this.descendAnim += (0 - this.descendAnim) * Math.min(1, dt * 7);
+    this.shake = Math.max(0, this.shake - dt * 30);
+    if (this.swapAnim) this.swapAnim = Math.max(0, this.swapAnim - dt * 5);
+
+    // Orb springs & pop-in.
+    this.board.eachCell((r, c, o) => {
+      if (o.delay > 0) { o.delay -= dt; if (o.delay <= 0) { o.s = 0.01; } return; }
+      o.s += (1 - o.s) * Math.min(1, dt * 12);
+      o.vx += (-o.wx * 260 - o.vx * 14) * dt;
+      o.vy += (-o.wy * 260 - o.vy * 14) * dt;
+      o.wx += o.vx * dt;
+      o.wy += o.vy * dt;
+    });
+
+    // Pops.
+    for (const p of this.pops) {
+      if (p.delay > 0) { p.delay -= dt; continue; }
+      if (!p.started) {
+        p.started = true;
+        const col = this.orbColor(p.o);
+        this.burst(p.x, p.y, col, 9, 220);
+        this.parts.push({ type: 'ring', x: p.x, y: p.y, r0: GRID.R * 0.6, r1: GRID.R * 2.1, life: 0.35, max: 0.35, color: col, width: 4 });
+        Sound.pop(p.i, this.combo);
+        if (p.i % 3 === 0) Haptics.buzz(5);
+      }
+      p.t += dt;
+    }
+    this.pops = this.pops.filter(p => p.t < 0.22);
+
+    // Falling orbs.
+    for (const f of this.falls) {
+      if (f.delay > 0) { f.delay -= dt; continue; }
+      f.vy += 1600 * dt;
+      f.x += f.vx * dt;
+      f.y += f.vy * dt;
+      f.rot += f.vr * dt;
+      if (f.x < GRID.R || f.x > this.W - GRID.R) { f.vx = -f.vx; f.x = U.clamp(f.x, GRID.R, this.W - GRID.R); }
+      if (!f.bounced && f.y > this.H - 26) {
+        f.bounced = true;
+        f.vy = -f.vy * 0.45;
+        f.y = this.H - 26;
+        this.burst(f.x, f.y, this.orbColor(f.o), 8, 200);
+        this.parts.push({ type: 'ring', x: f.x, y: f.y, r0: 4, r1: GRID.R * 1.6, life: 0.3, max: 0.3, color: this.orbColor(f.o), width: 3 });
+      }
+      if (f.bounced) f.life -= dt * 2.2;
+      if (!f.bounced && Math.random() < 0.35 && this.parts.length < 400) {
+        this.parts.push({ type: 'spark', x: f.x, y: f.y, vx: (Math.random() - 0.5) * 30, vy: -20, life: 0.4, max: 0.4, color: this.orbColor(f.o), size: 2 });
+      }
+    }
+    this.falls = this.falls.filter(f => f.life > 0 && f.y < this.H + 60);
+
+    // Particles.
+    for (const p of this.parts) {
+      if (p.delay > 0) { p.delay -= dt; continue; }
+      if (p.type === 'dust' || p.type === 'shoot') { p.t += dt * (p.type === 'shoot' ? 2.2 : 1.6); if (p.t >= 1) p.life = 0; continue; }
+      p.life -= dt;
+      if (p.type === 'spark') { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.96; p.vy = p.vy * 0.96 + 240 * dt; }
+      if (p.type === 'ghost') { p.y += p.vy * dt; p.x += Math.sin(this.t * 4 + p.ph) * 40 * dt; }
+    }
+    this.parts = this.parts.filter(p => p.life > 0);
+    if (this.parts.length > 600) this.parts.splice(0, this.parts.length - 600);
+    for (const t of this.texts) { t.life -= dt; t.y -= 40 * dt; }
+    this.texts = this.texts.filter(t => t.life > 0);
+    if (this.banner) { this.banner.t += dt; if (this.banner.t > this.banner.life) this.banner = null; }
+  }
+
+  orbColor(o) {
+    if (o.kind === 'stone') return '#bdb6cf';
+    if (o.kind === 'spirit') return '#ffffff';
+    if (o.color >= 0) return this.theme.orbs[o.color].fill;
+    return '#ffffff';
+  }
+
+  // ---------- Drawing ----------
+  drawSprite(key, x, y, scale = 1, alpha = 1, rot = 0) {
+    const s = Sprites.get(this.theme, key);
+    const size = (s.canvas.width / (this.scale * this.dpr)) * scale;
+    const g = this.ctx;
+    if (alpha !== 1) g.globalAlpha = alpha;
+    if (rot) {
+      g.save();
+      g.translate(x, y);
+      g.rotate(rot);
+      g.drawImage(s.canvas, -size / 2, -size / 2, size, size);
+      g.restore();
+    } else {
+      g.drawImage(s.canvas, x - size / 2, y - size / 2, size, size);
+    }
+    if (alpha !== 1) g.globalAlpha = 1;
+  }
+
+  drawOrb(o, x, y, scale = 1, alpha = 1, rot = 0) {
+    let s = scale;
+    if (o.kind === 'spirit') { y += Math.sin(this.t * 3 + o.ph) * 1.5; s *= 1 + Math.sin(this.t * 4 + o.ph) * 0.03; }
+    this.drawSprite(Sprites.orbKey(o), x, y, s, alpha, rot);
+    if (o.lock) this.drawThorns(x, y, s, alpha, o.ph || 0);
+    if (o.shift) this.drawShift(x, y, s, alpha);
+    if (o.kind === 'star') {
+      this.drawSprite('star', x, y, s * (1 + Math.sin(this.t * 5 + o.ph) * 0.05), alpha);
+      const g = this.ctx;
+      const a = this.t * 2 + o.ph;
+      g.fillStyle = `rgba(255,240,180,${0.6 + 0.4 * Math.sin(a * 2)})`;
+      for (let i = 0; i < 2; i++) {
+        const ang = a + i * Math.PI;
+        this.sparkle(x + Math.cos(ang) * GRID.R * 0.95, y + Math.sin(ang) * GRID.R * 0.95, 4);
+      }
+    }
+  }
+
+  // Bramble ring over a thorn-locked orb.
+  drawThorns(x, y, s, alpha, ph) {
+    const g = this.ctx, R = GRID.R * s;
+    g.save();
+    g.globalAlpha = alpha;
+    g.translate(x, y);
+    g.rotate(ph);
+    g.strokeStyle = '#2b4a1c';
+    g.lineWidth = 4.5 * s;
+    g.beginPath(); g.arc(0, 0, R * 0.86, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = '#8fd16a';
+    g.lineWidth = 2 * s;
+    g.beginPath(); g.arc(0, 0, R * 0.86, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = '#b7f08a';
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      const cx = Math.cos(a) * R * 0.86, cy = Math.sin(a) * R * 0.86;
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a) * R * 0.32, cy + Math.sin(a) * R * 0.32);
+      g.lineTo(cx + Math.cos(a + 1.6) * R * 0.13, cy + Math.sin(a + 1.6) * R * 0.13);
+      g.lineTo(cx + Math.cos(a - 1.6) * R * 0.13, cy + Math.sin(a - 1.6) * R * 0.13);
+      g.fill();
+    }
+    // A cross-strand so it reads as locked, not just ringed.
+    g.strokeStyle = 'rgba(43,74,28,0.85)';
+    g.lineWidth = 2.5 * s;
+    g.beginPath(); g.moveTo(-R * 0.6, -R * 0.6); g.quadraticCurveTo(0, -R * 0.1, R * 0.6, R * 0.6); g.stroke();
+    g.restore();
+  }
+
+  // Spinning rainbow halo over a shifting orb.
+  drawShift(x, y, s, alpha) {
+    const g = this.ctx, R = GRID.R * s;
+    g.save();
+    g.globalAlpha = alpha * 0.9;
+    g.translate(x, y);
+    g.rotate(this.t * 2);
+    g.lineWidth = 3 * s;
+    const cols = ['#ff6b8b', '#ffd34d', '#7ef0a0', '#7ec8ff', '#d98cff'];
+    for (let i = 0; i < 5; i++) {
+      g.strokeStyle = cols[i];
+      g.beginPath();
+      g.arc(0, 0, R * 1.02, (i / 5) * Math.PI * 2, ((i + 0.7) / 5) * Math.PI * 2);
+      g.stroke();
+    }
+    g.restore();
+  }
+
+  sparkle(x, y, s) {
+    const g = this.ctx;
+    g.beginPath();
+    g.moveTo(x, y - s);
+    g.quadraticCurveTo(x, y, x + s, y);
+    g.quadraticCurveTo(x, y, x, y + s);
+    g.quadraticCurveTo(x, y, x - s, y);
+    g.quadraticCurveTo(x, y, x, y - s);
+    g.fill();
+  }
+
+  draw() {
+    const g = this.ctx;
+    g.setTransform(this.scale * this.dpr, 0, 0, this.scale * this.dpr, 0, 0);
+    g.clearRect(0, 0, this.W, this.H);
+    if (this.shake > 0) g.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
+    const off = -this.scrollY + this.descendAnim;
+    const board = this.board;
+
+    // Danger line.
+    if (this.level.layout !== 'reveal') {
+      const low = board.lowestRow();
+      const closeness = low >= 0 ? U.clamp(1 - (this.dangerY - (board.y(low) + off + GRID.R)) / (GRID.RH * 3), 0, 1) : 0;
+      g.save();
+      g.strokeStyle = closeness > 0 ? this.theme.ui.danger : 'rgba(255,255,255,0.18)';
+      g.globalAlpha = 0.35 + closeness * 0.5 * (0.6 + 0.4 * Math.sin(this.t * 8));
+      g.setLineDash([6, 8]);
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(0, this.dangerY);
+      g.lineTo(this.W, this.dangerY);
+      g.stroke();
+      g.restore();
+    } else if (this.scrollY > 4) {
+      // Hint that the sky continues above.
+      const grad = g.createLinearGradient(0, 0, 0, 40);
+      grad.addColorStop(0, 'rgba(255,255,255,0.12)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, this.W, 40);
+    }
+
+    // Gilded ceiling.
+    if (off > -12) {
+      g.save();
+      g.strokeStyle = this.theme.ui.accent;
+      g.globalAlpha = 0.5;
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(0, off + 1);
+      g.lineTo(this.W, off + 1);
+      g.stroke();
+      g.fillStyle = this.theme.ui.accent;
+      for (let x = GRID.R; x < this.W; x += GRID.D) {
+        g.beginPath();
+        g.moveTo(x, off - 2);
+        g.lineTo(x + 3, off + 1);
+        g.lineTo(x, off + 4);
+        g.lineTo(x - 3, off + 1);
+        g.fill();
+      }
+      g.restore();
+    }
+
+    // The field.
+    const jitter = this.lostT > 0 ? Math.min(3, this.lostT * 4) : 0;
+    board.eachCell((r, c, o) => {
+      const y = board.y(r) + off + o.wy;
+      if (y < -GRID.D || y > this.H + GRID.D || o.delay > 0) return;
+      const x = board.x(r, c) + o.wx + (jitter ? (Math.random() - 0.5) * jitter : 0);
+      const s = o.s < 1 ? U.easeOutBack(Math.min(1, o.s)) : o.s;
+      this.drawOrb(o, x, y, s);
+    });
+    // Occasional shimmer sweeping across the field.
+    const sweep = (this.t * 0.35) % 3;
+    if (sweep < 1) {
+      const sx = -100 + sweep * (this.W + 200);
+      const grad = g.createLinearGradient(sx - 60, 0, sx + 60, 0);
+      grad.addColorStop(0, 'rgba(255,255,255,0)');
+      grad.addColorStop(0.5, 'rgba(255,255,255,0.07)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grad;
+      g.fillRect(sx - 60, 0, 120, this.dangerY);
+    }
+
+    // Aim guide (or a hint after a pause).
+    if (this.phase === 'aim' && this.aim.valid) this.drawAim(off);
+    else this.drawHint(off);
+
+    // Projectile.
+    if (this.proj) {
+      const p = this.proj;
+      const col = p.kind === 'n' ? this.theme.orbs[p.color].fill : p.kind === 'comet' ? '#ff8a2b' : '#ffffff';
+      p.trail.forEach((pt, i) => {
+        g.globalAlpha = (i / p.trail.length) * 0.4;
+        g.fillStyle = col;
+        g.beginPath();
+        g.arc(pt.x, pt.y, GRID.R * (0.3 + 0.6 * i / p.trail.length), 0, Math.PI * 2);
+        g.fill();
+      });
+      g.globalAlpha = 1;
+      this.drawOrb(p.kind === 'n' ? { kind: 'n', color: p.color } : { kind: p.kind }, p.x, p.y, p.kind === 'comet' ? 1.3 : 1);
+    }
+
+    // Pops.
+    for (const p of this.pops) {
+      if (!p.started) { this.drawOrb(p.o, p.x, p.y, 1); continue; }
+      const k = p.t / 0.22;
+      this.drawOrb(p.o, p.x, p.y, 1 + k * 0.45, 1 - k);
+    }
+    // Falls.
+    for (const f of this.falls) this.drawOrb(f.o, f.x, f.y, 1, Math.max(0, Math.min(1, f.life)), f.rot);
+
+    this.drawParticles();
+    this.drawShooter();
+
+    // Floating texts.
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    for (const t of this.texts) {
+      const k = t.life / t.max;
+      g.globalAlpha = Math.min(1, k * 2);
+      g.font = `800 ${t.size}px Nunito, system-ui, sans-serif`;
+      g.lineWidth = 4;
+      g.strokeStyle = 'rgba(20,0,40,0.7)';
+      g.strokeText(t.text, t.x, t.y);
+      g.fillStyle = t.color;
+      g.fillText(t.text, t.x, t.y);
+    }
+    g.globalAlpha = 1;
+
+    // Soft vignette, plus a cold dimming when the level is lost.
+    if (!this.vignette || this.vignetteH !== this.H) {
+      this.vignetteH = this.H;
+      this.vignette = g.createRadialGradient(this.W / 2, this.H * 0.45, this.H * 0.35, this.W / 2, this.H * 0.45, this.H * 0.8);
+      this.vignette.addColorStop(0, 'rgba(0,0,0,0)');
+      this.vignette.addColorStop(1, 'rgba(0,0,10,0.45)');
+    }
+    g.fillStyle = this.vignette;
+    g.fillRect(-10, -10, this.W + 20, this.H + 20);
+    if (this.lostT > 0) {
+      g.fillStyle = `rgba(20,0,30,${Math.min(0.45, this.lostT * 0.6)})`;
+      g.fillRect(-10, -10, this.W + 20, this.H + 20);
+    }
+
+    if (this.banner) this.drawBanner();
+  }
+
+  drawAim(off) {
+    const g = this.ctx;
+    if (this.aim.traceAngle !== this.aim.angle || !this.aim.trace || this.aim.traceOff !== this.offsetY()) {
+      this.aim.trace = this.board.trace(this.shooterX, this.shooterY, this.aim.angle, this.offsetY(), { pierce: this.loaded === 'comet' });
+      this.aim.traceAngle = this.aim.angle;
+      this.aim.traceOff = this.offsetY();
+    }
+    const tr = this.aim.trace;
+    const full = this.foresight > 0 || this.loaded === 'comet';
+    const kind = this.loaded || 'n';
+    const col = kind === 'n' ? this.theme.orbs[this.current.color].fill : kind === 'comet' ? '#ffb347' : '#ffffff';
+    // Length limit: up to the first bounce plus a bit, unless foreseeing.
+    let limit = Infinity;
+    if (!full) {
+      let acc = 0;
+      for (let i = 1; i < tr.points.length; i++) {
+        acc += Math.hypot(tr.points[i].x - tr.points[i - 1].x, tr.points[i].y - tr.points[i - 1].y);
+        if (i === 1) limit = acc + 150;
+      }
+      limit = Math.min(limit, 520);
+    }
+    const spacing = 18;
+    let dist = (this.t * 60) % spacing;
+    let walked = 0;
+    g.fillStyle = col;
+    for (let i = 1; i < tr.points.length; i++) {
+      const a = tr.points[i - 1], b = tr.points[i];
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      while (dist < walked + len && dist < limit) {
+        const k = (dist - walked) / len;
+        const x = a.x + (b.x - a.x) * k, y = a.y + (b.y - a.y) * k;
+        const fade = full ? 0.9 : 1 - dist / limit;
+        g.globalAlpha = Math.max(0, fade) * 0.9;
+        g.beginPath();
+        g.arc(x, y, 3.2 + (dist < 40 ? 1 : 0), 0, Math.PI * 2);
+        g.fill();
+        dist += spacing;
+      }
+      walked += len;
+      if (dist >= limit) break;
+    }
+    g.globalAlpha = 1;
+    // Ghost orb where it will land (Crystal Ball).
+    if (this.foresight > 0 && tr.cell) {
+      const [r, c] = tr.cell;
+      g.globalAlpha = 0.35 + 0.15 * Math.sin(this.t * 6);
+      this.drawOrb(kind === 'n' ? { kind: 'n', color: this.current.color } : { kind }, this.board.x(r, c), this.board.y(r) + off);
+      g.globalAlpha = 1;
+    }
+  }
+
+  drawShooter() {
+    const g = this.ctx, x = this.shooterX, y = this.shooterY, th = this.theme;
+    const R = GRID.R;
+    // Astrolabe: glowing ring with rotating rune marks.
+    g.save();
+    const glow = g.createRadialGradient(x, y, R * 0.8, x, y, R * 3);
+    glow.addColorStop(0, 'rgba(255,255,255,0.10)');
+    glow.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = glow;
+    g.beginPath();
+    g.arc(x, y, R * 3, 0, Math.PI * 2);
+    g.fill();
+    g.translate(x, y);
+    g.strokeStyle = th.ui.accent;
+    g.globalAlpha = 0.55;
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.arc(0, 0, R * 1.75, 0, Math.PI * 2);
+    g.stroke();
+    g.rotate(this.t * 0.4);
+    for (let i = 0; i < 12; i++) {
+      g.rotate(Math.PI / 6);
+      g.beginPath();
+      g.moveTo(R * 1.55, 0);
+      g.lineTo(R * (i % 3 === 0 ? 2.05 : 1.85), 0);
+      g.stroke();
+    }
+    g.restore();
+
+    // Glow when the Cosmic Meter is nearly full.
+    if (this.meter >= 0.75 && !this.loaded) {
+      const k = 0.5 + 0.5 * Math.sin(this.t * 7);
+      g.save();
+      g.globalAlpha = 0.25 + 0.35 * k;
+      const rg = g.createRadialGradient(x, y, R, x, y, R * 3.2);
+      rg.addColorStop(0, '#9ff3ff');
+      rg.addColorStop(1, 'rgba(159,243,255,0)');
+      g.fillStyle = rg;
+      g.beginPath();
+      g.arc(x, y, R * 3.2, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+    }
+
+    // Cosmic Meter arc.
+    g.save();
+    g.lineCap = 'round';
+    g.lineWidth = 5;
+    g.strokeStyle = 'rgba(255,255,255,0.12)';
+    g.beginPath();
+    g.arc(x, y, R * 2.3, Math.PI * 0.8, Math.PI * 2.2);
+    g.stroke();
+    if (this.meter > 0) {
+      const grad = g.createLinearGradient(x - R * 2.3, y, x + R * 2.3, y);
+      grad.addColorStop(0, '#7ef0ff');
+      grad.addColorStop(1, '#ff8ce6');
+      g.strokeStyle = grad;
+      g.beginPath();
+      g.arc(x, y, R * 2.3, Math.PI * 0.8, Math.PI * (0.8 + 1.4 * Math.min(1, this.meter)));
+      g.stroke();
+    }
+    g.restore();
+
+    // Aim pointer.
+    if (this.phase === 'aim' && this.aim.valid) {
+      g.save();
+      g.translate(x, y);
+      g.rotate(-this.aim.angle);
+      g.fillStyle = th.ui.accent;
+      g.globalAlpha = 0.9;
+      g.beginPath();
+      g.moveTo(R * 1.95, 0);
+      g.lineTo(R * 1.45, -6);
+      g.lineTo(R * 1.45, 6);
+      g.closePath();
+      g.fill();
+      g.restore();
+    }
+
+    // Current orb (or the loaded powerup).
+    const bob = Math.sin(this.t * 3) * 1.5;
+    const swapK = this.swapAnim || 0;
+    if (this.phase !== 'fly' && this.phase !== 'over' && this.phase !== 'frenzy') {
+      if (this.loaded) {
+        const pulse = 1 + Math.sin(this.t * 8) * 0.06;
+        this.drawOrb({ kind: this.loaded }, x, y + bob, 1.1 * pulse);
+        if (this.loaded === 'bomb') { g.font = `${R * 1.1}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🌕', x, y + bob + 1); }
+      } else {
+        this.drawOrb(this.current, x, y + bob, 1.1 - swapK * 0.3);
+      }
+    } else if (this.phase === 'fly' && !this.loaded) {
+      this.drawOrb(this.current, x, y, 0.6);
+    }
+    // Next orb.
+    if (this.phase !== 'over' && this.phase !== 'frenzy') {
+      let label = 'tap to swap';
+      if (this.banked) {
+        const k = 0.5 + 0.5 * Math.sin(this.t * 4);
+        g.save();
+        g.globalAlpha = 0.25 + 0.2 * k;
+        g.fillStyle = '#9ff3ff';
+        g.beginPath(); g.arc(this.nextX, this.nextY, R * 1.25, 0, Math.PI * 2); g.fill();
+        g.restore();
+        this.drawOrb({ kind: this.banked.id }, this.nextX, this.nextY, 0.85 + swapK * 0.2);
+        if (this.banked.id === 'bomb') { g.font = `${R * 0.9}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🌕', this.nextX, this.nextY + 1); }
+        label = 'banked · tap';
+      } else {
+        this.drawOrb(this.next, this.nextX, this.nextY, 0.78 + swapK * 0.2);
+        if (this.loaded) label = 'tap to bank';
+      }
+      g.font = '700 10px Nunito, system-ui, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillStyle = 'rgba(255,255,255,0.6)';
+      g.fillText(label, this.nextX, this.nextY + R * 1.25);
+    }
+    // Shots left beneath the launcher.
+    g.font = '800 15px Nunito, system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.fillStyle = this.shots <= 3 ? th.ui.danger : 'rgba(255,255,255,0.85)';
+    g.fillText(`${this.shots}`, x + 102, this.nextY - 6);
+    g.font = '700 10px Nunito, system-ui, sans-serif';
+    g.fillStyle = 'rgba(255,255,255,0.6)';
+    g.fillText('casts left', x + 102, this.nextY + 10);
+  }
+
+  drawParticles() {
+    const g = this.ctx;
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    for (const p of this.parts) {
+      if (p.delay > 0) continue;
+      if (p.type === 'spark') {
+        g.globalAlpha = Math.max(0, p.life / p.max);
+        g.fillStyle = p.color;
+        this.sparkle(p.x, p.y, p.size * 1.4);
+      } else if (p.type === 'ring') {
+        const k = 1 - p.life / p.max;
+        g.globalAlpha = 1 - k;
+        g.strokeStyle = p.color;
+        g.lineWidth = p.width * (1 - k) + 0.5;
+        g.beginPath();
+        g.arc(p.x, p.y, p.r0 + (p.r1 - p.r0) * U.easeOutCubic(k), 0, Math.PI * 2);
+        g.stroke();
+      } else if (p.type === 'flash') {
+        g.globalAlpha = (p.life / p.max) * 0.6;
+        g.fillStyle = p.color;
+        g.fillRect(0, 0, this.W, this.H);
+      } else if (p.type === 'dust') {
+        if (p.t < 0) continue;
+        const k = U.easeOutCubic(Math.min(1, p.t));
+        const x = U.lerp(p.x, p.tx, k) + Math.sin(k * Math.PI) * 40;
+        const y = U.lerp(p.y, p.ty, k) - Math.sin(k * Math.PI) * 60;
+        g.globalAlpha = 1 - k * 0.3;
+        g.fillStyle = p.color;
+        this.sparkle(x, y, 6);
+      } else if (p.type === 'shoot') {
+        const k = U.easeOutCubic(Math.min(1, p.t));
+        const x = U.lerp(p.x, p.tx, k), y = U.lerp(p.y, p.ty, k);
+        g.globalAlpha = 1;
+        g.fillStyle = this.theme.ui.accent;
+        this.sparkle(x, y, 9);
+        if (p.t >= 0.98 && !p.done) { p.done = true; this.burst(p.tx, p.ty, this.theme.ui.accent, 10, 200); this.floatText(p.tx, p.ty, '+100', '#fff', 16); }
+      }
+    }
+    g.restore();
+    // Freed spirits float up (drawn normally so emoji keep their colour).
+    for (const p of this.parts) {
+      if (p.type !== 'ghost' || p.delay > 0) continue;
+      const k = p.life / p.max;
+      this.drawOrb({ kind: 'spirit', ph: p.ph }, p.x, p.y, 1 + (1 - k) * 0.4, Math.min(1, k * 1.5));
+    }
+  }
+
+  drawBanner() {
+    const b = this.banner, g = this.ctx;
+    const k = b.t / b.life;
+    const appear = U.easeOutBack(Math.min(1, b.t / 0.3));
+    const alpha = k > 0.75 ? 1 - (k - 0.75) / 0.25 : 1;
+    const size = 30 + b.tier * 6;
+    g.save();
+    g.translate(this.W / 2, this.H * 0.42 - k * 20);
+    g.scale(appear, appear);
+    g.rotate(Math.sin(b.t * 6) * 0.02);
+    g.globalAlpha = Math.max(0, alpha);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = `700 ${size}px "Cinzel Decorative", Cinzel, Georgia, serif`;
+    // Layered strokes give the glow (much cheaper than shadowBlur).
+    g.lineJoin = 'round';
+    g.strokeStyle = b.color;
+    const a0 = g.globalAlpha;
+    g.globalAlpha = a0 * 0.18;
+    g.lineWidth = 22;
+    g.strokeText(b.text, 0, 0);
+    g.globalAlpha = a0 * 0.3;
+    g.lineWidth = 13;
+    g.strokeText(b.text, 0, 0);
+    g.globalAlpha = a0;
+    g.lineWidth = 6;
+    g.strokeStyle = 'rgba(15,0,35,0.85)';
+    g.strokeText(b.text, 0, 0);
+    const grad = g.createLinearGradient(0, -size / 2, 0, size / 2);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(1, b.color);
+    g.fillStyle = grad;
+    g.fillText(b.text, 0, 0);
+    g.restore();
+  }
+}
