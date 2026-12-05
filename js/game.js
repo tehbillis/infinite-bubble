@@ -45,6 +45,9 @@ class Game {
     this.saidOneLeft = false;
     this.saidLastCast = false;
     this.fireworkT = 0;
+    this.idleT = 0;
+    this.hint = null;
+    this.shotsFired = 0;
     this.sinceDescend = 0;
     this.foresight = 0;
     this.loaded = null; // powerup loaded into the launcher
@@ -167,6 +170,8 @@ class Game {
       const p = this.toLocal(e);
       if (this.phase === 'intro') { this.introT = Math.max(this.introT, this.introLen - 0.25); this.onIntroSkip?.(); return; }
       if (this.phase === 'frenzy') { this.frenzyFast = true; return; }
+      this.idleT = 0;
+      this.hint = null;
       this.aim.down = true;
       this.aim.start = p;
       this.aim.moved = false;
@@ -177,7 +182,7 @@ class Game {
       if (!this.active || this.paused) return;
       const p = this.toLocal(e);
       if (this.aim.down && this.aim.start && Math.hypot(p.x - this.aim.start.x, p.y - this.aim.start.y) > 12) this.aim.moved = true;
-      if (this.aim.down || e.pointerType === 'mouse') this.updateAim(p);
+      if (this.aim.down || e.pointerType === 'mouse') { this.updateAim(p); this.idleT = 0; if (this.aim.down) this.hint = null; }
     });
     const up = e => {
       if (!this.active || this.paused || !this.aim.down) return;
@@ -265,6 +270,9 @@ class Game {
       this.shots--;
     }
     this.usedShot = true;
+    this.shotsFired++;
+    this.hint = null;
+    this.idleT = 0;
     if (this.foresight > 0) this.foresight--;
     this.phase = 'fly';
     if (kind === 'comet') { Sound.comet(); this.shake = 6; } else Sound.shoot();
@@ -507,6 +515,8 @@ class Game {
   // ---------- End of level ----------
   checkEnd() {
     this.aim.trace = null;
+    this.hint = null;
+    this.idleT = 0;
     if (this.objectiveMet()) return this.win();
     if (this.dangerReached()) return this.lose('danger');
     if (this.shots <= 0 && !this.loaded) return this.lose('shots');
@@ -609,6 +619,65 @@ class Game {
     this.emitHud();
   }
 
+  // ---------- Hints ----------
+  // After a pause, suggest a good shot (using the same evaluation as the bot).
+  findHint() {
+    const off = this.offsetY();
+    let best = null;
+    const color = this.loaded ? null : this.current.color;
+    for (let i = 0; i < 48; i++) {
+      const a = 0.16 + (Math.PI - 0.32) * (i / 47);
+      const tr = this.board.trace(this.shooterX, this.shooterY, a, off);
+      if (!tr.cell) continue;
+      let value = 0;
+      if (color !== null) {
+        const r = Solver.evaluate(this.board, tr.cell, color);
+        value = r.popped + r.dropped * 1.6 + r.spirits * 8 + r.same * 0.35;
+      }
+      // Prefer the straighter of equally good shots.
+      value -= (tr.points.length - 2) * 0.05;
+      if (!best || value > best.value) best = { value, angle: a, trace: tr };
+    }
+    this.hint = best && best.value > 0.5 ? { ...best, t: 0 } : { none: true };
+  }
+
+  drawHint(off) {
+    const h = this.hint;
+    if (!h || h.none || this.phase !== 'aim' || this.aim.down) return;
+    h.t += 1 / 60;
+    const g = this.ctx;
+    const pulse = 0.35 + 0.35 * Math.sin(this.t * 5);
+    g.save();
+    g.strokeStyle = '#ffffff';
+    g.globalAlpha = pulse;
+    g.lineWidth = 3;
+    g.setLineDash([2, 10]);
+    g.lineCap = 'round';
+    g.beginPath();
+    h.trace.points.forEach((pt, i) => (i ? g.lineTo(pt.x, pt.y) : g.moveTo(pt.x, pt.y)));
+    g.stroke();
+    g.setLineDash([]);
+    if (h.trace.cell) {
+      const [r, c] = h.trace.cell;
+      g.globalAlpha = pulse + 0.2;
+      g.beginPath();
+      g.arc(this.board.x(r, c), this.board.y(r) + off, GRID.R * (1 + 0.1 * Math.sin(this.t * 5)), 0, Math.PI * 2);
+      g.stroke();
+    }
+    // A little hand showing the drag on early levels.
+    if (this.level.n && this.level.n <= 2 && this.shotsFired < 2) {
+      const k = (this.t * 0.7) % 1;
+      const dist = 40 + U.easeOutCubic(k) * 120;
+      const hx = this.shooterX + Math.cos(h.angle) * dist, hy = this.shooterY - Math.sin(h.angle) * dist;
+      g.globalAlpha = k < 0.85 ? 1 : (1 - k) / 0.15;
+      g.font = '34px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'top';
+      g.fillText('👆', hx, hy);
+    }
+    g.restore();
+  }
+
   // ---------- Effects ----------
   burst(x, y, color, n = 12, speed = 200) {
     for (let i = 0; i < n; i++) {
@@ -674,6 +743,11 @@ class Game {
     }
 
     if (this.phase === 'fly' && this.proj) this.updateFlight(dt);
+    if (this.phase === 'aim' && !this.aim.down) {
+      this.idleT += dt;
+      const wait = this.level.n === 1 && this.shotsFired === 0 ? 0.6 : this.shotsFired < 3 && this.level.n <= 3 ? 4 : 8;
+      if (this.idleT > wait && !this.hint) this.findHint();
+    }
     if (this.phase === 'settle') {
       this.settleT += dt;
       const busy = this.pops.some(p => !p.started) || Math.abs(target - this.scrollY) > 2 || this.descendAnim < -1;
@@ -881,8 +955,9 @@ class Game {
       g.fillRect(sx - 60, 0, 120, this.dangerY);
     }
 
-    // Aim guide.
+    // Aim guide (or a hint after a pause).
     if (this.phase === 'aim' && this.aim.valid) this.drawAim(off);
+    else this.drawHint(off);
 
     // Projectile.
     if (this.proj) {

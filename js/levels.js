@@ -136,13 +136,13 @@ const Levels = {
   generate(p, { calibrate = true } = {}) {
     const rng = U.rng(p.seed);
     const h = U.clamp(p.heat, 0, 1.1);
-    const numColors = h < 0.06 ? 3 : h < 0.22 ? 4 : h < 0.8 ? 5 : h < 1.05 ? 6 : 7;
+    const numColors = h < 0.06 ? 3 : h < 0.22 ? 4 : h < 0.98 ? 5 : 6;
     const palette = U.shuffle(rng, [0, 1, 2, 3, 4, 5, 6]).slice(0, numColors).sort((a, b) => a - b);
     const cluster = U.lerp(0.62, 0.4, Math.min(1, h));
     const reveal = p.layout === 'reveal';
 
     let rows = reveal
-      ? Math.round(U.lerp(12, 24, Math.min(1, h))) + U.randInt(rng, 0, 3)
+      ? Math.round(U.lerp(12, 20, Math.min(1, h))) + U.randInt(rng, 0, 2)
       : Math.round(U.lerp(5, 10, Math.min(1, h))) + U.randInt(rng, 0, 1);
     if (p.descend) rows = Math.max(5, rows - 3);
     if (p.boss && !reveal) rows += 1;
@@ -219,7 +219,7 @@ const Levels = {
     const level = {
       ...p,
       objective, board, palette, spirits, count, patternName,
-      descendEvery: p.descend ? Math.round(U.lerp(9, 5, Math.min(1, h))) : 0,
+      descendEvery: p.descend ? Math.round(U.lerp(10, 6, Math.min(1, h))) : 0,
       helpfulness: U.lerp(0.7, 0.4, Math.min(1, h)),
     };
     if (calibrate) {
@@ -250,10 +250,10 @@ const Levels = {
     const key = this.key(level);
     const hit = this.calibrated.get(key);
     if (hit) { Object.assign(level, hit); return; }
-    const play = seed => Solver.play(level, { skill: 0.6, seed, angles: 28, maxShots: level.count + 10 });
+    const play = seed => Solver.play(level, { skill: 0.6, seed, angles: 36, maxShots: level.count + 10 });
     const seeds = [0x51, 0xa7, 0x3c];
     let runs = seeds.map(k => play(level.seed ^ k));
-    if (level.descendEvery && runs.filter(r => r.danger).length >= 2) {
+    if (level.descendEvery && runs.some(r => r.danger)) {
       level.descendEvery += 3; // too punishing: slow the veil down
       runs = seeds.map(k => play(level.seed ^ k));
     }
@@ -273,8 +273,8 @@ const Levels = {
     // Keep the bot's opinion within sane bounds for the board size.
     const [lo, hi] = level.layout === 'reveal' ? [8, 2.2] : level.objective === 'rescue' ? [7, 1.3] : [5, 1.5];
     used = U.clamp(used, Math.max(3, level.count / lo), level.count / hi);
-    const mult = U.lerp(1.55, 1.2, Math.min(1, h));
-    level.shots = Math.max(8, Math.ceil(used * mult) + Math.round(U.lerp(4, 2, Math.min(1, h))));
+    const mult = U.lerp(1.6, 1.32, Math.min(1, h));
+    level.shots = Math.min(90, Math.max(8, Math.ceil(used * mult) + Math.round(U.lerp(4, 2, Math.min(1, h)))));
     level.botUsed = Math.round(used);
     // Score = play points + 100 per unused cast + 10 per orb left on rescue levels.
     const s2 = base * 0.9 + left * 8 + 100 * Math.max(0, level.shots - used * 1.15);

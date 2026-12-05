@@ -357,7 +357,38 @@ function startLevel(level) {
   App.game.start(level, { meterStart });
   Sky.setConstellation(App.current.mode === 'campaign' ? level.sign.id : null);
   renderPowerbar();
+  renderSidePanels(level);
   showIntro(level);
+}
+
+// Wide screens: decorate the space beside the game column.
+function renderSidePanels(level) {
+  const p = App.player;
+  const theme = getTheme(p.theme);
+  const sign = App.current.mode === 'campaign' ? level.sign : findSign(p.sign);
+  const h = Horoscope.forDay(findSign(p.sign));
+  $('sideLeft').replaceChildren(
+    el('p', { class: 'side-kicker', text: App.current.mode === 'campaign' ? `Chapter of ${sign.name}` : 'Star Forge' }),
+    constellationSvg(sign.id, 'side-art'),
+    el('h3', { class: 'side-title', text: level.title }),
+    el('p', { class: 'side-text', text: level.objective === 'rescue' ? `Free all ${level.spirits} ${theme.spirit.name} ${theme.spirit.glyph}` : 'Clear every orb from the sky' }),
+    el('p', { class: 'side-text muted', text: [level.layout === 'reveal' ? 'Tall sky: more hides above' : 'Still sky', level.descendEvery ? `veil descends every ${level.descendEvery} casts` : null].filter(Boolean).join(' · ') }),
+    el('p', { class: 'side-text muted', text: 'Tip: Space swaps orbs · Esc pauses' }),
+  );
+  const qs = Store.quests(p);
+  $('sideRight').replaceChildren(
+    el('p', { class: 'side-kicker', text: 'Tonight’s reading' }),
+    el('p', { class: 'side-text', text: h.text }),
+    el('p', { class: 'side-kicker', style: { marginTop: '18px' }, text: '🌙 Moon Tasks' }),
+    ...qs.list.map(q => {
+      const def = QUESTS.find(d => d.id === q.id);
+      return el('div', { class: 'side-quest' }, [
+        el('span', { text: `${def.icon} ${def.text(q.goal)}` }),
+        el('div', { class: 'quest-bar' }, el('div', { class: 'quest-fill', style: { width: `${(q.progress / q.goal) * 100}%` } })),
+      ]);
+    }),
+    el('p', { class: 'side-text muted', style: { marginTop: '14px' }, text: `💜 ${p.lives}/${CONFIG.MAX_LIVES} lives · ✨ ${U.fmtNum(p.stardust)} stardust` }),
+  );
 }
 
 let introTimer;
@@ -497,6 +528,7 @@ function winModal(result) {
       reward.stardust += 10 + result.stars * 5;
       if (cur.n % 10 === 0) {
         headline = 'Full Moon conquered!';
+        App.constellationWin = Levels.campaign(cur.n).sign;
         reward.stardust += 40;
         for (let i = 0; i < 2; i++) { const id = U.pick(Math.random, ['comet', 'bomb', 'prism', 'crystal']); reward.powerups[id] = (reward.powerups[id] || 0) + 1; }
       } else if (cur.n % 5 === 0) {
@@ -515,6 +547,12 @@ function winModal(result) {
   }
   grant(p, reward);
 
+  let art = null;
+  if (App.constellationWin) {
+    const sign = App.constellationWin;
+    App.constellationWin = null;
+    art = el('div', { class: 'win-constellation' }, [constellationSvg(sign.id, 'draw-in'), el('p', { text: `${sign.name} constellation complete!` })]);
+  }
   const stars = el('div', { class: 'stars-row' }, [0, 1, 2].map(() => el('span', { class: 'big-star', text: '★' })));
   const score = el('p', { class: 'result-score', text: '0' });
   const lines = el('div', { class: 'result-lines' }, [
@@ -528,7 +566,7 @@ function winModal(result) {
     : [{ label: 'Replay', onClick: () => startForge(cur.opts) }, { label: 'New sky ✦', primary: true, onClick: () => { App.forge.code = Levels.randomCode(); startForge(App.forge); } }];
   openModal({
     title: headline,
-    body: el('div', {}, [stars, score, lines, el('p', { class: 'muted', style: { marginTop: '10px' }, text: 'Rewards' }), rewardChips(reward)]),
+    body: el('div', {}, [art, stars, score, lines, el('p', { class: 'muted', style: { marginTop: '10px' }, text: 'Rewards' }), rewardChips(reward)]),
     actions,
     dismissable: false,
   });
@@ -551,11 +589,16 @@ function loseModal(result) {
   App.game.paused = false;
   const price = CONFIG.PRICES.moves * (result.continues + 1);
   const why = result.reason === 'danger' ? 'The darkness reached your launcher!' : 'You ran out of casts…';
+  const theme = getTheme(p.theme);
+  const left = App.game.level.objective === 'rescue'
+    ? `Only ${result.spiritsLeft} ${result.spiritsLeft === 1 ? 'familiar' : theme.spirit.name} left to free ${theme.spirit.glyph}`
+    : `Only ${result.orbsLeft} ${result.orbsLeft === 1 ? 'orb' : 'orbs'} left!`;
   const extra = result.reason === 'danger' ? 'Banish the lowest rows and get 3 more casts' : `Get ${CONFIG.EXTRA_SHOTS} more casts`;
   openModal({
     title: 'So close!',
     body: el('div', {}, [
       el('p', { text: why }),
+      el('p', { class: 'near-miss', text: left }),
       el('p', { class: 'muted', style: { marginTop: '8px' }, text: `${extra} for ${price} ✨? You have ${U.fmtNum(p.stardust)} ✨.` }),
     ]),
     dismissable: false,
