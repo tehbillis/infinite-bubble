@@ -101,11 +101,17 @@ const Levels = {
       }
     }
     const boss = pos === 10;
+    // Thorn-locked orbs from level 41 and shifting orbs from level 81. Each is
+    // guaranteed on its first level (the intro tip shows there), then appears
+    // on most levels, growing in number. Own RNG so earlier levels don't change.
+    const orng = U.rng(U.hash('campaign-obstacles-' + n));
+    const locks = n === 41 ? 3 : n > 41 && orng() < 0.7 ? Math.min(7, 2 + Math.floor((n - 41) / 25)) : 0;
+    const shifters = n === 81 ? 1 : n > 81 && orng() < 0.55 ? Math.min(3, 1 + Math.floor((n - 81) / 60)) : 0;
     const signLabel = cycle > 1 ? `${sign.name} ${U.roman(cycle)}` : sign.name;
     return {
       seed: U.hash('campaign-' + n),
       heat, layout, objective, descend, boss,
-      stones: n >= 14,
+      stones: n >= 14, locks, shifters,
       pattern: boss && layout === 'static' ? U.pick(rng, BOSS_PATTERNS) : null,
       title: boss ? `Full Moon in ${sign.name}` : `${signLabel} · ${pos}`,
       sign, n, chapter, pos, cycle,
@@ -248,7 +254,7 @@ const Levels = {
   // Let a "typical player" bot play the level, then set the casts allowed and
   // the star thresholds from its result. Keeps difficulty consistent across
   // every random layout instead of guessing from the orb count.
-  key(level) { return `${level.seed}|${level.layout}|${level.objective}|${level.descend ? 1 : 0}|${level.count}${level.castMult && level.castMult !== 1 ? '|' + level.castMult : ''}`; },
+  key(level) { return `${level.seed}|${level.layout}|${level.objective}|${level.descend ? 1 : 0}|${level.count}${level.castMult && level.castMult !== 1 ? '|' + level.castMult : ''}${level.locks ? '|L' + level.locks : ''}${level.shifters ? '|S' + level.shifters : ''}`; },
 
   isCalibrated(level) { return this.calibrated.has(this.key(level)); },
 
