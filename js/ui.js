@@ -831,12 +831,14 @@ function drawPreview(canvas, lvl, theme) {
   for (const [r, c, o] of lvl.board.cells()) {
     if (r < startRow) continue;
     const x = lvl.board.x(r, c) * scale, y = (lvl.board.y(r) - startRow * GRID.RH) * scale;
-    g.fillStyle = o.kind === 'stone' ? theme.stone.fill : o.kind === 'spirit' ? '#ffffff' : theme.orbs[o.color].fill;
+    g.fillStyle = o.kind === 'stone' ? theme.stone.fill : o.kind === 'spirit' ? '#ffffff'
+      : o.kind === 'mirror' ? '#d6e2f5' : o.kind === 'shade' ? '#4a1d8f' : o.kind === 'cauldron' ? '#2a2633'
+      : o.veil ? '#9b92b8' : theme.orbs[o.color].fill;
     g.beginPath();
     g.arc(x, y, GRID.R * scale * 0.92, 0, Math.PI * 2);
     g.fill();
-    if (o.kind === 'spirit' || o.kind === 'star') {
-      g.strokeStyle = o.kind === 'star' ? '#ffe066' : theme.ui.accent;
+    if (o.kind === 'spirit' || o.kind === 'star' || o.crystal || o.lock || o.hex || o.timer) {
+      g.strokeStyle = o.kind === 'star' ? '#ffe066' : o.crystal ? '#dff6ff' : o.lock ? '#8fd16a' : o.hex ? '#d38cff' : o.timer ? '#ffe9a0' : theme.ui.accent;
       g.lineWidth = 2;
       g.stroke();
     }
@@ -850,6 +852,10 @@ function drawPreview(canvas, lvl, theme) {
 }
 
 // ---------- Star Forge ----------
+const OBSTACLE_NAMES = {
+  crystal: '💎 Crystal', lock: '🌿 Thorns', veil: '🌫️ Veiled', shift: '🌈 Shifting', timer: '⏳ Hourglass',
+  hex: '🧿 Hex', cauldron: '🧪 Cauldron', mirror: '🪞 Mirrors', shade: '🍄 Nightshade', wander: '🦇 Wandering', eclipse: '🌑 Eclipse',
+};
 function openForge() {
   renderForge();
   showScreen('forgeScreen');
@@ -876,6 +882,7 @@ function renderForge() {
     el('span', { html: `<b>${lvl.objective === 'rescue' ? `Free ${lvl.spirits} ${theme.spirit.name}` : 'Clear the sky'}</b>` }),
     el('span', { text: `${lvl.shots} casts · ${lvl.palette.length} colours` }),
     el('span', { text: lvl.layout === 'reveal' ? `Tall sky · ${lvl.board.rows.length} rows` : `Still sky${lvl.descendEvery ? ' · descending veil' : ''}` }),
+    Object.keys(lvl.obstacles || {}).length ? el('span', { text: Object.keys(lvl.obstacles).map(id => OBSTACLE_NAMES[id]).join(' · ') }) : null,
     best ? el('span', { text: `Your best: ${U.fmtNum(best)}` }) : el('span', { text: 'Costs a life only if you lose.' }),
   );
 }

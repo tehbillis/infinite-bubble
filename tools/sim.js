@@ -66,7 +66,7 @@ if (args[0] === 'bake') {
 } else if (args[0] === 'forge') {
   const runs = Number(args[1] || 3);
   for (const d of Object.keys(DIFFICULTIES)) {
-    for (let k = 0; k < 6; k++) evaluate(`${d} #${k}`, Levels.forge({ difficulty: d, code: `SIM${k}` }), runs);
+    for (let k = 0; k < (Number(process.env.N) || 6); k++) evaluate(`${d} #${k}`, Levels.forge({ difficulty: d, code: `SIM${k}` }), runs);
   }
 } else {
   const from = Number(args[0] || 1), to = Number(args[1] || 60), runs = Number(args[2] || 3);

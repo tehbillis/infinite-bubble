@@ -9,6 +9,14 @@ const GRID = (() => {
   return { COLS, D, R, RH: D * Math.sqrt(3) / 2, W: COLS * D };
 })();
 
+// Fixed blockers: no colour, never match; removed by their own rule, by a
+// Bomb or Comet, or by falling. Mirrors bounce shots, nightshade spreads and
+// withers when popped beside, cauldrons fill from pops beside them.
+const BLOCKER_KINDS = new Set(['stone', 'mirror', 'shade', 'cauldron']);
+const SHADE_EVERY = 3; // casts between nightshade spreading
+const CAULDRON_FULL = 3; // pops beside a cauldron before it overflows
+const HOURGLASS_BONUS = 3; // casts won for freeing an hourglass orb in time
+
 const NEIGHBORS_SHIFTED = [[0, -1], [0, 1], [-1, 0], [-1, 1], [1, 0], [1, 1]];
 const NEIGHBORS_FLUSH = [[0, -1], [0, 1], [-1, -1], [-1, 0], [1, -1], [1, 0]];
 
@@ -20,9 +28,21 @@ class Board {
 
   clone() {
     const b = new Board(this.parity);
-    b.rows = this.rows.map(row => row.map(o => (o ? { color: o.color, kind: o.kind, lock: o.lock || 0, shift: !!o.shift } : null)));
+    b.rows = this.rows.map(row => row.map(o => (o ? Board.copyOrb(o) : null)));
+    b.shadeClock = this.shadeClock || 0;
     return b;
   }
+
+  // The game-logic fields of an orb (animation fields are left behind).
+  static copyOrb(o) {
+    return {
+      color: o.color, kind: o.kind, lock: o.lock || 0, shift: !!o.shift, crystal: o.crystal || 0,
+      veil: !!o.veil, hex: !!o.hex, timer: o.timer || 0, wander: !!o.wander, charge: o.charge || 0, sun: !!o.sun,
+    };
+  }
+
+  // Can this orb join a match right now? (Thorns and crystal shells block it.)
+  static matchable(o) { return !!o && o.color >= 0 && !o.lock && !o.crystal; }
 
   isShifted(r) { return ((r + this.parity) & 1) === 1; }
   rowLen(r) { return this.isShifted(r) ? GRID.COLS - 1 : GRID.COLS; }
@@ -90,7 +110,7 @@ class Board {
   // never match, and neither do thorn-locked orbs until their lock is broken.
   group(r, c) {
     const start = this.get(r, c);
-    if (!start || start.color < 0 || start.lock) return [];
+    if (!Board.matchable(start)) return [];
     const color = start.color;
     const seen = new Set([r * 64 + c]);
     const stack = [[r, c]];
@@ -102,7 +122,7 @@ class Board {
         const key = nr * 64 + nc;
         if (seen.has(key)) continue;
         const o = this.get(nr, nc);
-        if (o && o.color === color && !o.lock) { seen.add(key); stack.push([nr, nc]); }
+        if (o && o.color === color && Board.matchable(o)) { seen.add(key); stack.push([nr, nc]); }
       }
     }
     return out;
@@ -125,15 +145,41 @@ class Board {
     return this.cells().filter(([r, c]) => !seen.has(r * 64 + c)).map(([r, c]) => [r, c]);
   }
 
-  // Popping next to a thorn-locked orb breaks its lock. Returns the cells unlocked.
-  unlockAround(cells) {
-    const out = [];
+  // A shot has just landed at `cell`: crystal shells beside it crack (and
+  // shatter at 0), and a hex orb beside it is noted. Runs before matching, so
+  // a freshly shattered orb can join the match.
+  contact([r, c]) {
+    const cracked = [], shattered = [];
+    let hexed = false;
+    for (const [nr, nc] of this.neighbors(r, c)) {
+      const o = this.get(nr, nc);
+      if (!o) continue;
+      if (o.crystal) { o.crystal--; (o.crystal ? cracked : shattered).push([nr, nc]); }
+      if (o.hex) hexed = true;
+    }
+    return { cracked, shattered, hexed };
+  }
+
+  // Orbs were just popped at `cells`: thorns beside them break, veils lift,
+  // nightshade withers and cauldrons fill (once per cast each). Withered
+  // nightshade and overflowing cauldrons are returned to be removed.
+  reactAround(cells) {
+    const out = { unlocked: [], unveiled: [], withered: [], overflow: [] };
+    const seen = new Set();
     for (const [r, c] of cells) {
       for (const [nr, nc] of this.neighbors(r, c)) {
+        const key = nr * 64 + nc;
+        if (seen.has(key)) continue;
         const o = this.get(nr, nc);
-        if (o && o.lock) { o.lock = 0; out.push([nr, nc]); }
+        if (!o) continue;
+        seen.add(key);
+        if (o.lock) { o.lock = 0; out.unlocked.push([nr, nc]); }
+        if (o.veil) { o.veil = false; out.unveiled.push([nr, nc]); }
+        if (o.kind === 'shade') out.withered.push([nr, nc]);
+        if (o.kind === 'cauldron' && ++o.charge >= CAULDRON_FULL) out.overflow.push([nr, nc]);
       }
     }
+    if (out.withered.length) this.shadeClock = 0;
     return out;
   }
 
@@ -148,6 +194,60 @@ class Board {
       n++;
     });
     return n;
+  }
+
+  // End of a cast: hourglasses tick (and turn to stone at 0), nightshade
+  // spreads every few casts, shifting orbs recolour and wandering orbs hop.
+  endOfCast(rng, colors) {
+    const out = { petrified: [], spread: [], hops: [], shifted: 0 };
+    this.eachCell((r, c, o) => {
+      if (o.timer > 0 && --o.timer === 0) {
+        Object.assign(o, { kind: 'stone', color: -1, lock: 0, shift: false, crystal: 0, veil: false, hex: false, wander: false, sun: false });
+        out.petrified.push([r, c]);
+      }
+    });
+    let shades = 0;
+    this.eachCell((r, c, o) => { if (o.kind === 'shade') shades++; });
+    if (shades && ++this.shadeClock >= SHADE_EVERY) {
+      this.shadeClock = 0;
+      const targets = [];
+      this.eachCell((r, c, o) => {
+        if (o.kind !== 'shade') return;
+        for (const [nr, nc] of this.neighbors(r, c)) {
+          const t = this.get(nr, nc);
+          if (t && t.kind === 'n' && t.color >= 0) targets.push([nr, nc]);
+        }
+      });
+      if (targets.length) {
+        const [tr, tc] = targets[Math.floor(rng() * targets.length)];
+        Object.assign(this.get(tr, tc), { kind: 'shade', color: -1, lock: 0, shift: false, crystal: 0, veil: false, hex: false, timer: 0, wander: false, sun: false });
+        out.spread.push([tr, tc]);
+      }
+    }
+    out.shifted = this.shiftColors(colors);
+    out.hops = this.wander(rng);
+    return out;
+  }
+
+  // Wandering orbs hop to a random empty neighbouring cell, as long as they
+  // stay attached and nothing else is left hanging. Returns [[from, to], ...].
+  wander(rng) {
+    const movers = this.cells().filter(([, , o]) => o.wander);
+    const hops = [];
+    for (const [r, c, o] of movers) {
+      if (this.get(r, c) !== o) continue;
+      const options = this.neighbors(r, c).filter(([nr, nc]) => !this.get(nr, nc));
+      for (let tries = 0; tries < options.length; tries++) {
+        const [nr, nc] = options.splice(Math.floor(rng() * options.length), 1)[0];
+        this.rows[r][c] = null;
+        this.set(nr, nc, o);
+        const attached = nr === 0 || this.neighbors(nr, nc).some(([a, b]) => this.get(a, b));
+        if (attached && !this.floating().length) { hops.push([[r, c], [nr, nc]]); break; }
+        this.rows[nr][nc] = null;
+        this.rows[r][c] = o;
+      }
+    }
+    return hops;
   }
 
   remove(list) {
@@ -173,6 +273,8 @@ class Board {
     const hitDist2 = (D * (opts.pierce ? 0.95 : 0.78)) ** 2;
     const hits = [], pierced = new Set();
     const slipped = new Set(), slips = []; // skill shots: orbs slipped between
+    const mirrors = []; // where the shot glanced off a lunar mirror
+    let bounces = 0;
     for (let i = 0; i < 6000; i++) {
       x += dx * step;
       y += dy * step;
@@ -181,7 +283,7 @@ class Board {
       if (y - R <= offsetY) {
         y = offsetY + R;
         points.push({ x, y });
-        return opts.pierce ? { points, hits, cell: null } : { points, cell: this.snap(x, y, offsetY), slips };
+        return opts.pierce ? { points, hits, cell: null } : { points, cell: this.snap(x, y, offsetY), slips, mirrors };
       }
       const rr = Math.round((y - offsetY - R) / RH);
       let touching = null;
@@ -207,6 +309,29 @@ class Board {
         }
       }
       if (touching) {
+        // Lunar mirror: the nearest orb touched is a mirror, so the shot glances
+        // off it (as long as it still heads upwards).
+        let near = null, nd = Infinity;
+        for (const [r, c] of touching) {
+          const d = (this.x(r, c) - x) ** 2 + (this.y(r) + offsetY - y) ** 2;
+          if (d < nd) { nd = d; near = [r, c]; }
+        }
+        if (this.get(near[0], near[1]).kind === 'mirror' && bounces < 4) {
+          const mx = this.x(near[0], near[1]), my = this.y(near[0]) + offsetY;
+          const len = Math.sqrt(nd) || 1;
+          const nx = (x - mx) / len, ny = (y - my) / len;
+          const dot = dx * nx + dy * ny;
+          const rx = dx - 2 * dot * nx, ry = dy - 2 * dot * ny;
+          if (ry < -0.2) {
+            bounces++;
+            x = mx + nx * (Math.sqrt(hitDist2) + 0.5);
+            y = my + ny * (Math.sqrt(hitDist2) + 0.5);
+            points.push({ x, y });
+            mirrors.push({ x, y, cell: near });
+            dx = rx; dy = ry;
+            continue;
+          }
+        }
         const gap = this.slipGap(touching, x, y - offsetY, dx, dy, slipped);
         if (gap) {
           for (const [r, c] of gap) slipped.add(r * 64 + c);
@@ -214,7 +339,7 @@ class Board {
           continue;
         }
         points.push({ x, y });
-        return { points, cell: this.snap(x, y, offsetY), slips };
+        return { points, cell: this.snap(x, y, offsetY), slips, mirrors };
       }
     }
     return { points, cell: null, hits };
@@ -265,4 +390,4 @@ class Board {
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { GRID, Board };
+if (typeof module !== 'undefined') module.exports = { GRID, Board, BLOCKER_KINDS, HOURGLASS_BONUS };

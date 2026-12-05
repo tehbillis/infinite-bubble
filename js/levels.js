@@ -21,12 +21,35 @@ const signGlyph = sign => sign.glyph + '︎';
 
 const DIFFICULTIES = {
   gentle: { id: 'gentle', label: 'Gentle', icon: '☾', heat: 0.08, blurb: 'A calm night sky. Few colours, generous casts.' },
-  mystic: { id: 'mystic', label: 'Mystic', icon: '✦', heat: 0.38, blurb: 'More colours, tombstones, a real challenge.' },
+  mystic: { id: 'mystic', label: 'Mystic', icon: '✦', heat: 0.38, blurb: 'More colours, tombstones and one special orb.' },
   // locks: thorn-locked orbs; shifters: orbs that change colour every cast;
   // casts: multiplier on the casts the calibration bot would allow;
   // descend: chance a still sky has a descending veil.
-  wicked: { id: 'wicked', label: 'Wicked', icon: '☠', heat: 0.8, locks: 5, shifters: 1, casts: 0.88, descend: 0.5, blurb: 'Thorn-locked orbs, tight casts and a descending veil.' },
-  nightmare: { id: 'nightmare', label: 'Nightmare', icon: '👁', heat: 1.04, locks: 7, shifters: 3, casts: 0.85, descend: 0.5, blurb: 'Shifting orbs, thorns everywhere. Only the stars can save you now.' },
+  wicked: { id: 'wicked', label: 'Wicked', icon: '☠', heat: 0.8, casts: 0.88, descend: 0.5, blurb: 'Thorns, tight casts and a few nasty surprises.' },
+  nightmare: { id: 'nightmare', label: 'Nightmare', icon: '👁', heat: 1.04, casts: 0.85, descend: 0.5, blurb: 'Thorns, shifting orbs and worse. Only the stars can save you now.' },
+};
+
+// Special orbs and blockers, in the order the campaign introduces them. `from`
+// is the level where each first appears (with its intro tip); `count` is how
+// many a level gets, from [first appearance, ~160 levels later]. Eclipse is a
+// whole-sky effect rather than an orb.
+const OBSTACLES = [
+  { id: 'crystal', from: 31, count: [3, 8] }, // shell cracks when a shot lands beside it
+  { id: 'lock', from: 41, count: [3, 7] }, // thorns break when a pop lands beside it
+  { id: 'veil', from: 61, count: [4, 10] }, // colour hidden until a pop beside it
+  { id: 'shift', from: 81, count: [1, 3] }, // changes colour every cast
+  { id: 'timer', from: 101, count: [1, 3] }, // hourglass: free it in time for +casts
+  { id: 'hex', from: 121, count: [2, 4] }, // touch it without popping: next orb cursed
+  { id: 'cauldron', from: 141, count: [1, 2] }, // fills from pops beside it, spills a Prism
+  { id: 'mirror', from: 161, count: [2, 4] }, // bounces shots
+  { id: 'shade', from: 181, count: [1, 3] }, // nightshade: spreads, withers when popped beside
+  { id: 'wander', from: 201, count: [1, 3] }, // hops to a new spot every cast
+  { id: 'eclipse', from: 221, count: [1, 1] }, // the sky darkens until the sun orb is freed
+];
+const HOURGLASS_CASTS = 8;
+const obstacleCount = (id, t) => {
+  const [a, b] = OBSTACLES.find(o => o.id === id).count;
+  return Math.round(U.lerp(a, b, U.clamp(t, 0, 1)));
 };
 
 const PATTERNS = {
@@ -101,17 +124,24 @@ const Levels = {
       }
     }
     const boss = pos === 10;
-    // Thorn-locked orbs from level 41 and shifting orbs from level 81. Each is
-    // guaranteed on its first level (the intro tip shows there), then appears
-    // on most levels, growing in number. Own RNG so earlier levels don't change.
+    // Special orbs: each new one is introduced alone on its first level (where
+    // its tip shows), then mixed into later levels: one kind at a time to
+    // level 150, two to 300, three after that, with some plain levels for
+    // breathing room. Own RNG, so levels before the first one don't change.
+    const obstacles = {};
     const orng = U.rng(U.hash('campaign-obstacles-' + n));
-    const locks = n === 41 ? 3 : n > 41 && orng() < 0.7 ? Math.min(7, 2 + Math.floor((n - 41) / 25)) : 0;
-    const shifters = n === 81 ? 1 : n > 81 && orng() < 0.55 ? Math.min(3, 1 + Math.floor((n - 81) / 60)) : 0;
+    const intro = OBSTACLES.find(o => o.from === n);
+    if (intro) obstacles[intro.id] = obstacleCount(intro.id, 0);
+    else {
+      const open = OBSTACLES.filter(o => o.from < n);
+      const kinds = open.length && orng() < 0.8 ? Math.min(open.length, (n < 150 ? 1 : n < 300 ? 2 : 3) + (boss && n >= 150 ? 1 : 0)) : 0;
+      for (const o of U.shuffle(orng, open).slice(0, kinds)) obstacles[o.id] = obstacleCount(o.id, (n - o.from) / 160);
+    }
     const signLabel = cycle > 1 ? `${sign.name} ${U.roman(cycle)}` : sign.name;
     return {
       seed: U.hash('campaign-' + n),
       heat, layout, objective, descend, boss,
-      stones: n >= 14, locks, shifters,
+      stones: n >= 14, obstacles,
       pattern: boss && layout === 'static' ? U.pick(rng, BOSS_PATTERNS) : null,
       title: boss ? `Full Moon in ${sign.name}` : `${signLabel} · ${pos}`,
       sign, n, chapter, pos, cycle,
@@ -126,11 +156,19 @@ const Levels = {
     const lay = layout === 'any' ? (rng() < 0.4 ? 'reveal' : 'static') : layout;
     let obj = objective === 'any' ? (rng() < 0.5 ? 'clear' : 'rescue') : objective;
     if (lay === 'reveal') obj = 'rescue';
+    // Special orbs: Mystic gets one gentle kind, Wicked always has thorns
+    // plus two more, Nightmare thorns and shifting orbs plus three more.
+    const obstacles = {};
+    const others = U.shuffle(rng, OBSTACLES.filter(o => o.id !== 'lock' && o.id !== 'shift'));
+    const add = (id, t) => { obstacles[id] = obstacleCount(id, t); };
+    if (diff.id === 'mystic') add(U.pick(rng, ['crystal', 'veil', 'timer', 'lock']), 0);
+    if (diff.id === 'wicked') { add('lock', 0.4); others.slice(0, 2).forEach(o => add(o.id, 0.4)); }
+    if (diff.id === 'nightmare') { add('lock', 0.8); add('shift', 1); others.slice(0, 3).forEach(o => add(o.id, 0.8)); }
     return {
       seed, heat: diff.heat + rng() * 0.08, layout: lay, objective: obj,
       descend: lay === 'static' && rng() < (diff.descend || 0),
       stones: diff.heat >= 0.3, boss: false, pattern: null,
-      locks: diff.locks || 0, shifters: diff.shifters || 0, castMult: diff.casts || 1,
+      obstacles, castMult: diff.casts || 1,
       title: `${diff.label} · ${code}`, difficulty: diff.id, code,
     };
   },
@@ -203,22 +241,40 @@ const Levels = {
       }
     }
 
-    // Thorn-locked orbs (Star Forge Wicked/Nightmare): can't be matched until a
-    // pop right next to them breaks the thorns. Tall skies get a few more.
-    if (p.locks) {
-      const n = Math.round(p.locks * (reveal ? 1.5 : 1));
-      for (const [, , orb] of U.shuffle(rng, cells.filter(([r, , o]) => r >= 1 && o.kind === 'n')).slice(0, n)) orb.lock = 1;
-    }
-    // Shifting orbs: take the next colour every cast.
-    if (p.shifters) {
-      for (const [, , orb] of U.shuffle(rng, lowerCells.filter(([, , o]) => o.kind === 'n' && !o.lock)).slice(0, p.shifters)) orb.shift = true;
-    }
+    // Special orbs and blockers (see OBSTACLES). Placed on plain orbs only.
+    const obs = p.obstacles || {};
+    const plain = o => o.kind === 'n' && !o.lock && !o.shift && !o.crystal && !o.veil && !o.hex && !o.timer && !o.wander;
+    // Small boards get proportionally fewer, so no kind is crowded out:
+    // at most ~40% of the plain orbs become special.
+    const wanted = Object.entries(obs).filter(([id]) => id !== 'eclipse')
+      .reduce((n, [id, v]) => n + v * (reveal && !['mirror', 'shade', 'cauldron'].includes(id) ? 1.5 : 1), 0);
+    const room = board.count(plain) * 0.4;
+    const fit = wanted > room ? room / wanted : 1;
+    const place = (id, filter, apply) => {
+      if (!obs[id]) return;
+      const fixed = ['mirror', 'shade', 'cauldron'].includes(id);
+      const want = Math.max(1, Math.round(obs[id] * (reveal && !fixed ? 1.5 : 1) * fit));
+      const pool = board.cells().filter(([r, c, o]) => plain(o) && filter(r, c));
+      for (const [, , orb] of U.shuffle(rng, pool).slice(0, want)) apply(orb);
+    };
+    const nRows = board.rows.length;
+    // Fixed blockers first: they need particular rows.
+    place('mirror', r => r >= 2 && r <= Math.max(2, nRows - 2), o => { o.kind = 'mirror'; o.color = -1; });
+    place('shade', r => r >= Math.max(2, nRows - 5), o => { o.kind = 'shade'; o.color = -1; });
+    place('cauldron', r => r >= 2, o => { o.kind = 'cauldron'; o.color = -1; o.charge = 0; });
+    place('timer', r => r >= Math.max(2, nRows - 6), o => { o.timer = HOURGLASS_CASTS; });
+    place('crystal', r => r >= 1, o => { o.crystal = rng() < 0.35 ? 2 : 1; });
+    place('lock', r => r >= 1, o => { o.lock = 1; });
+    place('veil', r => r >= 1, o => { o.veil = true; });
+    place('shift', r => r >= 2, o => { o.shift = true; });
+    place('hex', r => r >= 1, o => { o.hex = true; });
+    place('wander', r => r >= 2, o => { o.wander = true; });
 
     // Spirits (familiars) to rescue: freed when they fall.
     let spirits = 0;
     if (p.objective === 'rescue') {
       const want = reveal ? 4 + Math.floor(h * 5) : 3 + Math.floor(h * 3);
-      const candidates = lowerCells.filter(([, , o]) => o.kind === 'n');
+      const candidates = lowerCells.filter(([, , o]) => plain(o));
       let picks;
       if (reveal) {
         const topBand = candidates.filter(([r]) => r <= Math.max(4, rows * 0.3));
@@ -228,19 +284,20 @@ const Levels = {
       } else {
         picks = U.shuffle(rng, candidates.filter(([r]) => r >= Math.min(2, rows - 1))).slice(0, want);
       }
-      for (const [, , orb] of picks) { orb.color = -1; orb.kind = 'spirit'; orb.lock = 0; orb.shift = false; spirits++; }
+      for (const [, , orb] of picks) { orb.color = -1; orb.kind = 'spirit'; spirits++; }
     }
     const objective = spirits ? p.objective : 'clear';
 
     // Bonus stardust orbs.
     const stars = U.randInt(rng, 1, 3);
-    for (const [, , orb] of U.shuffle(rng, cells.filter(([, , o]) => o.kind === 'n' && !o.lock && !o.shift)).slice(0, stars)) orb.kind = 'star';
+    for (const [, , orb] of U.shuffle(rng, cells.filter(([, , o]) => plain(o))).slice(0, stars)) orb.kind = 'star';
 
     const count = board.count();
     const level = {
       ...p,
       objective, board, palette, spirits, count, patternName,
       descendEvery: p.descend ? Math.round(U.lerp(10, 6, Math.min(1, h))) : 0,
+      eclipseEvery: obs.eclipse ? 7 : 0,
       helpfulness: U.lerp(0.7, 0.4, Math.min(1, h)) - (h > 1 ? 0.08 : 0),
     };
     if (calibrate) {
@@ -254,7 +311,7 @@ const Levels = {
   // Let a "typical player" bot play the level, then set the casts allowed and
   // the star thresholds from its result. Keeps difficulty consistent across
   // every random layout instead of guessing from the orb count.
-  key(level) { return `${level.seed}|${level.layout}|${level.objective}|${level.descend ? 1 : 0}|${level.count}${level.castMult && level.castMult !== 1 ? '|' + level.castMult : ''}${level.locks ? '|L' + level.locks : ''}${level.shifters ? '|S' + level.shifters : ''}`; },
+  key(level) { return `${level.seed}|${level.layout}|${level.objective}|${level.descend ? 1 : 0}|${level.count}${level.castMult && level.castMult !== 1 ? '|' + level.castMult : ''}${level.obstacles && Object.keys(level.obstacles).length ? '|' + Object.entries(level.obstacles).map(([k, v]) => k + v).join('') : ''}`; },
 
   isCalibrated(level) { return this.calibrated.has(this.key(level)); },
 
@@ -327,4 +384,4 @@ const Levels = {
   },
 };
 
-if (typeof module !== 'undefined') module.exports = { Levels, SIGNS, DIFFICULTIES };
+if (typeof module !== 'undefined') module.exports = { Levels, SIGNS, DIFFICULTIES, OBSTACLES };

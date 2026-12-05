@@ -46,22 +46,35 @@ const Solver = {
     } else {
       out = { popped: 0, dropped: 0, spirits: 0, same: g.length - 1, row: r };
     }
+    // Cracking crystal shells is progress too.
+    for (const [a, b] of board.neighbors(r, c)) if (board.get(a, b)?.crystal) out.same += 0.6;
     board.rows[r][c] = null;
     return out;
   },
 
+  // Play one shot for real, with the same obstacle rules as the game.
+  // `bonus` counts hourglass orbs freed in time (each worth extra casts).
   resolve(board, cell, color) {
     const [r, c] = cell;
     board.set(r, c, { color, kind: 'n' });
+    const contact = board.contact(cell);
     const g = board.group(r, c);
-    let popped = 0, spirits = 0, same = 0;
-    if (g.length >= 3) { board.remove(g); board.unlockAround(g); popped = g.length; }
-    else same = board.neighbors(r, c).filter(([a, b]) => board.get(a, b)?.color === color).length;
+    let popped = 0, spirits = 0, same = 0, bonus = 0;
+    const timed = cells => cells.reduce((n, [a, b]) => n + (board.get(a, b)?.timer > 0 ? 1 : 0), 0);
+    if (g.length >= 3) {
+      bonus += timed(g);
+      board.remove(g);
+      const re = board.reactAround(g);
+      board.remove(re.withered);
+      board.remove(re.overflow);
+      popped = g.length + re.withered.length + re.overflow.length;
+    } else same = board.neighbors(r, c).filter(([a, b]) => board.get(a, b)?.color === color).length;
     const fl = board.floating();
     for (const [a, b] of fl) if (board.get(a, b).kind === 'spirit') spirits++;
+    bonus += timed(fl);
     board.remove(fl);
     board.trim();
-    return { popped, dropped: fl.length, spirits, same, row: r };
+    return { popped, dropped: fl.length, spirits, same, row: r, bonus, hexed: contact.hexed && !popped };
   },
 
   // Play a level. skill 1 = always the best move; lower picks among a wider
@@ -69,15 +82,17 @@ const Solver = {
   play(level, { skill = 0.7, seed = 1, angles = 32, maxShots = 400 } = {}) {
     const rng = U.rng(seed);
     const board = level.board.clone();
-    let used = 0, score = 0, combo = 0, since = 0;
+    let used = 0, score = 0, combo = 0, since = 0, credit = 0;
+    board.shadeClock = 0;
     let cur = this.pickColor(board, level, rng, this.offsetFor(board, level));
     let next = this.pickColor(board, level, rng, this.offsetFor(board, level));
     const goal = () => (level.objective === 'rescue' ? board.count(o => o.kind === 'spirit') === 0 : board.isEmpty());
+    const done = won => ({ won, used: Math.max(1, used - credit), score, left: board.count() });
     const list = [];
     for (let i = 0; i < angles; i++) list.push(0.14 + (Math.PI - 0.28) * (i / (angles - 1)));
 
-    while (used < maxShots) {
-      if (goal()) return { won: true, used, score, left: board.count() };
+    while (used < maxShots + credit) {
+      if (goal()) return done(true);
       const off = this.offsetFor(board, level);
       const options = [];
       const cells = new Map();
@@ -99,11 +114,13 @@ const Solver = {
       if (choice.swap) [cur, next] = [next, cur];
       const res = this.resolve(board, choice.cell, cur);
       used++;
+      credit += res.bonus * HOURGLASS_BONUS;
       combo = res.popped ? combo + 1 : 0;
       score += Math.round((res.popped * 10 + res.dropped * 20 + (res.dropped >= 5 ? res.dropped * 10 : 0)) * (1 + 0.25 * Math.max(0, combo - 1)) + res.spirits * 100);
       cur = next;
       const present = new Set(board.cells().filter(([, , o]) => o.color >= 0).map(([, , o]) => o.color));
-      board.shiftColors(level.palette.filter(k => present.has(k)));
+      board.endOfCast(rng, level.palette.filter(k => present.has(k)));
+      if (res.hexed) cur = U.pick(rng, level.palette);
       next = this.pickColor(board, level, rng, this.offsetFor(board, level));
       if (present.size && !present.has(cur)) cur = this.pickColor(board, level, rng, this.offsetFor(board, level));
       since++;
@@ -114,10 +131,10 @@ const Solver = {
       }
       if (level.layout !== 'reveal') {
         const low = board.lowestRow();
-        if (low >= 0 && board.y(low) + GRID.R > this.dangerY) return { won: false, used, score, danger: true };
+        if (low >= 0 && board.y(low) + GRID.R > this.dangerY) return { ...done(false), danger: true };
       }
     }
-    return { won: goal(), used, score, left: board.count() };
+    return done(goal());
   },
 };
 
