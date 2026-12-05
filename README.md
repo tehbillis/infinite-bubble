@@ -16,9 +16,10 @@ Opening `index.html` directly also works.
 - **Endless campaign.** Each 10-level chapter belongs to a zodiac sign and ends with a *Full Moon* boss. After Pisces the zodiac cycles round again (Aries II…), so the levels never run out.
 - **Two kinds of sky.** *Still skies* fit on one screen. *Tall skies* reveal more of the board as you clear the lower orbs.
 - **Goals.** Either clear every orb, or free the trapped familiars (owls, black cats, butterflies or bats, depending on the theme) by dropping them.
-- **Obstacles.** Tombstones can't be matched and have to be dropped. On some levels a *veil* pushes the whole sky down every few casts.
-- **Star Forge.** A level builder that makes random levels at Gentle, Mystic, Wicked or Nightmare difficulty. Every *cosmic code* (e.g. `K7Q2M`) builds the same level each time, so codes can be shared.
-- **Earned powerups.** Comet, Moon Bomb, Prism Orb and Crystal Ball are brewed in the Apothecary with stardust ✨. Stardust is earned by winning levels, popping golden orbs and drawing the Daily Fortune. Using a powerup doesn't spend a cast.
+- **Obstacles.** Tombstones can't be matched and have to be dropped. On some levels a *veil* pushes the whole sky down every few casts. Star Forge's Wicked and Nightmare skies add *thorn-locked orbs* (they can't match until a pop right next to them breaks the thorns) and *shifting orbs* (a rainbow halo; they change colour after every cast).
+- **Skill shots.** A shot lined up dead centre on the seam between two touching orbs slips through into the empty pocket behind them, for bonus points.
+- **Star Forge.** A level builder that makes random levels at Gentle, Mystic, Wicked or Nightmare difficulty. Wicked and Nightmare also trim the casts the bot would allow. Every *cosmic code* (e.g. `K7Q2M`) builds the same level each time, so codes can be shared.
+- **Earned powerups.** Comet, Moon Bomb, Prism Orb and Crystal Ball are brewed in the Apothecary with stardust ✨. Stardust is earned by winning levels, popping golden orbs and drawing the Daily Fortune. Using a powerup doesn't spend a cast. Tap the little orb beside the launcher to *bank* a loaded powerup (including a Cosmic Charge) and keep casting orbs; tap again to bring it back.
 - **Cosmic Meter.** Every orb cleared fills the arc around the launcher. When it's full you get a free powerup. Win streaks start the next level with the meter pre-charged.
 - **Lives.** Each player has 10 lives, and one regenerates every 5 minutes. A life is lost only when a level is lost (or abandoned after the first cast).
 - **Daily Moon Tasks.** Three small goals each day (pop 180 orbs, free 8 familiars, reach a ×4 combo…). Each pays stardust, and finishing all three earns a bonus gift.

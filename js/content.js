@@ -80,8 +80,11 @@ const TIPS = {
   reveal: { title: 'The sky goes on…', text: 'This sky is taller than it looks. Clear the lower orbs to reveal what is hiding above.', at: (n, l) => l.layout === 'reveal' },
   stones: { title: 'Tombstones', text: 'Tombstones can’t be matched. Knock out the orbs above them and they’ll drop.', at: (n, l) => l.board.count(o => o.kind === 'stone') > 0 },
   descend: { title: 'The veil descends', text: 'Every few casts the whole sky creeps closer. Don’t let it reach the dotted line!', at: (n, l) => l.descendEvery > 0 },
+  locks: { title: 'Thorn-locked orbs', text: 'Thorns stop an orb from matching. Pop orbs right next to it to break the thorns, or drop it.', at: (n, l) => l.board.count(o => o.lock) > 0 },
+  shift: { title: 'Shifting orbs', text: 'Orbs with a rainbow halo change colour after every cast. Time your shot, or drop them.', at: (n, l) => l.board.count(o => o.shift) > 0 },
   meter: { title: 'Cosmic Meter', text: 'Every orb you clear fills the glowing arc around the launcher. Fill it for a free powerup!', at: n => n === 4 },
-  powerups: { title: 'Powerups', text: 'Tap a powerup below to load it. Powerups don’t use up a cast. Earn more with stardust ✨.', at: n => n === 5 },
+  powerups: { title: 'Powerups', text: 'Tap a powerup below to load it. Powerups don’t use up a cast. Tap the little orb beside the launcher to bank a powerup for later.', at: n => n === 5 },
+  skill: { title: 'Skill shots', text: 'Line a shot up dead centre between two touching orbs and it slips through to the gap behind them, for bonus points.', at: n => n === 8 },
 };
 
 // Daily Moon Tasks: three a day, picked per player and date.

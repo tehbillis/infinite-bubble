@@ -358,6 +358,8 @@ h1, h2, h3, p { margin: 0; }
 .intro-card .intro-goal { margin-top: 10px; font-size: 1.05rem; }
 .intro-card .intro-tip { margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.12); color: var(--muted); font-size: 0.92rem; }
 .intro-card .intro-tip b { color: var(--accent2); display: block; margin-bottom: 4px; }
+.intro-card .intro-ok { pointer-events: auto; margin-top: 16px; min-width: 140px; }
+.button-row .btn.btn-quiet { flex: 1 1 100px; padding-top: 8px; padding-bottom: 8px; font-size: 0.9rem; opacity: 0.85; }
 @keyframes introIn { from { opacity: 0; transform: translate(-50%, -30%) scale(0.8); } }
 @keyframes introOut { to { opacity: 0; transform: translate(-50%, -70%) scale(0.9); } }
 

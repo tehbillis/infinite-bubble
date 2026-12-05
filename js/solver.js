@@ -55,7 +55,7 @@ const Solver = {
     board.set(r, c, { color, kind: 'n' });
     const g = board.group(r, c);
     let popped = 0, spirits = 0, same = 0;
-    if (g.length >= 3) { board.remove(g); popped = g.length; }
+    if (g.length >= 3) { board.remove(g); board.unlockAround(g); popped = g.length; }
     else same = board.neighbors(r, c).filter(([a, b]) => board.get(a, b)?.color === color).length;
     const fl = board.floating();
     for (const [a, b] of fl) if (board.get(a, b).kind === 'spirit') spirits++;
@@ -103,6 +103,7 @@ const Solver = {
       score += Math.round((res.popped * 10 + res.dropped * 20 + (res.dropped >= 5 ? res.dropped * 10 : 0)) * (1 + 0.25 * Math.max(0, combo - 1)) + res.spirits * 100);
       cur = next;
       const present = new Set(board.cells().filter(([, , o]) => o.color >= 0).map(([, , o]) => o.color));
+      board.shiftColors(level.palette.filter(k => present.has(k)));
       next = this.pickColor(board, level, rng, this.offsetFor(board, level));
       if (present.size && !present.has(cur)) cur = this.pickColor(board, level, rng, this.offsetFor(board, level));
       since++;

@@ -20,7 +20,7 @@ class Board {
 
   clone() {
     const b = new Board(this.parity);
-    b.rows = this.rows.map(row => row.map(o => (o ? { color: o.color, kind: o.kind } : null)));
+    b.rows = this.rows.map(row => row.map(o => (o ? { color: o.color, kind: o.kind, lock: o.lock || 0, shift: !!o.shift } : null)));
     return b;
   }
 
@@ -86,10 +86,11 @@ class Board {
     while (this.rows.length && this.rows[this.rows.length - 1].every(o => !o)) this.rows.pop();
   }
 
-  // Same-colour connected group containing (r, c). Stones and spirits (colour -1) never match.
+  // Same-colour connected group containing (r, c). Stones and spirits (colour -1)
+  // never match, and neither do thorn-locked orbs until their lock is broken.
   group(r, c) {
     const start = this.get(r, c);
-    if (!start || start.color < 0) return [];
+    if (!start || start.color < 0 || start.lock) return [];
     const color = start.color;
     const seen = new Set([r * 64 + c]);
     const stack = [[r, c]];
@@ -101,7 +102,7 @@ class Board {
         const key = nr * 64 + nc;
         if (seen.has(key)) continue;
         const o = this.get(nr, nc);
-        if (o && o.color === color) { seen.add(key); stack.push([nr, nc]); }
+        if (o && o.color === color && !o.lock) { seen.add(key); stack.push([nr, nc]); }
       }
     }
     return out;
@@ -122,6 +123,31 @@ class Board {
       }
     }
     return this.cells().filter(([r, c]) => !seen.has(r * 64 + c)).map(([r, c]) => [r, c]);
+  }
+
+  // Popping next to a thorn-locked orb breaks its lock. Returns the cells unlocked.
+  unlockAround(cells) {
+    const out = [];
+    for (const [r, c] of cells) {
+      for (const [nr, nc] of this.neighbors(r, c)) {
+        const o = this.get(nr, nc);
+        if (o && o.lock) { o.lock = 0; out.push([nr, nc]); }
+      }
+    }
+    return out;
+  }
+
+  // Shifting orbs take on the next colour still in play after every cast.
+  shiftColors(colors) {
+    if (!colors.length) return 0;
+    let n = 0;
+    this.eachCell((r, c, o) => {
+      if (!o.shift || o.color < 0) return;
+      const i = colors.indexOf(o.color);
+      o.color = colors[(i + 1) % colors.length];
+      n++;
+    });
+    return n;
   }
 
   remove(list) {
@@ -146,6 +172,7 @@ class Board {
     const step = opts.step || R / 3;
     const hitDist2 = (D * (opts.pierce ? 0.95 : 0.78)) ** 2;
     const hits = [], pierced = new Set();
+    const slipped = new Set(), slips = []; // skill shots: orbs slipped between
     for (let i = 0; i < 6000; i++) {
       x += dx * step;
       y += dy * step;
@@ -154,9 +181,10 @@ class Board {
       if (y - R <= offsetY) {
         y = offsetY + R;
         points.push({ x, y });
-        return opts.pierce ? { points, hits, cell: null } : { points, cell: this.snap(x, y, offsetY) };
+        return opts.pierce ? { points, hits, cell: null } : { points, cell: this.snap(x, y, offsetY), slips };
       }
       const rr = Math.round((y - offsetY - R) / RH);
+      let touching = null;
       for (let r = Math.max(0, rr - 1); r <= rr + 1; r++) {
         const row = this.rows[r];
         if (!row) continue;
@@ -167,19 +195,55 @@ class Board {
         const len = this.rowLen(r);
         for (let c = Math.max(0, cc - 1); c <= Math.min(len - 1, cc + 1); c++) {
           if (!row[c]) continue;
+          const key = r * 64 + c;
+          if (slipped.has(key)) continue;
           const bx = this.x(r, c);
           if ((bx - x) ** 2 + (by - y) ** 2 >= hitDist2) continue;
           if (opts.pierce) {
-            const key = r * 64 + c;
             if (!pierced.has(key)) { pierced.add(key); hits.push([r, c]); }
             continue;
           }
-          points.push({ x, y });
-          return { points, cell: this.snap(x, y, offsetY) };
+          (touching ||= []).push([r, c]);
         }
+      }
+      if (touching) {
+        const gap = this.slipGap(touching, x, y - offsetY, dx, dy, slipped);
+        if (gap) {
+          for (const [r, c] of gap) slipped.add(r * 64 + c);
+          slips.push({ x, y });
+          continue;
+        }
+        points.push({ x, y });
+        return { points, cell: this.snap(x, y, offsetY), slips };
       }
     }
     return { points, cell: null, hits };
+  }
+
+  // Skill shot: a shot lined up dead centre on the seam between two touching
+  // orbs slips through into the empty pocket behind them. `touching` lists the
+  // orbs the shot is in contact with; (x, y) is in board space. Returns the pair
+  // slipped between, or null if the shot sticks.
+  slipGap(touching, x, y, dx, dy, slipped) {
+    const TOL = GRID.D * 0.14; // how far off the seam still counts as dead centre
+    for (const [ar, ac] of touching) {
+      for (const [br, bc] of this.neighbors(ar, ac)) {
+        if (!this.get(br, bc) || slipped.has(br * 64 + bc)) continue;
+        // Every orb being touched must be one of the pair.
+        if (!touching.every(([r, c]) => (r === ar && c === ac) || (r === br && c === bc))) continue;
+        const ax = this.x(ar, ac), ay = this.y(ar), bx = this.x(br, bc), by = this.y(br);
+        const ux = (bx - ax) / GRID.D, uy = (by - ay) / GRID.D;
+        const mx = (ax + bx) / 2, my = (ay + by) / 2;
+        if (Math.abs((x - mx) * ux + (y - my) * uy) > TOL) continue; // off the seam
+        if (Math.abs(dx * ux + dy * uy) > 0.5) continue; // not heading through the gap
+        // The pocket behind the pair (their shared neighbour on the far side) must be empty.
+        const ahead = this.neighbors(ar, ac).filter(([r, c]) => this.neighbors(br, bc).some(([r2, c2]) => r2 === r && c2 === c))
+          .find(([r, c]) => (this.x(r, c) - mx) * dx + (this.y(r) - my) * dy > 0);
+        if (!ahead || this.get(ahead[0], ahead[1])) continue;
+        return [[ar, ac], [br, bc]];
+      }
+    }
+    return null;
   }
 
   // Nearest empty cell to (x, y) that is attached to the ceiling or another orb.

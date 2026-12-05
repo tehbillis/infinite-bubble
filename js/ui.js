@@ -26,6 +26,7 @@ function showScreen(id) {
   for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id;
   App.screen = id;
   if (id !== 'gameScreen' && App.game) App.game.stop();
+  if (id !== 'gameScreen') $('introCard').hidden = true;
 }
 
 let toastTimer;
@@ -47,7 +48,7 @@ function openModal({ title, body, actions = [], dismissable = true, onClose }) {
   if (typeof body === 'string') b.append(el('p', { text: body }));
   else if (body) b.append(body);
   $('modalActions').replaceChildren(...actions.map(a => el('button', {
-    type: 'button', class: `btn ${a.primary ? 'btn-primary' : 'btn-ghost'}`, disabled: a.disabled,
+    type: 'button', class: `btn ${a.primary ? 'btn-primary' : 'btn-ghost'}${a.small ? ' btn-quiet' : ''}`, disabled: a.disabled,
     onclick: () => { Sound.click(); if (!a.keepOpen) closeModal(); a.onClick?.(); },
   }, a.label)));
   const m = $('modal');
@@ -354,7 +355,7 @@ function startLevel(level) {
   $('hudTitle').textContent = App.current.mode === 'campaign' ? `${App.current.n} · ${level.title}` : `Forge · ${level.title}`;
   const meterStart = p.winStreak >= 4 ? 0.99 : p.winStreak >= 2 ? 0.5 : 0;
   App.reported = null;
-  App.game.start(level, { meterStart });
+  App.game.start(level, { meterStart, holdIntro: true });
   Sky.setConstellation(App.current.mode === 'campaign' ? level.sign.id : null);
   renderPowerbar();
   renderSidePanels(level);
@@ -412,15 +413,16 @@ function showIntro(level) {
     p.tips[id] = true;
     Store.save();
     children.push(el('p', { class: 'intro-tip' }, [el('b', { text: tip.title }), tip.text]));
-    App.game.introLen = Math.max(App.game.introLen, 3.6);
   }
+  // The card stays up until the player is ready.
+  children.push(el('button', { type: 'button', class: 'btn btn-primary intro-ok', onclick: () => { Sound.click(); App.game.dismissIntro(); } }, 'Got it ✦'));
   card.replaceChildren(...children);
   card.classList.remove('out');
   card.hidden = false;
   clearTimeout(introTimer);
-  const hide = () => { card.classList.add('out'); setTimeout(() => { card.hidden = true; }, 400); };
-  introTimer = setTimeout(hide, App.game.introLen * 1000 - 300);
+  const hide = () => { card.classList.add('out'); introTimer = setTimeout(() => { card.hidden = true; }, 400); };
   App.game.onIntroSkip = () => { clearTimeout(introTimer); hide(); };
+  card.querySelector('.intro-ok').focus({ preventScroll: true });
 }
 
 function renderPowerbar() {
@@ -428,7 +430,8 @@ function renderPowerbar() {
   const bar = $('powerbar');
   bar.replaceChildren(...Object.values(POWERUPS).map(pu => {
     const count = p.powerups[pu.id] || 0;
-    const active = App.game.loaded === pu.id && !App.game.loadedFree;
+    const g = App.game;
+    const active = (g.loaded === pu.id && !g.loadedFree) || (g.banked && g.banked.id === pu.id && !g.banked.free);
     return el('button', {
       type: 'button', class: `power${count ? '' : ' empty'}${active ? ' active' : ''}`, 'aria-label': `${pu.name}: ${count} left`,
       onclick: () => onPowerTap(pu.id),
@@ -448,6 +451,7 @@ function onPowerTap(id) {
     return;
   }
   if (g.loaded === id && !g.loadedFree) { g.unloadPowerup(); renderPowerbar(); return; }
+  if (g.banked && g.banked.id === id && !g.banked.free && !g.loaded) { g.unbankPowerup(); renderPowerbar(); return; }
   if (!(p.powerups[id] > 0)) {
     const price = CONFIG.PRICES[id];
     g.paused = true;
@@ -466,7 +470,7 @@ function onPowerTap(id) {
     if (id === 'crystal') Store.usePowerup(p, 'crystal');
     renderPowerbar();
   } else {
-    toast(g.loadedFree ? 'Cast your Cosmic Charge first!' : 'Wait for the orbs to settle…');
+    toast(g.loaded && g.banked ? 'Both slots are full: cast one first!' : 'Wait for the orbs to settle…');
   }
 }
 
@@ -488,7 +492,7 @@ function updateHud(s) {
   if (s.descendIn > 0 && s.descendIn <= 2) text = `Veil in ${s.descendIn}!`;
   goal.textContent = text;
   goal.classList.toggle('warn', (s.descendIn > 0 && s.descendIn <= 2) || s.shots <= 3);
-  if (lastHud.loaded !== s.loaded || lastHud.loadedFree !== s.loadedFree) renderPowerbar();
+  if (lastHud.loaded !== s.loaded || lastHud.loadedFree !== s.loadedFree || lastHud.banked !== s.banked) renderPowerbar();
   if (lastHud.spiritsLeft !== undefined && s.spiritsLeft < lastHud.spiritsLeft) $('announcer').textContent = `${s.spiritsLeft} left to free`;
   lastHud = s;
 }
@@ -560,10 +564,16 @@ function winModal(result) {
     el('div', { class: 'result-line' }, ['Orbs dropped', el('b', { text: U.fmtNum(result.dropped) })]),
     result.freed ? el('div', { class: 'result-line' }, [`${theme.spirit.glyph} Familiars freed`, el('b', { text: String(result.freed) })]) : null,
     result.bestCombo >= 2 ? el('div', { class: 'result-line' }, ['Best combo', el('b', { text: `×${result.bestCombo}` })]) : null,
+    result.skillShots ? el('div', { class: 'result-line' }, ['🎯 Skill shots', el('b', { text: String(result.skillShots) })]) : null,
   ]);
   const actions = cur.mode === 'campaign'
     ? [{ label: 'Star Map', onClick: openMap }, { label: `Level ${cur.n + 1} ▶`, primary: true, onClick: () => startCampaign(cur.n + 1) }]
-    : [{ label: 'Replay', onClick: () => startForge(cur.opts) }, { label: 'New sky ✦', primary: true, onClick: () => { App.forge.code = Levels.randomCode(); startForge(App.forge); } }];
+    : [
+      { label: 'Replay', onClick: () => startForge(cur.opts) },
+      { label: 'New sky ✦', primary: true, onClick: () => { App.forge.code = Levels.randomCode(); startForge(App.forge); } },
+      { label: '🔮 Star Forge', small: true, onClick: openForge },
+      { label: '🏠 Home', small: true, onClick: goHome },
+    ];
   openModal({
     title: headline,
     body: el('div', {}, [art, stars, score, lines, el('p', { class: 'muted', style: { marginTop: '10px' }, text: 'Rewards' }), rewardChips(reward)]),
@@ -651,7 +661,10 @@ $('pauseButton').addEventListener('click', () => { Sound.click(); pauseGame(); }
 document.addEventListener('visibilitychange', () => { if (document.hidden && App.screen === 'gameScreen') pauseGame(); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && App.screen === 'gameScreen') { if (modalOpen()) return; pauseGame(); }
-  if ((e.key === ' ' || e.key === 'Tab') && App.screen === 'gameScreen' && !modalOpen()) { e.preventDefault(); App.game.swap(); }
+  if ((e.key === ' ' || e.key === 'Tab') && App.screen === 'gameScreen' && !modalOpen()) {
+    e.preventDefault();
+    if (App.game.phase === 'intro') App.game.dismissIntro(); else App.game.swap();
+  }
 });
 
 // ---------- Settings ----------

@@ -52,6 +52,8 @@ class Game {
     this.foresight = 0;
     this.loaded = null; // powerup loaded into the launcher
     this.loadedFree = false; // true when it came from the Cosmic Meter
+    this.banked = null; // { id, free }: a powerup parked in the "next" slot
+    this.skillShots = 0;
     this.proj = null;
     this.pops = [];
     this.falls = [];
@@ -68,6 +70,7 @@ class Game {
     this.scrollY = 0;
     this.phase = 'intro';
     this.introT = 0;
+    this.introHold = !!opts.holdIntro; // wait for "Got it" before play starts
     this.introLen = level.layout === 'reveal' ? 2.6 : 1.4;
     this.current = this.makeShot();
     this.next = this.makeShot();
@@ -75,6 +78,14 @@ class Game {
   }
 
   stop() { this.active = false; this.proj = null; }
+
+  // The intro card was read: start play (after any reveal pan finishes).
+  dismissIntro() {
+    if (this.phase !== 'intro') return;
+    this.introHold = false;
+    this.introT = Math.max(this.introT, this.introLen - 0.25);
+    this.onIntroSkip?.();
+  }
 
   prepOrb(orb, delay = 0) {
     orb.s = delay > 0 ? 0 : 1;
@@ -168,7 +179,7 @@ class Game {
       Sound.unlock();
       c.setPointerCapture?.(e.pointerId);
       const p = this.toLocal(e);
-      if (this.phase === 'intro') { this.introT = Math.max(this.introT, this.introLen - 0.25); this.onIntroSkip?.(); return; }
+      if (this.phase === 'intro') { this.dismissIntro(); return; }
       if (this.phase === 'frenzy') { this.frenzyFast = true; return; }
       this.idleT = 0;
       this.hint = null;
@@ -209,9 +220,21 @@ class Game {
     this.aim.valid = true;
   }
 
+  // Tap the "next" slot. With a powerup loaded, park it there (bank it) and
+  // shoot orbs meanwhile; tap again to bring it back.
   swap() {
-    if (this.phase !== 'aim' || this.loaded) return;
-    [this.current, this.next] = [this.next, this.current];
+    if (this.phase !== 'aim') return;
+    this.aim.trace = null;
+    if (this.loaded || this.banked) {
+      const out = this.loaded ? { id: this.loaded, free: this.loadedFree } : null;
+      this.loaded = this.banked ? this.banked.id : null;
+      this.loadedFree = this.banked ? this.banked.free : false;
+      this.banked = out;
+      if (out && !this.loaded) this.floatText(this.nextX, this.nextY - 40, 'Banked!', '#9ff3ff', 16);
+      this.emitHud();
+    } else {
+      [this.current, this.next] = [this.next, this.current];
+    }
     this.swapAnim = 1;
     Sound.swap();
     Haptics.buzz(8);
@@ -229,7 +252,11 @@ class Game {
       this.emitHud();
       return true;
     }
-    if (this.loaded) return false;
+    if (this.loaded) {
+      // Bank whatever is loaded (e.g. a Cosmic Charge) to make room.
+      if (this.banked) return false;
+      this.banked = { id: this.loaded, free: this.loadedFree };
+    }
     this.loaded = id;
     this.loadedFree = false;
     Sound.powerup();
@@ -237,6 +264,15 @@ class Game {
     this.burst(this.shooterX, this.shooterY, '#ffffff', 16, 160);
     this.emitHud();
     return true;
+  }
+
+  // Return a banked inventory powerup to the bag (it was never charged).
+  unbankPowerup() {
+    if (!this.banked || this.banked.free || this.phase !== 'aim') return null;
+    const id = this.banked.id;
+    this.banked = null;
+    this.emitHud();
+    return id;
   }
 
   unloadPowerup() {
@@ -250,6 +286,7 @@ class Game {
 
   // ---------- Firing & flight ----------
   fire() {
+    if (!this.loaded && this.shots <= 0) return;
     const kind = this.loaded || this.current.kind;
     const res = this.board.trace(this.shooterX, this.shooterY, this.aim.angle, this.offsetY(), { pierce: kind === 'comet' });
     if (kind !== 'comet' && !res.cell) return;
@@ -258,7 +295,7 @@ class Game {
     this.proj = {
       points: res.points, total, dist: 0, seg: 1,
       x: this.shooterX, y: this.shooterY, kind, color: this.current.color,
-      cell: res.cell, hits: res.hits || [], trail: [],
+      cell: res.cell, hits: res.hits || [], trail: [], slips: res.slips || [],
     };
     if (this.loaded) {
       if (!this.loadedFree) { this.hooks.onPowerupUsed(this.loaded); this.powerupsUsed++; }
@@ -293,6 +330,13 @@ class Game {
       i++;
     }
     if (i !== p.seg && i < p.points.length) { Sound.bounce(); p.seg = i; }
+    while (p.slips.length && Math.hypot(p.slips[0].x - p.x, p.slips[0].y - p.y) < GRID.R) {
+      const sl = p.slips.shift();
+      p.slipped = (p.slipped || 0) + 1;
+      this.burst(sl.x, sl.y, '#ffffff', 14, 180);
+      this.parts.push({ type: 'ring', x: sl.x, y: sl.y, r0: 4, r1: GRID.D * 1.3, life: 0.35, max: 0.35, color: '#9ff3ff', width: 3 });
+      Sound.chime(5);
+    }
     p.trail.push({ x: p.x, y: p.y });
     if (p.trail.length > 14) p.trail.shift();
     if (p.kind === 'comet') {
@@ -315,7 +359,9 @@ class Game {
     const before = { freed: this.freed, stardust: this.stardust };
     let poppedCount = 0;
 
+    p.slipped = (p.slipped || 0) + p.slips.length; // any not yet reached
     if (p.kind === 'comet') {
+      popped = p.hits;
       poppedCount = this.popCells(p.hits.filter(([r, c]) => board.get(r, c)), 0, true) + (p.cometPopped || 0);
     } else if (p.kind === 'bomb') {
       const [r, c] = p.cell;
@@ -361,6 +407,17 @@ class Game {
       else Sound.land();
     }
 
+    // Pops break the thorns on locked orbs next to them.
+    if (popped.length) {
+      for (const [r, c] of board.unlockAround(popped)) {
+        const x = board.x(r, c), y = board.y(r) + off;
+        this.burst(x, y, '#b7f08a', 10, 160);
+        this.parts.push({ type: 'ring', x, y, r0: GRID.R * 0.8, r1: GRID.R * 1.8, life: 0.35, max: 0.35, color: '#b7f08a', width: 3 });
+        const o = board.get(r, c);
+        if (o) o.s = 1.2;
+      }
+    }
+
     // Anything no longer hanging from the ceiling falls.
     const floating = board.floating();
     const droppedCount = this.dropCells(floating, poppedCount ? 0.12 + Math.min(poppedCount, 12) * POP_STAGGER : 0.05);
@@ -372,7 +429,8 @@ class Game {
     this.bestCombo = Math.max(this.bestCombo, this.combo);
     const mult = 1 + 0.25 * Math.max(0, this.combo - 1);
     const freedNow = this.freed - before.freed;
-    const pts = Math.round((poppedCount * 10 + droppedCount * 20 + (droppedCount >= 5 ? droppedCount * 10 : 0)) * mult + freedNow * 100 + (this.stardust - before.stardust) * 15);
+    const skill = p.slipped && p.kind !== 'comet' ? p.slipped : 0;
+    const pts = Math.round((poppedCount * 10 + droppedCount * 20 + (droppedCount >= 5 ? droppedCount * 10 : 0)) * mult * (skill ? 1.5 : 1) + freedNow * 100 + (this.stardust - before.stardust) * 15 + skill * 150);
     this.popped += poppedCount;
     this.dropped += droppedCount;
     this.maxDrop = Math.max(this.maxDrop, droppedCount);
@@ -383,7 +441,13 @@ class Game {
     if (this.combo >= 2 && success) this.floatText(originX, originY - 38, `Combo ×${this.combo}`, this.theme.ui.accent, 16);
 
     const tier = cleared >= 25 ? 3 : cleared >= 16 ? 2 : cleared >= 10 ? 1 : cleared >= 6 ? 0 : -1;
-    if (tier >= 0) {
+    if (skill) {
+      this.skillShots++;
+      this.showBanner(skill > 1 ? `Skill shot ×${skill}!` : 'Skill shot!', Math.max(1, tier), '#9ff3ff');
+      this.floatText(originX, originY - 62, `+${skill * 150} threaded!`, '#9ff3ff', 16);
+      Sound.praise();
+      Haptics.buzz([15, 30, 15]);
+    } else if (tier >= 0) {
       this.showBanner(this.theme.praise[tier], tier);
       Sky.excitement = 0.4 + tier * 0.25;
       Sound.praise();
@@ -402,6 +466,12 @@ class Game {
         Sound.powerup();
         this.burst(this.shooterX, this.shooterY, '#9ff3ff', 30, 260);
       }
+    }
+
+    // Shifting orbs take their next colour.
+    const inPlay = this.presentColors(false);
+    if (this.board.shiftColors(this.level.palette.filter(k => inPlay.has(k)))) {
+      this.board.eachCell((r, c, o) => { if (o.shift) o.s = 0.8; });
     }
 
     // The veil descends.
@@ -519,6 +589,12 @@ class Game {
     this.idleT = 0;
     if (this.objectiveMet()) return this.win();
     if (this.dangerReached()) return this.lose('danger');
+    if (this.shots <= 0 && !this.loaded && this.banked) {
+      // Out of casts: the banked powerup is the last one.
+      this.loaded = this.banked.id;
+      this.loadedFree = this.banked.free;
+      this.banked = null;
+    }
     if (this.shots <= 0 && !this.loaded) return this.lose('shots');
     this.refreshShotColors();
     this.phase = 'aim';
@@ -575,7 +651,7 @@ class Game {
       const stars = this.score >= ss[2] ? 3 : this.score >= ss[1] ? 2 : 1;
       setTimeout(() => this.hooks.onEnd({
         won: true, score: this.score, stars, stardust: this.stardust, freed: this.freed,
-        popped: this.popped, dropped: this.dropped, bestCombo: this.bestCombo, ...this.statsSnapshot(),
+        popped: this.popped, dropped: this.dropped, bestCombo: this.bestCombo, skillShots: this.skillShots, ...this.statsSnapshot(),
       }), 350);
     }
   }
@@ -714,7 +790,7 @@ class Game {
       spiritsLeft: this.spiritsTotal - this.freed, spiritsTotal: this.spiritsTotal,
       orbsLeft: this.board.count(),
       starScores: this.level.starScores,
-      meter: this.meter, loaded: this.loaded, loadedFree: this.loadedFree,
+      meter: this.meter, loaded: this.loaded, loadedFree: this.loadedFree, banked: this.banked ? this.banked.id + (this.banked.free ? '*' : '') : null,
       foresight: this.foresight, descendIn,
     });
   }
@@ -736,7 +812,8 @@ class Game {
         const k = U.clamp((this.introT - 0.6) / (this.introLen - 0.8), 0, 1);
         this.scrollY = target * U.easeOutCubic(k);
       }
-      if (this.introT >= this.introLen) { this.scrollY = target; this.phase = 'aim'; this.emitHud(); }
+      if (this.introT >= this.introLen && !this.introHold) { this.scrollY = target; this.phase = 'aim'; this.emitHud(); }
+      else if (this.introT >= this.introLen) this.introT = this.introLen; // reveal pan done, waiting for "Got it"
     } else {
       this.scrollY += (target - this.scrollY) * Math.min(1, dt * 9);
       if (Math.abs(target - this.scrollY) < 0.5) this.scrollY = target;
@@ -859,6 +936,8 @@ class Game {
     let s = scale;
     if (o.kind === 'spirit') { y += Math.sin(this.t * 3 + o.ph) * 1.5; s *= 1 + Math.sin(this.t * 4 + o.ph) * 0.03; }
     this.drawSprite(Sprites.orbKey(o), x, y, s, alpha, rot);
+    if (o.lock) this.drawThorns(x, y, s, alpha, o.ph || 0);
+    if (o.shift) this.drawShift(x, y, s, alpha);
     if (o.kind === 'star') {
       this.drawSprite('star', x, y, s * (1 + Math.sin(this.t * 5 + o.ph) * 0.05), alpha);
       const g = this.ctx;
@@ -869,6 +948,54 @@ class Game {
         this.sparkle(x + Math.cos(ang) * GRID.R * 0.95, y + Math.sin(ang) * GRID.R * 0.95, 4);
       }
     }
+  }
+
+  // Bramble ring over a thorn-locked orb.
+  drawThorns(x, y, s, alpha, ph) {
+    const g = this.ctx, R = GRID.R * s;
+    g.save();
+    g.globalAlpha = alpha;
+    g.translate(x, y);
+    g.rotate(ph);
+    g.strokeStyle = '#2b4a1c';
+    g.lineWidth = 4.5 * s;
+    g.beginPath(); g.arc(0, 0, R * 0.86, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = '#8fd16a';
+    g.lineWidth = 2 * s;
+    g.beginPath(); g.arc(0, 0, R * 0.86, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = '#b7f08a';
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      const cx = Math.cos(a) * R * 0.86, cy = Math.sin(a) * R * 0.86;
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a) * R * 0.32, cy + Math.sin(a) * R * 0.32);
+      g.lineTo(cx + Math.cos(a + 1.6) * R * 0.13, cy + Math.sin(a + 1.6) * R * 0.13);
+      g.lineTo(cx + Math.cos(a - 1.6) * R * 0.13, cy + Math.sin(a - 1.6) * R * 0.13);
+      g.fill();
+    }
+    // A cross-strand so it reads as locked, not just ringed.
+    g.strokeStyle = 'rgba(43,74,28,0.85)';
+    g.lineWidth = 2.5 * s;
+    g.beginPath(); g.moveTo(-R * 0.6, -R * 0.6); g.quadraticCurveTo(0, -R * 0.1, R * 0.6, R * 0.6); g.stroke();
+    g.restore();
+  }
+
+  // Spinning rainbow halo over a shifting orb.
+  drawShift(x, y, s, alpha) {
+    const g = this.ctx, R = GRID.R * s;
+    g.save();
+    g.globalAlpha = alpha * 0.9;
+    g.translate(x, y);
+    g.rotate(this.t * 2);
+    g.lineWidth = 3 * s;
+    const cols = ['#ff6b8b', '#ffd34d', '#7ef0a0', '#7ec8ff', '#d98cff'];
+    for (let i = 0; i < 5; i++) {
+      g.strokeStyle = cols[i];
+      g.beginPath();
+      g.arc(0, 0, R * 1.02, (i / 5) * Math.PI * 2, ((i + 0.7) / 5) * Math.PI * 2);
+      g.stroke();
+    }
+    g.restore();
   }
 
   sparkle(x, y, s) {
@@ -1165,11 +1292,26 @@ class Game {
     }
     // Next orb.
     if (this.phase !== 'over' && this.phase !== 'frenzy') {
-      this.drawOrb(this.next, this.nextX, this.nextY, 0.78 + swapK * 0.2);
+      let label = 'tap to swap';
+      if (this.banked) {
+        const k = 0.5 + 0.5 * Math.sin(this.t * 4);
+        g.save();
+        g.globalAlpha = 0.25 + 0.2 * k;
+        g.fillStyle = '#9ff3ff';
+        g.beginPath(); g.arc(this.nextX, this.nextY, R * 1.25, 0, Math.PI * 2); g.fill();
+        g.restore();
+        this.drawOrb({ kind: this.banked.id }, this.nextX, this.nextY, 0.85 + swapK * 0.2);
+        if (this.banked.id === 'bomb') { g.font = `${R * 0.9}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🌕', this.nextX, this.nextY + 1); }
+        label = 'banked · tap';
+      } else {
+        this.drawOrb(this.next, this.nextX, this.nextY, 0.78 + swapK * 0.2);
+        if (this.loaded) label = 'tap to bank';
+      }
       g.font = '700 10px Nunito, system-ui, sans-serif';
       g.textAlign = 'center';
+      g.textBaseline = 'middle';
       g.fillStyle = 'rgba(255,255,255,0.6)';
-      g.fillText('tap to swap', this.nextX, this.nextY + R * 1.25);
+      g.fillText(label, this.nextX, this.nextY + R * 1.25);
     }
     // Shots left beneath the launcher.
     g.font = '800 15px Nunito, system-ui, sans-serif';

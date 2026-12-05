@@ -22,8 +22,11 @@ const signGlyph = sign => sign.glyph + '︎';
 const DIFFICULTIES = {
   gentle: { id: 'gentle', label: 'Gentle', icon: '☾', heat: 0.08, blurb: 'A calm night sky. Few colours, generous casts.' },
   mystic: { id: 'mystic', label: 'Mystic', icon: '✦', heat: 0.38, blurb: 'More colours, tombstones, a real challenge.' },
-  wicked: { id: 'wicked', label: 'Wicked', icon: '☠', heat: 0.68, blurb: 'Tight casts and a descending veil.' },
-  nightmare: { id: 'nightmare', label: 'Nightmare', icon: '👁', heat: 1.0, blurb: 'Only the stars can save you now.' },
+  // locks: thorn-locked orbs; shifters: orbs that change colour every cast;
+  // casts: multiplier on the casts the calibration bot would allow;
+  // descend: chance a still sky has a descending veil.
+  wicked: { id: 'wicked', label: 'Wicked', icon: '☠', heat: 0.8, locks: 5, shifters: 1, casts: 0.88, descend: 0.5, blurb: 'Thorn-locked orbs, tight casts and a descending veil.' },
+  nightmare: { id: 'nightmare', label: 'Nightmare', icon: '👁', heat: 1.04, locks: 7, shifters: 3, casts: 0.85, descend: 0.5, blurb: 'Shifting orbs, thorns everywhere. Only the stars can save you now.' },
 };
 
 const PATTERNS = {
@@ -119,8 +122,9 @@ const Levels = {
     if (lay === 'reveal') obj = 'rescue';
     return {
       seed, heat: diff.heat + rng() * 0.08, layout: lay, objective: obj,
-      descend: lay === 'static' && diff.heat >= 0.6 && rng() < 0.5,
+      descend: lay === 'static' && rng() < (diff.descend || 0),
       stones: diff.heat >= 0.3, boss: false, pattern: null,
+      locks: diff.locks || 0, shifters: diff.shifters || 0, castMult: diff.casts || 1,
       title: `${diff.label} · ${code}`, difficulty: diff.id, code,
     };
   },
@@ -193,6 +197,17 @@ const Levels = {
       }
     }
 
+    // Thorn-locked orbs (Star Forge Wicked/Nightmare): can't be matched until a
+    // pop right next to them breaks the thorns. Tall skies get a few more.
+    if (p.locks) {
+      const n = Math.round(p.locks * (reveal ? 1.5 : 1));
+      for (const [, , orb] of U.shuffle(rng, cells.filter(([r, , o]) => r >= 1 && o.kind === 'n')).slice(0, n)) orb.lock = 1;
+    }
+    // Shifting orbs: take the next colour every cast.
+    if (p.shifters) {
+      for (const [, , orb] of U.shuffle(rng, lowerCells.filter(([, , o]) => o.kind === 'n' && !o.lock)).slice(0, p.shifters)) orb.shift = true;
+    }
+
     // Spirits (familiars) to rescue: freed when they fall.
     let spirits = 0;
     if (p.objective === 'rescue') {
@@ -207,20 +222,20 @@ const Levels = {
       } else {
         picks = U.shuffle(rng, candidates.filter(([r]) => r >= Math.min(2, rows - 1))).slice(0, want);
       }
-      for (const [, , orb] of picks) { orb.color = -1; orb.kind = 'spirit'; spirits++; }
+      for (const [, , orb] of picks) { orb.color = -1; orb.kind = 'spirit'; orb.lock = 0; orb.shift = false; spirits++; }
     }
     const objective = spirits ? p.objective : 'clear';
 
     // Bonus stardust orbs.
     const stars = U.randInt(rng, 1, 3);
-    for (const [, , orb] of U.shuffle(rng, cells.filter(([, , o]) => o.kind === 'n')).slice(0, stars)) orb.kind = 'star';
+    for (const [, , orb] of U.shuffle(rng, cells.filter(([, , o]) => o.kind === 'n' && !o.lock && !o.shift)).slice(0, stars)) orb.kind = 'star';
 
     const count = board.count();
     const level = {
       ...p,
       objective, board, palette, spirits, count, patternName,
       descendEvery: p.descend ? Math.round(U.lerp(10, 6, Math.min(1, h))) : 0,
-      helpfulness: U.lerp(0.7, 0.4, Math.min(1, h)),
+      helpfulness: U.lerp(0.7, 0.4, Math.min(1, h)) - (h > 1 ? 0.08 : 0),
     };
     if (calibrate) {
       this.calibrate(level, h);
@@ -233,7 +248,7 @@ const Levels = {
   // Let a "typical player" bot play the level, then set the casts allowed and
   // the star thresholds from its result. Keeps difficulty consistent across
   // every random layout instead of guessing from the orb count.
-  key(level) { return `${level.seed}|${level.layout}|${level.objective}|${level.descend ? 1 : 0}|${level.count}`; },
+  key(level) { return `${level.seed}|${level.layout}|${level.objective}|${level.descend ? 1 : 0}|${level.count}${level.castMult && level.castMult !== 1 ? '|' + level.castMult : ''}`; },
 
   isCalibrated(level) { return this.calibrated.has(this.key(level)); },
 
@@ -250,7 +265,8 @@ const Levels = {
     const key = this.key(level);
     const hit = this.calibrated.get(key);
     if (hit) { Object.assign(level, hit); return; }
-    const play = seed => Solver.play(level, { skill: 0.6, seed, angles: 36, maxShots: level.count + 10 });
+    const tight = level.castMult < 1;
+    const play = seed => Solver.play(level, { skill: 0.6, seed, angles: 36, maxShots: level.count * (tight ? 2 : 1) + 10 });
     const seeds = [0x51, 0xa7, 0x3c];
     let runs = seeds.map(k => play(level.seed ^ k));
     if (level.descendEvery && runs.some(r => r.danger)) {
@@ -261,20 +277,21 @@ const Levels = {
     level.botWon = won.length > 0;
     let used, base, left;
     if (won.length) {
-      const mid = won[Math.floor((won.length - 1) / 2)]; // median (or the better of two)
-      used = mid.used * (won.length < runs.length ? 1.2 : 1);
+      // Median (or the better of two).
+      const mid = won[Math.floor((won.length - 1) / 2)];
+      used = mid.used * (won.length < runs.length ? (tight ? 1.5 : 1.2) : 1);
       base = mid.score;
       left = mid.left || 0;
     } else {
-      used = level.count / U.lerp(2.2, 3.2, Math.min(1, h));
+      used = level.count / (tight ? 1.1 : U.lerp(2.2, 3.2, Math.min(1, h)));
       base = level.count * 15;
       left = 0;
     }
     // Keep the bot's opinion within sane bounds for the board size.
-    const [lo, hi] = level.layout === 'reveal' ? [8, 2.2] : level.objective === 'rescue' ? [7, 1.3] : [5, 1.5];
+    const [lo, hi] = level.layout === 'reveal' ? [8, 2.2] : level.objective === 'rescue' ? [7, 1.3] : [5, tight ? 1 : 1.5];
     used = U.clamp(used, Math.max(3, level.count / lo), level.count / hi);
     const mult = U.lerp(1.6, 1.32, Math.min(1, h));
-    level.shots = Math.min(90, Math.max(8, Math.ceil(used * mult) + Math.round(U.lerp(4, 2, Math.min(1, h)))));
+    level.shots = Math.min(90, Math.max(8, Math.ceil(used * mult * (level.castMult || 1)) + Math.round(U.lerp(4, 2, Math.min(1, h)))));
     level.botUsed = Math.round(used);
     // Score = play points + 100 per unused cast + 10 per orb left on rescue levels.
     const s2 = base * 0.9 + left * 8 + 100 * Math.max(0, level.shots - used * 1.15);
