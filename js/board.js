@@ -59,6 +59,14 @@ class Board {
     return out;
   }
 
+  // Visit every orb without allocating (used in per-frame loops).
+  eachCell(fn) {
+    for (let r = 0; r < this.rows.length; r++) {
+      const row = this.rows[r], len = this.rowLen(r);
+      for (let c = 0; c < len; c++) if (row[c]) fn(r, c, row[c]);
+    }
+  }
+
   count(pred = () => true) {
     let n = 0;
     for (const [, , orb] of this.cells()) if (pred(orb)) n++;

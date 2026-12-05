@@ -2,7 +2,7 @@
 // The bubble-shooter itself: aiming, flight, matching, scoring and all the
 // juicy animation. The UI talks to it through `hooks` and a few methods.
 
-const SHOT_SPEED = 1500; // board units per second
+const SHOT_SPEED = 2100; // board units per second
 const POP_STAGGER = 0.028;
 
 class Game {
@@ -88,7 +88,7 @@ class Game {
     const parent = this.canvas.parentElement;
     const cssW = parent.clientWidth, cssH = parent.clientHeight;
     if (!cssW || !cssH) return;
-    this.dpr = Math.min(2.5, window.devicePixelRatio || 1);
+    this.dpr = Math.min(2, window.devicePixelRatio || 1);
     this.canvas.width = Math.round(cssW * this.dpr);
     this.canvas.height = Math.round(cssH * this.dpr);
     this.canvas.style.width = cssW + 'px';
@@ -738,7 +738,7 @@ class Game {
       }
       if (this.introT >= this.introLen) { this.scrollY = target; this.phase = 'aim'; this.emitHud(); }
     } else {
-      this.scrollY += (target - this.scrollY) * Math.min(1, dt * 5);
+      this.scrollY += (target - this.scrollY) * Math.min(1, dt * 9);
       if (Math.abs(target - this.scrollY) < 0.5) this.scrollY = target;
     }
 
@@ -750,8 +750,9 @@ class Game {
     }
     if (this.phase === 'settle') {
       this.settleT += dt;
-      const busy = this.pops.some(p => !p.started) || Math.abs(target - this.scrollY) > 2 || this.descendAnim < -1;
-      if (this.settleT > 0.28 && !busy) this.checkEnd();
+      // The board is already resolved, so the player can aim again at once;
+      // pops and falls keep animating. Tall skies wait only for the camera.
+      if (this.settleT > 0.03 && Math.abs(target - this.scrollY) <= 2) this.checkEnd();
     }
     if (this.phase === 'frenzy') this.updateFrenzy(dt);
 
@@ -768,14 +769,14 @@ class Game {
     if (this.swapAnim) this.swapAnim = Math.max(0, this.swapAnim - dt * 5);
 
     // Orb springs & pop-in.
-    for (const [, , o] of this.board.cells()) {
-      if (o.delay > 0) { o.delay -= dt; if (o.delay <= 0) { o.s = 0.01; } continue; }
+    this.board.eachCell((r, c, o) => {
+      if (o.delay > 0) { o.delay -= dt; if (o.delay <= 0) { o.s = 0.01; } return; }
       o.s += (1 - o.s) * Math.min(1, dt * 12);
       o.vx += (-o.wx * 260 - o.vx * 14) * dt;
       o.vy += (-o.wy * 260 - o.vy * 14) * dt;
       o.wx += o.vx * dt;
       o.wy += o.vy * dt;
-    }
+    });
 
     // Pops.
     for (const p of this.pops) {
@@ -936,13 +937,13 @@ class Game {
 
     // The field.
     const jitter = this.lostT > 0 ? Math.min(3, this.lostT * 4) : 0;
-    for (const [r, c, o] of board.cells()) {
+    board.eachCell((r, c, o) => {
       const y = board.y(r) + off + o.wy;
-      if (y < -GRID.D || y > this.H + GRID.D || o.delay > 0) continue;
+      if (y < -GRID.D || y > this.H + GRID.D || o.delay > 0) return;
       const x = board.x(r, c) + o.wx + (jitter ? (Math.random() - 0.5) * jitter : 0);
       const s = o.s < 1 ? U.easeOutBack(Math.min(1, o.s)) : o.s;
       this.drawOrb(o, x, y, s);
-    }
+    });
     // Occasional shimmer sweeping across the field.
     const sweep = (this.t * 0.35) % 3;
     if (sweep < 1) {
@@ -1126,8 +1127,6 @@ class Game {
       grad.addColorStop(0, '#7ef0ff');
       grad.addColorStop(1, '#ff8ce6');
       g.strokeStyle = grad;
-      g.shadowColor = '#9ff3ff';
-      g.shadowBlur = 10;
       g.beginPath();
       g.arc(x, y, R * 2.3, Math.PI * 0.8, Math.PI * (0.8 + 1.4 * Math.min(1, this.meter)));
       g.stroke();
@@ -1244,8 +1243,17 @@ class Game {
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.font = `700 ${size}px "Cinzel Decorative", Cinzel, Georgia, serif`;
-    g.shadowColor = b.color;
-    g.shadowBlur = 24;
+    // Layered strokes give the glow (much cheaper than shadowBlur).
+    g.lineJoin = 'round';
+    g.strokeStyle = b.color;
+    const a0 = g.globalAlpha;
+    g.globalAlpha = a0 * 0.18;
+    g.lineWidth = 22;
+    g.strokeText(b.text, 0, 0);
+    g.globalAlpha = a0 * 0.3;
+    g.lineWidth = 13;
+    g.strokeText(b.text, 0, 0);
+    g.globalAlpha = a0;
     g.lineWidth = 6;
     g.strokeStyle = 'rgba(15,0,35,0.85)';
     g.strokeText(b.text, 0, 0);

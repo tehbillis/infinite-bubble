@@ -991,11 +991,16 @@ function boot() {
   });
   let last = performance.now();
   const loop = now => {
+    // Schedule the next frame first, so one bad frame can never freeze the game.
+    requestAnimationFrame(loop);
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    Sky.draw(dt);
-    if (App.screen === 'gameScreen') App.game.frame(dt);
-    requestAnimationFrame(loop);
+    try {
+      Sky.draw(dt);
+      if (App.screen === 'gameScreen') App.game.frame(dt);
+    } catch (err) {
+      console.error(err);
+    }
   };
   requestAnimationFrame(loop);
   document.addEventListener('pointerdown', () => Sound.unlock(), { once: true });

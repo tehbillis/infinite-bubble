@@ -67,10 +67,16 @@ const Sound = {
   noise({ dur = 0.2, vol = 0.2, freq = 1200, q = 1, delay = 0, type = 'bandpass' }) {
     if (!this.ctx || !this.enabled) return;
     const t = this.ctx.currentTime + delay;
-    const len = Math.floor(this.ctx.sampleRate * dur);
-    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    // Noise buffers are generated once per duration and reused.
+    this.noiseCache ??= new Map();
+    let buf = this.noiseCache.get(dur);
+    if (!buf) {
+      const len = Math.floor(this.ctx.sampleRate * dur);
+      buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      this.noiseCache.set(dur, buf);
+    }
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
     const f = this.ctx.createBiquadFilter();

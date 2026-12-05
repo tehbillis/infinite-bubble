@@ -101,7 +101,7 @@ const Sprites = {
       g.restore();
     };
 
-    if (key.startsWith('c')) {
+    if (/^c\d+$/.test(key)) { // colour orbs: c0..c6 (not 'comet')
       const o = theme.orbs[Number(key.slice(1))];
       sphere(o.fill);
       glyph(o.glyph, o.fill === '#e8eefc' || o.fill === '#efe3cf' ? 'rgba(60,40,90,0.85)' : 'rgba(255,255,255,0.95)');
@@ -204,7 +204,7 @@ const Sky = {
     window.addEventListener('resize', () => this.resize());
   },
 
-  setTheme(theme) { this.theme = theme; this.seed(); },
+  setTheme(theme) { this.theme = theme; this.seed(); this.buildLayers(); },
 
   // Faint zodiac constellation drawn into the sky (null to hide).
   constellation: null,
@@ -224,42 +224,99 @@ const Sky = {
     const P = ([x, y]) => [ox + x * size, oy + y * size];
     const draw = U.clamp(this.conT / 2.2, 0, 1);
     const glow = 0.16 + this.excitement * 0.25;
-    g.save();
-    g.lineWidth = 1.4;
-    g.strokeStyle = this.theme.ui.accent;
-    g.shadowColor = this.theme.ui.accent;
-    g.shadowBlur = 8;
     const total = c.lines.length;
-    c.lines.forEach(([a, b], i) => {
-      const k = U.clamp(draw * total - i, 0, 1);
-      if (k <= 0) return;
-      const [x1, y1] = P(c.stars[a]), [x2, y2] = P(c.stars[b]);
-      g.globalAlpha = glow;
+    g.strokeStyle = this.theme.ui.accent;
+    g.lineCap = 'round';
+    // A wide faint stroke under a thin one fakes a glow without shadowBlur.
+    for (const [width, alpha] of [[5, glow * 0.3], [1.4, glow]]) {
+      g.lineWidth = width;
+      g.globalAlpha = alpha;
       g.beginPath();
-      g.moveTo(x1, y1);
-      g.lineTo(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k);
+      c.lines.forEach(([a, b], i) => {
+        const k = U.clamp(draw * total - i, 0, 1);
+        if (k <= 0) return;
+        const [x1, y1] = P(c.stars[a]), [x2, y2] = P(c.stars[b]);
+        g.moveTo(x1, y1);
+        g.lineTo(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k);
+      });
       g.stroke();
-    });
-    g.shadowBlur = 14;
-    g.fillStyle = '#ffffff';
+    }
     c.stars.forEach((st, i) => {
       const [x, y] = P(st);
       const tw = 0.55 + 0.45 * Math.sin(this.t * 2 + i * 1.3);
-      g.globalAlpha = Math.min(1, draw * 2) * (0.35 + glow) * tw + 0.1;
-      g.beginPath();
-      g.arc(x, y, (i % 3 === 0 ? 2.6 : 1.8) * (1 + this.excitement * 0.5), 0, Math.PI * 2);
-      g.fill();
+      const a = Math.min(1, draw * 2) * (0.35 + glow) * tw + 0.1;
+      const r = (i % 3 === 0 ? 2.6 : 1.8) * (1 + this.excitement * 0.5);
+      g.globalAlpha = a;
+      g.drawImage(this.layers.glow, x - r * 4, y - r * 4, r * 8, r * 8);
     });
-    g.restore();
+    g.globalAlpha = 1;
   },
 
   resize() {
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    // The sky is all soft gradients, so it's drawn at 1x even on retina
+    // screens: it looks the same and costs a quarter of the pixels.
+    this.dpr = 1;
     this.w = window.innerWidth;
     this.h = window.innerHeight;
     this.canvas.width = Math.round(this.w * this.dpr);
     this.canvas.height = Math.round(this.h * this.dpr);
     this.seed();
+    this.buildLayers();
+  },
+
+  // Pre-render everything soft once; each frame just stamps these images.
+  layers: {},
+  buildLayers() {
+    if (!this.theme || !this.w) return;
+    const th = this.theme, w = this.w, h = this.h;
+    const mk = (cw, ch) => { const c = document.createElement('canvas'); c.width = cw; c.height = ch; return c; };
+    const radial = (color, size = 128) => {
+      const c = mk(size, size), g = c.getContext('2d');
+      const grad = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+      grad.addColorStop(0, color);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, size, size);
+      return c;
+    };
+    // Sky gradient at quarter resolution: it's a smooth gradient, so it
+    // upscales invisibly. Nebulae are composed onto it each frame (cheap at
+    // this size) and the result is blitted to the screen once.
+    const sw = Math.max(32, Math.ceil(w / 4)), sh = Math.max(32, Math.ceil(h / 4));
+    const base = mk(sw, sh), g = base.getContext('2d');
+    const sky = g.createLinearGradient(0, 0, 0, sh);
+    sky.addColorStop(0, th.sky[0]);
+    sky.addColorStop(0.55, th.sky[1]);
+    sky.addColorStop(1, th.sky[2]);
+    g.fillStyle = sky;
+    g.fillRect(0, 0, sw, sh);
+    const mix = mk(sw, sh);
+    // The moon stays crisp as its own sprite.
+    const mr = Math.min(w, h) * 0.07 + 18;
+    const ms = Math.ceil(mr * 8);
+    const moon = mk(ms, ms), m = moon.getContext('2d');
+    const mx = ms / 2, my = ms / 2;
+    const mg = m.createRadialGradient(mx, my, mr * 0.5, mx, my, mr * 3.2);
+    mg.addColorStop(0, th.moon.glow);
+    mg.addColorStop(1, 'rgba(0,0,0,0)');
+    m.fillStyle = mg;
+    m.fillRect(0, 0, ms, ms);
+    m.fillStyle = th.moon.color;
+    m.beginPath();
+    m.arc(mx, my, mr, 0, Math.PI * 2);
+    m.fill();
+    m.fillStyle = 'rgba(0,0,0,0.08)';
+    [[-0.3, -0.2, 0.22], [0.25, 0.15, 0.3], [0.05, -0.45, 0.12], [-0.2, 0.4, 0.15]].forEach(([dx, dy, r]) => {
+      m.beginPath();
+      m.arc(mx + dx * mr, my + dy * mr, r * mr, 0, Math.PI * 2);
+      m.fill();
+    });
+    this.layers = {
+      base, mix, moon, moonX: w * 0.82 - ms / 2, moonY: h * 0.13 - ms / 2,
+      nebulae: th.nebula.map(col => radial(col)),
+      fog: radial('rgba(200,255,220,1)', 64),
+      glow: radial('rgba(255,255,255,1)', 32),
+    };
   },
 
   seed() {
@@ -281,50 +338,27 @@ const Sky = {
   },
 
   draw(dt) {
-    if (!this.theme || !this.ctx) return;
+    if (!this.theme || !this.ctx || !this.layers.base) return;
     this.t += dt;
     this.excitement = Math.max(0, this.excitement - dt * 0.6);
     const g = this.ctx, th = this.theme, w = this.w, h = this.h, t = this.t;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-
-    const sky = g.createLinearGradient(0, 0, 0, h);
-    sky.addColorStop(0, th.sky[0]);
-    sky.addColorStop(0.55, th.sky[1]);
-    sky.addColorStop(1, th.sky[2]);
-    g.fillStyle = sky;
-    g.fillRect(0, 0, w, h);
-
-    // Drifting nebulae.
-    g.globalCompositeOperation = 'lighter';
-    th.nebula.forEach((col, i) => {
-      const nx = w * (0.25 + 0.5 * Math.sin(t * 0.03 + i * 2.1) * 0.6 + i * 0.25);
-      const ny = h * (0.3 + 0.25 * Math.cos(t * 0.025 + i * 1.7) + i * 0.15);
-      const rad = Math.max(w, h) * (0.35 + 0.08 * Math.sin(t * 0.1 + i));
-      const ng = g.createRadialGradient(nx, ny, 0, nx, ny, rad);
-      ng.addColorStop(0, col);
-      ng.addColorStop(1, 'rgba(0,0,0,0)');
-      g.fillStyle = ng;
-      g.fillRect(0, 0, w, h);
+    const L = this.layers;
+    const sw = L.mix.width, sh = L.mix.height;
+    const mg = L.mix.getContext('2d');
+    mg.globalCompositeOperation = 'source-over';
+    mg.drawImage(L.base, 0, 0);
+    // Drifting nebulae, stamped additively onto the small buffer.
+    mg.globalCompositeOperation = 'lighter';
+    L.nebulae.forEach((img, i) => {
+      const nx = sw * (0.25 + 0.5 * Math.sin(t * 0.03 + i * 2.1) * 0.6 + i * 0.25);
+      const ny = sh * (0.3 + 0.25 * Math.cos(t * 0.025 + i * 1.7) + i * 0.15);
+      const rad = Math.max(sw, sh) * (0.35 + 0.08 * Math.sin(t * 0.1 + i));
+      mg.drawImage(img, nx - rad, ny - rad, rad * 2, rad * 2);
     });
-    g.globalCompositeOperation = 'source-over';
-
-    // Moon.
-    const mx = w * 0.82, my = h * 0.13, mr = Math.min(w, h) * 0.07 + 18;
-    const mg = g.createRadialGradient(mx, my, mr * 0.5, mx, my, mr * 3.2);
-    mg.addColorStop(0, th.moon.glow);
-    mg.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = mg;
-    g.fillRect(mx - mr * 4, my - mr * 4, mr * 8, mr * 8);
-    g.fillStyle = th.moon.color;
-    g.beginPath();
-    g.arc(mx, my, mr, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = 'rgba(0,0,0,0.08)';
-    [[-0.3, -0.2, 0.22], [0.25, 0.15, 0.3], [0.05, -0.45, 0.12], [-0.2, 0.4, 0.15]].forEach(([dx, dy, r]) => {
-      g.beginPath();
-      g.arc(mx + dx * mr, my + dy * mr, r * mr, 0, Math.PI * 2);
-      g.fill();
-    });
+    g.imageSmoothingEnabled = true;
+    g.drawImage(L.mix, 0, 0, w, h);
+    g.drawImage(L.moon, L.moonX, L.moonY);
 
     // Twinkling stars.
     const boost = 1 + this.excitement * 1.5;
@@ -332,9 +366,13 @@ const Sky = {
       const a = (0.45 + 0.55 * Math.sin(t * s.sp + s.tw)) * Math.min(1, boost * 0.8);
       g.globalAlpha = Math.max(0, Math.min(1, a));
       g.fillStyle = s.hue > 0.85 ? th.ui.accent : '#ffffff';
-      g.beginPath();
-      g.arc(s.x, s.y, s.r * (s.r > 1.6 ? boost : 1), 0, Math.PI * 2);
-      g.fill();
+      if (s.r < 1.3) {
+        g.fillRect(s.x - s.r, s.y - s.r, s.r * 2, s.r * 2);
+      } else {
+        g.beginPath();
+        g.arc(s.x, s.y, s.r * (s.r > 1.6 ? boost : 1), 0, Math.PI * 2);
+        g.fill();
+      }
       if (s.r > 1.7) {
         g.globalAlpha *= 0.5;
         g.fillRect(s.x - s.r * 3, s.y - 0.4, s.r * 6, 0.8);
@@ -370,11 +408,9 @@ const Sky = {
       m.y += m.vy * dt * (th.ambient === 'fog' ? 0.25 : 1);
       if (m.y < -80 || m.x < -100 || m.x > w + 100) Object.assign(m, this.newMote());
       if (th.ambient === 'fog') {
-        const fg = g.createRadialGradient(m.x, m.y + h * 0.35, 0, m.x, m.y + h * 0.35, m.r * 3);
-        fg.addColorStop(0, `rgba(200,255,220,${m.a * 0.6})`);
-        fg.addColorStop(1, 'rgba(200,255,220,0)');
-        g.fillStyle = fg;
-        g.fillRect(m.x - m.r * 3, m.y + h * 0.35 - m.r * 3, m.r * 6, m.r * 6);
+        g.globalAlpha = m.a * 0.6;
+        g.drawImage(this.layers.fog, m.x - m.r * 3, m.y + h * 0.35 - m.r * 3, m.r * 6, m.r * 6);
+        g.globalAlpha = 1;
       } else if (th.ambient === 'embers') {
         g.fillStyle = `rgba(255,${120 + Math.round(80 * Math.sin(m.life * 3 + m.phase))},60,${0.5 + 0.4 * Math.sin(m.life * 4 + m.phase)})`;
         g.beginPath();
