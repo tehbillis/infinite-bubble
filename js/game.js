@@ -1212,7 +1212,7 @@ class Game {
     }
   }
 
-  // Festival collectible: a glowing ring and a badge with its symbol. A great
+  // Festival collectible: a pulsing ring and a badge with its symbol. A great
   // one has a golden badge and twinkling rays turning round it.
   drawToken(x, y, s, alpha, ph, great) {
     const g = this.ctx, R = GRID.R * s;
@@ -1223,8 +1223,6 @@ class Game {
     g.beginPath(); g.arc(x, y, R * 1.04, 0, Math.PI * 2); g.stroke();
     if (great) {
       g.fillStyle = '#fff3b0';
-      g.shadowColor = '#ffd34d';
-      g.shadowBlur = 8 * s;
       for (let i = 0; i < 4; i++) {
         const a = this.t * 1.2 + ph + (i * Math.PI) / 2, rx = x + Math.cos(a) * R * 1.3, ry = y + Math.sin(a) * R * 1.3;
         const k = R * (0.26 + 0.08 * Math.sin(this.t * 5 + i));
@@ -1592,22 +1590,12 @@ class Game {
     let fx = this.shooterFx;
     if (!fx || fx.x !== x || fx.y !== y) {
       fx = this.shooterFx = { x, y };
-      fx.glow = g.createRadialGradient(x, y, R * 0.8, x, y, R * 3);
-      fx.glow.addColorStop(0, 'rgba(255,255,255,0.10)');
-      fx.glow.addColorStop(1, 'rgba(255,255,255,0)');
-      fx.charge = g.createRadialGradient(x, y, R, x, y, R * 3.2);
-      fx.charge.addColorStop(0, '#9ff3ff');
-      fx.charge.addColorStop(1, 'rgba(159,243,255,0)');
       fx.meter = g.createLinearGradient(x - R * 2.3, y, x + R * 2.3, y);
       fx.meter.addColorStop(0, '#7ef0ff');
       fx.meter.addColorStop(1, '#ff8ce6');
     }
-    // Astrolabe: glowing ring with rotating rune marks.
+    // Astrolabe: a ring with rotating rune marks.
     g.save();
-    g.fillStyle = fx.glow;
-    g.beginPath();
-    g.arc(x, y, R * 3, 0, Math.PI * 2);
-    g.fill();
     g.translate(x, y);
     g.strokeStyle = th.ui.accent;
     g.globalAlpha = 0.55;
@@ -1625,15 +1613,16 @@ class Game {
     }
     g.restore();
 
-    // Glow when the Cosmic Meter is nearly full.
+    // A pulsing ring when the Cosmic Meter is nearly full.
     if (this.meterShown >= 0.75 && !this.loaded) {
       const k = 0.5 + 0.5 * Math.sin(this.t * 7);
       g.save();
-      g.globalAlpha = 0.25 + 0.35 * k;
-      g.fillStyle = fx.charge;
+      g.globalAlpha = 0.45 + 0.45 * k;
+      g.strokeStyle = '#9ff3ff';
+      g.lineWidth = 3;
       g.beginPath();
-      g.arc(x, y, R * 3.2, 0, Math.PI * 2);
-      g.fill();
+      g.arc(x, y, R * (2.6 + 0.15 * k), 0, Math.PI * 2);
+      g.stroke();
       g.restore();
     }
 
@@ -1807,26 +1796,13 @@ class Game {
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.font = `700 ${size}px "Cinzel Decorative", Cinzel, Georgia, serif`;
-    // Layered strokes give the glow (much cheaper than shadowBlur).
+    // A hard dark drop and outline, then the colour: no glow.
     g.lineJoin = 'round';
-    g.strokeStyle = b.color;
-    const a0 = g.globalAlpha;
-    g.globalAlpha = a0 * 0.18;
-    g.lineWidth = 22;
+    g.strokeStyle = 'rgba(15,0,35,0.9)';
+    g.lineWidth = 7;
+    g.strokeText(b.text, 0, 4);
     g.strokeText(b.text, 0, 0);
-    g.globalAlpha = a0 * 0.3;
-    g.lineWidth = 13;
-    g.strokeText(b.text, 0, 0);
-    g.globalAlpha = a0;
-    g.lineWidth = 6;
-    g.strokeStyle = 'rgba(15,0,35,0.85)';
-    g.strokeText(b.text, 0, 0);
-    if (!b.grad) {
-      b.grad = g.createLinearGradient(0, -size / 2, 0, size / 2);
-      b.grad.addColorStop(0, '#ffffff');
-      b.grad.addColorStop(1, b.color);
-    }
-    g.fillStyle = b.grad;
+    g.fillStyle = b.color;
     g.fillText(b.text, 0, 0);
     g.restore();
   }

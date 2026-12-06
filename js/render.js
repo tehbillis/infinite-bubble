@@ -115,12 +115,10 @@ const OVERLAYS = {
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(glyph, R * 0.58, -R * 0.54);
   },
-  // A great collectible: a bigger badge with a glowing golden rim.
+  // A great collectible: a bigger badge with a golden rim.
   tokenGreat(g, R, glyph) {
     const x = R * 0.6, y = -R * 0.6, r = R * 0.56;
     g.save();
-    g.shadowColor = '#ffd34d';
-    g.shadowBlur = 6;
     const grad = g.createRadialGradient(x, y, r * 0.2, x, y, r);
     grad.addColorStop(0, '#5a3600');
     grad.addColorStop(1, '#241200');
@@ -206,9 +204,6 @@ const Sprites = {
     const sphere = (fill, alpha = 1) => {
       g.save();
       g.globalAlpha = alpha;
-      // Soft outer glow.
-      g.shadowColor = fill;
-      g.shadowBlur = r * 0.35;
       const grad = g.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r);
       grad.addColorStop(0, shade(fill, 0.55));
       grad.addColorStop(0.45, fill);
@@ -244,15 +239,15 @@ const Sprites = {
       g.save();
       g.textAlign = 'center';
       g.textBaseline = 'middle';
+      // A hard drop under the glyph, not a soft shadow.
+      g.shadowOffsetY = Math.max(1, r * 0.07);
       if (emoji) {
         g.font = `${Math.round(r * 1.0 * scale)}px ${EMOJI_FONT}`;
-        g.shadowColor = 'rgba(0,0,0,0.45)';
-        g.shadowBlur = r * 0.15;
+        g.shadowColor = 'rgba(0,0,0,0.4)';
         g.fillText(text, cx, cy + r * 0.06);
       } else {
         g.font = `bold ${Math.round(r * 1.05 * scale)}px "Segoe UI Symbol","Noto Sans Symbols","Noto Sans Symbols 2","DejaVu Sans",serif`;
-        g.shadowColor = 'rgba(0,0,0,0.5)';
-        g.shadowBlur = r * 0.18;
+        g.shadowColor = 'rgba(0,0,0,0.45)';
         g.fillStyle = color;
         g.fillText(text, cx, cy + r * 0.04);
       }
@@ -282,19 +277,20 @@ const Sprites = {
       grad.addColorStop(0, 'rgba(255,255,255,0.95)');
       grad.addColorStop(0.7, theme.spirit.fill);
       grad.addColorStop(1, 'rgba(255,255,255,0.15)');
-      g.shadowColor = '#fff';
-      g.shadowBlur = r * 0.6;
       g.fillStyle = grad;
       g.beginPath();
       g.arc(cx, cy, r * 0.95, 0, Math.PI * 2);
       g.fill();
-      g.shadowBlur = 0;
+      // A solid white rim marks a familiar where a halo used to.
+      g.strokeStyle = 'rgba(255,255,255,0.9)';
+      g.lineWidth = r * 0.1;
+      g.beginPath();
+      g.arc(cx, cy, r * 0.9, 0, Math.PI * 2);
+      g.stroke();
       glyph(theme.spirit.glyph, '#fff', 1.05, true);
       gloss();
     } else if (key === 'prism') {
       g.save();
-      g.shadowColor = '#fff';
-      g.shadowBlur = r * 0.5;
       const cg = g.createConicGradient ? g.createConicGradient(0, cx, cy) : null;
       if (cg) {
         ['#ff4f6d', '#ffb627', '#ffe066', '#3fe0a0', '#58b8ff', '#9a63ff', '#ff7fd1', '#ff4f6d'].forEach((c, i, a) => cg.addColorStop(i / (a.length - 1), c));
@@ -328,8 +324,6 @@ const Sprites = {
       grad.addColorStop(0.35, '#ffd34d');
       grad.addColorStop(0.75, '#ff6a2b');
       grad.addColorStop(1, 'rgba(255,60,40,0.2)');
-      g.shadowColor = '#ff8a2b';
-      g.shadowBlur = r * 0.8;
       g.fillStyle = grad;
       g.beginPath();
       g.arc(cx, cy, r, 0, Math.PI * 2);
@@ -338,8 +332,6 @@ const Sprites = {
       // Gold sparkle ring overlay for bonus orbs.
       g.strokeStyle = '#ffe9a0';
       g.lineWidth = r * 0.12;
-      g.shadowColor = '#ffd34d';
-      g.shadowBlur = r * 0.4;
       g.beginPath();
       g.arc(cx, cy, r * 0.92, 0, Math.PI * 2);
       g.stroke();
@@ -402,20 +394,17 @@ const Sky = {
     const total = c.lines.length;
     g.strokeStyle = this.theme.ui.accent;
     g.lineCap = 'round';
-    // A wide faint stroke under a thin one fakes a glow without shadowBlur.
-    for (const [width, alpha] of [[5, glow * 0.3], [1.4, glow]]) {
-      g.lineWidth = width;
-      g.globalAlpha = alpha;
-      g.beginPath();
-      c.lines.forEach(([a, b], i) => {
-        const k = U.clamp(draw * total - i, 0, 1);
-        if (k <= 0) return;
-        const [x1, y1] = P(c.stars[a]), [x2, y2] = P(c.stars[b]);
-        g.moveTo(x1, y1);
-        g.lineTo(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k);
-      });
-      g.stroke();
-    }
+    g.lineWidth = 1.6;
+    g.globalAlpha = glow;
+    g.beginPath();
+    c.lines.forEach(([a, b], i) => {
+      const k = U.clamp(draw * total - i, 0, 1);
+      if (k <= 0) return;
+      const [x1, y1] = P(c.stars[a]), [x2, y2] = P(c.stars[b]);
+      g.moveTo(x1, y1);
+      g.lineTo(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k);
+    });
+    g.stroke();
     c.stars.forEach((st, i) => {
       const [x, y] = P(st);
       const tw = 0.55 + 0.45 * Math.sin(this.t * 2 + i * 1.3);
