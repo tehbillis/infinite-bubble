@@ -25,6 +25,9 @@ function avatarEl(signId, cls = '') {
 function showScreen(id) {
   for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id;
   App.screen = id;
+  // Screens scroll inside themselves; the page never should. Undo any scroll
+  // the browser left behind (keyboard, reload restoring a position).
+  if (document.scrollingElement?.scrollTop) document.scrollingElement.scrollTop = 0;
   if (id !== 'gameScreen' && App.game) App.game.stop();
   if (id !== 'gameScreen') $('introCard').hidden = true;
   Updates.refreshBanner();
@@ -944,7 +947,13 @@ function openMap() {
   watchChapters(map);
   $('mapStars').textContent = `★ ${Store.totalStars(p)}`;
   showScreen('mapScreen');
-  requestAnimationFrame(() => currentNode?.scrollIntoView({ block: 'center' }));
+  // Centre the current level by scrolling the map only. scrollIntoView would
+  // also scroll the page itself, and that offset carried into the next level.
+  requestAnimationFrame(() => {
+    if (!currentNode) return;
+    const box = $('mapScreen'), n = currentNode.getBoundingClientRect(), b = box.getBoundingClientRect();
+    box.scrollTop += n.top + n.height / 2 - (b.top + box.clientHeight / 2);
+  });
 }
 
 function levelPreview(n) {
