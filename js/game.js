@@ -240,6 +240,9 @@ class Game {
     if (this.phase !== 'aim') return;
     this.aim.trace = null;
     if (this.loaded || this.banked) {
+      // With one powerup, the orb on show changes slots with it: banking brings
+      // the pictured next orb up to the launcher, not the orb the powerup hid.
+      if (!this.loaded !== !this.banked) [this.current, this.next] = [this.next, this.current];
       const out = this.loaded ? { id: this.loaded, free: this.loadedFree } : null;
       this.loaded = this.banked ? this.banked.id : null;
       this.loadedFree = this.banked ? this.banked.free : false;
