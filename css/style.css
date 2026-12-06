@@ -423,6 +423,12 @@ h1, h2, h3, p { margin: 0; }
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); animation: toastIn 0.35s cubic-bezier(.2, .9, .3, 1.4); max-width: 90vw; text-align: center;
 }
 @keyframes toastIn { from { opacity: 0; transform: translate(-50%, 20px); } }
+.update-banner {
+  position: fixed; left: 50%; bottom: calc(24px + var(--safe-bottom)); transform: translateX(-50%); z-index: 39;
+  background: var(--accent); color: #fff; border: 0; padding: 12px 20px; border-radius: 999px; font: inherit; font-weight: 900;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); animation: toastIn 0.35s cubic-bezier(.2, .9, .3, 1.4); max-width: 90vw; cursor: pointer;
+}
+.update-banner[hidden] { display: none; }
 
 /* ---------- Larger screens ---------- */
 @media (min-width: 700px) {

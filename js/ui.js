@@ -27,6 +27,7 @@ function showScreen(id) {
   App.screen = id;
   if (id !== 'gameScreen' && App.game) App.game.stop();
   if (id !== 'gameScreen') $('introCard').hidden = true;
+  Updates.refreshBanner();
 }
 
 let toastTimer;
@@ -708,6 +709,43 @@ function openSettings() {
     ].filter(Boolean),
   });
 }
+
+// ---------- Update-ready message ----------
+// Each GitHub Pages deploy re-stamps every file, so a changed ETag (or
+// Last-Modified) on index.html means a new version is live. The check runs
+// when the game comes back to the foreground, at most once a minute, and the
+// message only ever shows on menu screens, never mid-level.
+const Updates = (() => {
+  let baseline = null;
+  let ready = false;
+  let lastCheck = 0;
+  const stamp = async () => {
+    const res = await fetch('index.html', { method: 'HEAD', cache: 'no-store' });
+    if (!res.ok) return null;
+    return res.headers.get('etag') || res.headers.get('last-modified');
+  };
+  async function check() {
+    if (ready || location.protocol === 'file:' || !navigator.onLine) return;
+    if (Date.now() - lastCheck < 60_000) return;
+    lastCheck = Date.now();
+    try {
+      const s = await stamp();
+      if (!s) return;
+      if (baseline === null) baseline = s;
+      else if (s !== baseline) { ready = true; refreshBanner(); }
+    } catch { /* offline or blocked: try again later */ }
+  }
+  function refreshBanner() {
+    const b = $('updateBanner');
+    if (b) b.hidden = !ready || App.screen === 'gameScreen';
+  }
+  return { check, refreshBanner };
+})();
+$('updateBanner').addEventListener('click', () => location.reload());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) Updates.check(); });
+window.addEventListener('online', () => Updates.check());
+window.addEventListener('load', () => Updates.check());
+setInterval(() => { if (!document.hidden) Updates.check(); }, 30 * 60_000);
 
 // ---------- Install as an app (PWA) ----------
 const Install = (() => {

@@ -18,7 +18,7 @@ Infinite Bubble is a Progressive Web App (PWA), so you can install it from https
 - **Android (Chrome):** tap ⚙️ Settings → 📲 Install app, or use the browser menu → *Install app*.
 - **iPhone / iPad (Safari):** tap Share → *Add to Home Screen*. Settings → 📲 Install app shows the same steps.
 
-Saves stay on the device. On Android the installed app shares progress with Chrome; on iPhone the home-screen app keeps its own save, separate from Safari's.
+Installed copies update themselves: when a new version is live, a "New version ready" message appears on the menus (never mid-level), and tapping it refreshes. Saves stay on the device. On Android the installed app shares progress with Chrome; on iPhone the home-screen app keeps its own save, separate from Safari's.
 
 ## What's in it
 
