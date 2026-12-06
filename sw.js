@@ -46,8 +46,10 @@ self.addEventListener('fetch', e => {
   }
   if (url.origin !== location.origin) return;
 
-  // Game files: try the network, keep the cache fresh, fall back offline.
-  e.respondWith(fetch(req).then(res => {
+  // Game files: ask the server (a cheap 304 when nothing changed), keep the
+  // cache fresh, fall back offline.
+  const fresh = req.mode === 'navigate' ? new Request(req.url, { cache: 'no-cache' }) : new Request(req, { cache: 'no-cache' });
+  e.respondWith(fetch(fresh).then(res => {
     if (res.ok) {
       const copy = res.clone();
       caches.open(CACHE).then(c => c.put(req, copy));
