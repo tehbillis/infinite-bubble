@@ -41,7 +41,11 @@ h1, h2, h3, p { margin: 0; }
 
 #sky { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; z-index: 0; }
 
-#app { position: relative; z-index: 1; height: 100vh; height: 100dvh; }
+/* The visible window (html and body are height: 100%), not 100dvh: some
+   Android browsers count the area behind the navigation bar in dvh, which
+   made the page taller than the screen and scrollable, so the HUD or the
+   power bar could end up hidden off the edge. */
+#app { position: relative; z-index: 1; height: 100%; }
 
 .screen {
   position: absolute;
