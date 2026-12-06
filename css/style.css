@@ -19,8 +19,13 @@
   --body: "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-  /* The engraving on an orb: contour cuts round a light at the upper left. */
-  --engrave: radial-gradient(circle at 31% 29%, transparent 52%, rgba(7, 5, 11, 0.88) 52% 53.6%, transparent 53.6% 59%, rgba(7, 5, 11, 0.88) 59% 61.2%, transparent 61.2% 66%, rgba(7, 5, 11, 0.88) 66% 68.8%, transparent 68.8% 73%, rgba(7, 5, 11, 0.88) 73% 76.4%, transparent 76.4%);
+  /* Light on an orb, over its colour: a hard white highlight, the glow of
+     the lit side and shadow falling to the far edge, lit from the upper left
+     as the game's orbs are (js/render.js). */
+  --lacquer:
+    radial-gradient(ellipse 19% 11% at 31% 24%, rgba(255, 255, 255, 0.9) 88%, transparent 100%),
+    radial-gradient(circle at 31% 29%, rgba(255, 255, 255, 0.42), transparent 34%),
+    radial-gradient(circle at 36% 34%, transparent 36%, rgba(0, 0, 0, 0.38) 76%, rgba(0, 0, 0, 0.6) 100%);
 }
 
 /* Colours made from the theme's: on the page, and on any element that
@@ -98,9 +103,10 @@ h1, h2, h3, p { margin: 0; }
 /* On a foil button the icon is printed in black. */
 .btn-primary .ic, .btn-play .ic, .update-banner .ic, .hud-tokens.blessed .ic { --ic-body: var(--jet); --ic-line: var(--jet); --ic-acc: var(--seal); --ic-ink: var(--foil); }
 
-/* The engraved disc of an orb, in CSS: avatars, map nodes, sigils, swatches. */
-.engraved, .logo-orb {
-  background: var(--engrave), var(--fill, var(--seal));
+/* An orb in CSS, lacquered like the game's: the logo, and (with their own
+   rules below) avatars, map nodes, sigils and theme swatches. */
+.logo-orb {
+  background: var(--lacquer), var(--fill, var(--seal));
   color: var(--jet);
   border: 1.5px solid var(--foil);
   box-shadow: 0 0 0 2px var(--jet), inset 0 0 0 2px var(--jet);
@@ -214,7 +220,7 @@ h1, h2, h3, p { margin: 0; }
   background: var(--card); color: var(--muted); font-size: 1.1rem; line-height: 1;
 }
 
-/* A sign's avatar: an orb in its element's colour, the glyph cut in black. */
+/* A sign's avatar: an orb in its element's colour, the glyph printed in black. */
 .avatar {
   --size: 64px;
   --fill: var(--avatar-bg, var(--seal));
@@ -222,7 +228,7 @@ h1, h2, h3, p { margin: 0; }
   display: inline-grid; place-items: center; flex: none;
   font-size: calc(var(--size) * 0.52);
   font-family: "Segoe UI Symbol", "Noto Sans Symbols", "DejaVu Sans", serif;
-  background: var(--engrave), var(--fill);
+  background: var(--lacquer), var(--fill);
   color: var(--jet);
   border: 1.5px solid var(--foil);
   box-shadow: 0 0 0 2px var(--jet), inset 0 0 0 2px var(--jet);
@@ -306,7 +312,7 @@ h1, h2, h3, p { margin: 0; }
   position: absolute; width: 64px; height: 64px; margin-left: -32px; border-radius: 50%;
   display: grid; place-items: center; font-weight: 900; font-size: 1.2rem;
   --fill: var(--card2);
-  background: var(--engrave), var(--fill);
+  background: var(--lacquer), var(--fill);
   color: var(--text);
   border: 1.5px solid var(--foil);
   box-shadow: 0 0 0 2px var(--jet), inset 0 0 0 2px var(--jet), 0 6px 0 2px var(--jet);
@@ -363,7 +369,7 @@ h1, h2, h3, p { margin: 0; }
 .theme-swatch { width: 100%; height: 90px; border-radius: 6px; position: relative; overflow: hidden; display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 6px; padding: 8px; }
 .theme-swatch i {
   width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 13px;
-  background: var(--engrave), var(--fill);
+  background: var(--lacquer), var(--fill);
   border: 1px solid var(--foil); box-shadow: 0 0 0 1.5px var(--jet), inset 0 0 0 1.5px var(--jet);
   color: var(--jet);
 }
@@ -709,7 +715,7 @@ h1, h2, h3, p { margin: 0; }
 .theme-card.locked .theme-swatch { filter: grayscale(0.7) brightness(0.8); }
 
 /* ---------- Grimoire ---------- */
-/* A sigil is struck on a disc of its tier's metal, engraved like an orb:
+/* A sigil is struck on a disc of its tier's metal, lit like an orb:
    t0 not yet inscribed, t1 lead, t2 silver, t3 gold, t4 the Philosopher's Stone. */
 .sigil {
   --size: 56px;
@@ -718,7 +724,7 @@ h1, h2, h3, p { margin: 0; }
   border: 2px dashed var(--rule); color: var(--rule); background: var(--card);
 }
 .sigil.t1, .sigil.t2, .sigil.t3, .sigil.t4 {
-  background: var(--engrave), var(--metal); color: var(--jet);
+  background: var(--lacquer), var(--metal); color: var(--jet);
   border: 1.5px solid var(--foil); box-shadow: 0 0 0 2px var(--jet), inset 0 0 0 2px var(--jet);
 }
 .sigil.t1 { --metal: #7f8796; }
