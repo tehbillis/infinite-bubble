@@ -40,6 +40,14 @@ const U = {
     return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
   },
   easeOutCubic: t => 1 - Math.pow(1 - t, 3),
+// Keep the items `keep` approves, in place: per-frame lists (particles,
+// pops, falls) are compacted without allocating a new array every frame.
+retain(arr, keep) {
+  let n = 0;
+  for (let i = 0; i < arr.length; i++) if (keep(arr[i])) arr[n++] = arr[i];
+  arr.length = n;
+  return arr;
+},
 
   // Local calendar day, e.g. "2026-12-04" (used for daily rewards and horoscopes).
   todayKey(date = new Date()) {

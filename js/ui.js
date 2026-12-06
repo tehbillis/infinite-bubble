@@ -1133,6 +1133,8 @@ function boot() {
   };
   requestAnimationFrame(loop);
   document.addEventListener('pointerdown', () => Sound.unlock(), { once: true });
+  // Sprites bake text in webfonts: rebuild them once the fonts have arrived.
+  document.fonts?.addEventListener?.('loadingdone', () => Sprites.cache.clear());
   goToPlayers();
 }
 

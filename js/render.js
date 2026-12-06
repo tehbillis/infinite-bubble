@@ -1,6 +1,124 @@
 'use strict';
 // Drawing helpers: cached orb sprites and the animated sky behind everything.
 
+const EMOJI_FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+
+// The still parts of special orbs and blockers, painted once into sprites
+// rather than every frame (gradients and text are the costly canvas calls on
+// phones). Board units, centred on 0,0, orb radius R. Game draws the moving
+// parts (glints, swirls, brew, rings) live. `arg` follows ':' in the sprite
+// key, e.g. 'timer:5u'.
+const OVERLAYS = {
+  veil(g, R) {
+    const grad = g.createRadialGradient(-R * 0.3, -R * 0.35, R * 0.1, 0, 0, R);
+    grad.addColorStop(0, '#f2ecff');
+    grad.addColorStop(0.6, '#9b92b8');
+    grad.addColorStop(1, '#4b4466');
+    g.fillStyle = grad;
+    g.beginPath(); g.arc(0, 0, R * 0.95, 0, Math.PI * 2); g.fill();
+  },
+  veilMark(g, R) {
+    g.fillStyle = 'rgba(60,40,100,0.85)';
+    g.font = `900 ${R}px Nunito, system-ui, sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('?', 0, R * 0.08);
+  },
+  // A silvered lunar disc with a crescent (the glint is drawn live).
+  mirror(g, R) {
+    const grad = g.createRadialGradient(-R * 0.3, -R * 0.35, R * 0.1, 0, 0, R);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.5, '#c9d6ea');
+    grad.addColorStop(1, '#5d6b8a');
+    g.fillStyle = grad;
+    g.beginPath(); g.arc(0, 0, R * 0.95, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#f4f8ff'; g.lineWidth = 2.2;
+    g.stroke();
+    g.fillStyle = 'rgba(40,50,90,0.55)';
+    g.beginPath(); g.arc(R * 0.08, 0, R * 0.5, 0, Math.PI * 2); g.arc(R * 0.28, -R * 0.08, R * 0.44, 0, Math.PI * 2, true); g.fill('evenodd');
+  },
+  // Nightshade: a dark berry with leaves and a skull.
+  shade(g, R) {
+    const grad = g.createRadialGradient(-R * 0.3, -R * 0.3, R * 0.1, 0, 0, R);
+    grad.addColorStop(0, '#b07cff');
+    grad.addColorStop(0.55, '#4a1d8f');
+    grad.addColorStop(1, '#14052e');
+    g.fillStyle = grad;
+    g.beginPath(); g.arc(0, 0, R * 0.92, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#3fae5a';
+    for (const a of [-2.2, -1.6, -1.0]) {
+      g.save(); g.rotate(a + Math.PI / 2);
+      g.beginPath(); g.ellipse(0, -R * 0.78, R * 0.16, R * 0.38, 0, 0, Math.PI * 2); g.fill();
+      g.restore();
+    }
+    g.fillStyle = 'rgba(255,255,255,0.35)';
+    g.beginPath(); g.arc(-R * 0.3, -R * 0.25, R * 0.18, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#e9d6ff';
+    g.font = `700 ${R * 0.8}px Nunito, system-ui, sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('☠︎', 0, R * 0.12);
+  },
+  // Cauldron: the iron pot under the brew, then its rim and fill count above it.
+  cauldron(g, R) {
+    g.fillStyle = '#1d1a26';
+    g.beginPath(); g.arc(0, R * 0.1, R * 0.88, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#6c6680'; g.lineWidth = 2; g.stroke();
+  },
+  cauldronTop(g, R, charge) {
+    g.fillStyle = '#2a2633';
+    g.fillRect(-R * 0.95, -R * 0.6, R * 1.9, R * 0.28);
+    g.fillStyle = '#ffffff';
+    g.font = `800 ${R * 0.55}px Nunito, system-ui, sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(`${charge}/${CAULDRON_FULL}`, 0, R * 0.42);
+  },
+  // Bramble ring over a thorn-locked orb (each orb draws it at its own angle).
+  thorns(g, R) {
+    g.strokeStyle = '#2b4a1c';
+    g.lineWidth = 4.5;
+    g.beginPath(); g.arc(0, 0, R * 0.86, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = '#8fd16a';
+    g.lineWidth = 2;
+    g.beginPath(); g.arc(0, 0, R * 0.86, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = '#b7f08a';
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      const cx = Math.cos(a) * R * 0.86, cy = Math.sin(a) * R * 0.86;
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a) * R * 0.32, cy + Math.sin(a) * R * 0.32);
+      g.lineTo(cx + Math.cos(a + 1.6) * R * 0.13, cy + Math.sin(a + 1.6) * R * 0.13);
+      g.lineTo(cx + Math.cos(a - 1.6) * R * 0.13, cy + Math.sin(a - 1.6) * R * 0.13);
+      g.fill();
+    }
+    // A cross-strand so it reads as locked, not just ringed.
+    g.strokeStyle = 'rgba(43,74,28,0.85)';
+    g.lineWidth = 2.5;
+    g.beginPath(); g.moveTo(-R * 0.6, -R * 0.6); g.quadraticCurveTo(0, -R * 0.1, R * 0.6, R * 0.6); g.stroke();
+  },
+  // Rainbow halo over a shifting orb (spun live).
+  shift(g, R) {
+    g.lineWidth = 3;
+    const cols = ['#ff6b8b', '#ffd34d', '#7ef0a0', '#7ec8ff', '#d98cff'];
+    for (let i = 0; i < 5; i++) {
+      g.strokeStyle = cols[i];
+      g.beginPath();
+      g.arc(0, 0, R * 1.02, (i / 5) * Math.PI * 2, ((i + 0.7) / 5) * Math.PI * 2);
+      g.stroke();
+    }
+  },
+  // Hourglass badge: casts left (arg '5', or '2u' when urgent). The ring is live.
+  timer(g, R, arg) {
+    const urgent = arg.endsWith('u');
+    g.fillStyle = 'rgba(25,10,45,0.85)';
+    g.beginPath(); g.arc(R * 0.55, R * 0.55, R * 0.42, 0, Math.PI * 2); g.fill();
+    g.fillStyle = urgent ? '#ff8a8a' : '#ffe9a0';
+    g.font = `900 ${R * 0.55}px Nunito, system-ui, sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(String(parseInt(arg, 10)), R * 0.55, R * 0.58);
+    g.font = `${R * 0.5}px ${EMOJI_FONT}`;
+    g.fillText('⏳', -R * 0.5, -R * 0.55);
+  },
+};
+
 const Sprites = {
   cache: new Map(),
   themeId: null,
@@ -36,6 +154,14 @@ const Sprites = {
     cv.width = cv.height = size;
     const g = cv.getContext('2d');
     const cx = size / 2, cy = size / 2;
+
+    const [name, arg] = key.split(':');
+    if (OVERLAYS[name]) {
+      g.translate(cx, cy);
+      g.scale(r / GRID.R, r / GRID.R);
+      OVERLAYS[name](g, GRID.R, arg);
+      return { canvas: cv, half: size / 2 };
+    }
 
     const shade = (hex, amt) => {
       const n = parseInt(hex.slice(1), 16);
@@ -87,7 +213,7 @@ const Sprites = {
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       if (emoji) {
-        g.font = `${Math.round(r * 1.0 * scale)}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+        g.font = `${Math.round(r * 1.0 * scale)}px ${EMOJI_FONT}`;
         g.shadowColor = 'rgba(0,0,0,0.45)';
         g.shadowBlur = r * 0.15;
         g.fillText(text, cx, cy + r * 0.06);
@@ -163,6 +289,7 @@ const Sprites = {
         g.fill();
       });
       gloss();
+      glyph('🌕', '#fff', 1, true);
     } else if (key === 'comet') {
       const grad = g.createRadialGradient(cx, cy, 0, cx, cy, r);
       grad.addColorStop(0, '#fffbe6');
