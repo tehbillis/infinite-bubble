@@ -141,6 +141,13 @@ const Sound = {
   lose() { [0, -3, -7, -12].forEach((s, i) => this.tone({ freq: 330 * Math.pow(2, s / 12), dur: 0.6, vol: 0.12, type: 'sine', delay: i * 0.22 })); },
   coin(i = 0) { this.tone({ freq: 1568, dur: 0.08, vol: 0.07, type: 'square', delay: i * 0.04 }); this.tone({ freq: 2093, dur: 0.12, vol: 0.06, type: 'square', delay: i * 0.04 + 0.05 }); },
   flip() { this.noise({ dur: 0.15, vol: 0.2, freq: 3000, q: 1 }); },
+  // Two low thumps: the sky is about to reach the launcher.
+  heartbeat() {
+    this.tone({ freq: 70, slide: 0.6, dur: 0.16, vol: 0.32, type: 'sine' });
+    this.tone({ freq: 62, slide: 0.6, dur: 0.18, vol: 0.24, type: 'sine', delay: 0.2 });
+  },
+  // A rising sparkle for earning a star mid-level (n = 2 or 3).
+  starEarned(n) { [0, 4, 7].forEach((s, i) => this.tone({ freq: (n === 3 ? 880 : 660) * Math.pow(2, s / 12), dur: 0.3, vol: 0.1, type: 'triangle', delay: i * 0.05 })); },
 
   // ---- Music: a slow, slightly eerie music-box loop in A minor. ----
   // Beats are queued up to a second ahead on the audio clock, so a busy main

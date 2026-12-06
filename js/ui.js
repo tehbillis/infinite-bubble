@@ -541,19 +541,50 @@ function onPowerTap(id) {
   }
 }
 
+// The HUD score counts up to the real score rather than jumping to it.
+const ScoreTicker = {
+  shown: 0, target: 0, raf: 0,
+  set(v, instant = false) {
+    if (v > this.target + 50 && !instant) bump('hudScore');
+    this.target = v;
+    if (instant || U.reducedMotion()) { this.shown = v; this.render(); return; }
+    if (!this.raf) this.raf = requestAnimationFrame(() => this.step());
+  },
+  step() {
+    this.raf = 0;
+    const d = this.target - this.shown;
+    this.shown = Math.abs(d) < 2 ? this.target : this.shown + d * 0.18 + Math.sign(d);
+    this.render();
+    if (this.shown !== this.target) this.raf = requestAnimationFrame(() => this.step());
+  },
+  render() { $('hudScore').textContent = U.fmtNum(this.shown); },
+};
+
 // HUD updates from the game.
 let lastHud = {};
 function updateHud(s) {
   const p = App.player;
   const theme = getTheme(p.theme);
-  $('hudScore').textContent = U.fmtNum(s.score);
+  const fresh = lastHud.score === undefined; // the first update of a level
+  ScoreTicker.set(s.score, fresh);
   const [, s2, s3] = s.starScores;
   $('scoreFill').style.width = `${Math.min(100, (s.score / s3) * 100)}%`;
   const st2 = document.querySelector('.score-star.s2'), st3 = document.querySelector('.score-star.s3');
   st2.style.left = `${(s2 / s3) * 100}%`;
   st3.style.left = '97%';
-  st2.classList.toggle('lit', s.score >= s2);
-  st3.classList.toggle('lit', s.score >= s3);
+  // Crossing a star line mid-level is its own little moment.
+  for (const [star, line, n] of [[st2, s2, 2], [st3, s3, 3]]) {
+    const lit = s.score >= line;
+    if (lit && !fresh && !star.classList.contains('lit')) {
+      star.classList.remove('earned');
+      void star.offsetWidth;
+      star.classList.add('earned');
+      Sound.starEarned(n);
+      Haptics.buzz(15);
+      $('announcer').textContent = `${n} stars reached`;
+    }
+    star.classList.toggle('lit', lit);
+  }
   const goal = $('hudGoal');
   let text = s.objective === 'rescue' ? `${theme.spirit.glyph} ${s.spiritsLeft} to free` : `${s.orbsLeft} orbs left`;
   if (s.descendIn > 0 && s.descendIn <= 2) text = `Veil in ${s.descendIn}!`;
