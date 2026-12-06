@@ -246,28 +246,22 @@ const Sprites = {
     }
 
     // Orbs are lacquered spheres lit from the upper left: colour falling into
-    // shadow, a faint bounce of light along the lower edge and a hard white
-    // highlight (a crisp shape, never a glow). The rim is the deck's own: a
-    // black ring and a fine ring of the theme's foil. The glyph is printed in ink.
+    // shadow, a hard white highlight (a crisp shape, never a glow) and light
+    // catching the far edge in the orb's own colour, which gives each one its
+    // outline without a ring. The glyph is printed in ink.
     const R = r * 0.9;
     const jet = jetOf(theme);
     const lx = cx - R * 0.38, ly = cy - R * 0.42; // where the light falls
-    const rim = (foil = theme.ui.foil) => {
-      g.strokeStyle = jet;
-      g.lineWidth = r * 0.16;
-      g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.stroke();
-      g.strokeStyle = foil;
-      g.lineWidth = r * 0.06;
-      g.beginPath(); g.arc(cx, cy, R * 0.99, 0, Math.PI * 2); g.stroke();
-    };
+    const rgba = (hex, a) => `rgba(${hexRgb(hex).join(',')},${a})`;
     const highlight = () => {
       g.fillStyle = 'rgba(255,255,255,0.92)';
       g.beginPath(); g.ellipse(cx - R * 0.4, cy - R * 0.5, R * 0.24, R * 0.12, -0.7, 0, Math.PI * 2); g.fill();
       g.beginPath(); g.arc(cx - R * 0.1, cy - R * 0.7, R * 0.055, 0, Math.PI * 2); g.fill();
     };
     // `fill` is a colour, or a gradient already made (the prism's) with
-    // `base` standing in for it in the bounce light.
-    const lacquer = (fill, foil, base = fill) => {
+    // `base` standing in for it in the rim light. A `ring` colour marks an orb
+    // that is not like the others (the stone).
+    const lacquer = (fill, ring = null, base = fill) => {
       g.save();
       g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.clip();
       if (typeof fill === 'string') {
@@ -275,7 +269,7 @@ const Sprites = {
         grad.addColorStop(0, mixHex(fill, '#ffffff', 0.5));
         grad.addColorStop(0.3, fill);
         grad.addColorStop(0.78, mixHex(fill, '#000000', 0.38));
-        grad.addColorStop(1, mixHex(fill, '#000000', 0.62));
+        grad.addColorStop(1, mixHex(fill, '#000000', 0.7));
         g.fillStyle = grad;
         g.fillRect(cx - R, cy - R, R * 2, R * 2);
       } else {
@@ -285,18 +279,27 @@ const Sprites = {
         shade.addColorStop(0, 'rgba(255,255,255,0.45)');
         shade.addColorStop(0.3, 'rgba(255,255,255,0)');
         shade.addColorStop(0.78, 'rgba(0,0,0,0.35)');
-        shade.addColorStop(1, 'rgba(0,0,0,0.6)');
+        shade.addColorStop(1, 'rgba(0,0,0,0.65)');
         g.fillStyle = shade;
         g.fillRect(cx - R, cy - R, R * 2, R * 2);
       }
-      g.globalAlpha = 0.6;
-      g.strokeStyle = mixHex(base, '#ffffff', 0.15);
-      g.lineWidth = r * 0.07;
-      g.beginPath(); g.arc(cx, cy, R * 0.82, 0.35, Math.PI - 0.55); g.stroke();
-      g.globalAlpha = 1;
+      // The rim light: a crescent along the lower right, fading in from the side.
+      g.beginPath();
+      g.arc(cx, cy, R, 0, Math.PI * 2);
+      g.arc(cx - R * 0.09, cy - R * 0.11, R * 0.95, 0, Math.PI * 2, true);
+      const rim = g.createLinearGradient(cx - R * 0.5, cy - R * 0.6, cx + R * 0.7, cy + R * 0.75);
+      rim.addColorStop(0, rgba(mixHex(base, '#ffffff', 0.45), 0));
+      rim.addColorStop(0.55, rgba(mixHex(base, '#ffffff', 0.45), 0.2));
+      rim.addColorStop(1, rgba(mixHex(base, '#ffffff', 0.5), 0.95));
+      g.fillStyle = rim;
+      g.fill('evenodd');
       highlight();
       g.restore();
-      rim(foil);
+      if (ring) {
+        g.strokeStyle = ring;
+        g.lineWidth = r * 0.06;
+        g.beginPath(); g.arc(cx, cy, R * 0.97, 0, Math.PI * 2); g.stroke();
+      }
     };
     // A glyph in ink: text symbols in the symbol font, emoji as silhouettes.
     // `fill` is the orb's colour: an emoji's light parts print in a pale tint of it.
@@ -318,7 +321,8 @@ const Sprites = {
       lacquer(o.fill);
       glyph(o.glyph, jet, 1, theme.emoji, o.fill);
     } else if (key === 'stone') {
-      // A blocker: dull stone in a dim ring, its mark struck in foil.
+      // A blocker: dull stone in a dim foil ring, its mark struck in foil. It is
+      // the one orb with a ring, so it never passes for one you can match.
       lacquer(theme.stone.fill, mixHex(theme.ui.foil, theme.ui.card, 0.5));
       glyph(theme.stone.glyph, theme.ui.foil, 0.9, theme.emoji || /\p{Extended_Pictographic}/u.test(theme.stone.glyph));
     } else if (key === 'spirit') {
@@ -334,7 +338,7 @@ const Sprites = {
       g.save();
       const cg = g.createConicGradient ? g.createConicGradient(0, cx, cy) : null;
       if (cg) ['#ff4f6d', '#ffb627', '#ffe066', '#3fe0a0', '#58b8ff', '#9a63ff', '#ff7fd1', '#ff4f6d'].forEach((c, i, a) => cg.addColorStop(i / (a.length - 1), c));
-      lacquer(cg || '#ff7fd1', theme.ui.foil, '#ff7fd1');
+      lacquer(cg || '#ff7fd1', null, '#ff7fd1');
       g.restore();
       glyph('✧︎', jet, 1.1, false);
     } else if (key === 'bomb') {

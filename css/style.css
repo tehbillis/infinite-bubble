@@ -19,13 +19,14 @@
   --body: "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-  /* Light on an orb, over its colour: a hard white highlight, the glow of
-     the lit side and shadow falling to the far edge, lit from the upper left
-     as the game's orbs are (js/render.js). */
-  --lacquer:
+  /* Light on an orb, over its colour, lit from the upper left as the game's
+     orbs are (js/render.js): a hard white highlight and the glow of the lit
+     side (--gloss), and shadow falling to the far edge (--shade). */
+  --gloss:
     radial-gradient(ellipse 19% 11% at 31% 24%, rgba(255, 255, 255, 0.9) 88%, transparent 100%),
-    radial-gradient(circle at 31% 29%, rgba(255, 255, 255, 0.42), transparent 34%),
-    radial-gradient(circle at 36% 34%, transparent 36%, rgba(0, 0, 0, 0.38) 76%, rgba(0, 0, 0, 0.6) 100%);
+    radial-gradient(circle at 31% 29%, rgba(255, 255, 255, 0.42), transparent 34%);
+  --shade: radial-gradient(circle at 36% 34%, transparent 36%, rgba(0, 0, 0, 0.38) 76%, rgba(0, 0, 0, 0.65) 100%);
+  --lacquer: var(--gloss), var(--shade);
 }
 
 /* Colours made from the theme's: on the page, and on any element that
@@ -103,13 +104,16 @@ h1, h2, h3, p { margin: 0; }
 /* On a foil button the icon is printed in black. */
 .btn-primary .ic, .btn-play .ic, .update-banner .ic, .hud-tokens.blessed .ic { --ic-body: var(--jet); --ic-line: var(--jet); --ic-acc: var(--seal); --ic-ink: var(--foil); }
 
-/* An orb in CSS, lacquered like the game's: the logo, and (with their own
-   rules below) avatars, map nodes, sigils and theme swatches. */
-.logo-orb {
-  background: var(--lacquer), var(--fill, var(--seal));
+/* A bubble in CSS, lit like the game's: no ring, and light catching the far
+   edge in the bubble's own colour. The logo, avatars, Star Map levels and
+   theme swatches (sigils are struck coins, and keep their rims). */
+.logo-orb, .avatar, .node, .theme-swatch i {
+  background:
+    var(--gloss),
+    radial-gradient(circle at 44% 42%, transparent 58%, color-mix(in srgb, var(--fill, var(--seal)), #fff) 72%),
+    var(--shade),
+    var(--fill, var(--seal));
   color: var(--jet);
-  border: 1.5px solid var(--foil);
-  box-shadow: 0 0 0 2px var(--jet), inset 0 0 0 2px var(--jet);
 }
 
 /* ---------- Titles & logo ---------- */
@@ -228,10 +232,6 @@ h1, h2, h3, p { margin: 0; }
   display: inline-grid; place-items: center; flex: none;
   font-size: calc(var(--size) * 0.52);
   font-family: "Segoe UI Symbol", "Noto Sans Symbols", "DejaVu Sans", serif;
-  background: var(--lacquer), var(--fill);
-  color: var(--jet);
-  border: 1.5px solid var(--foil);
-  box-shadow: 0 0 0 2px var(--jet), inset 0 0 0 2px var(--jet);
 }
 
 .sign-picker { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
@@ -312,10 +312,7 @@ h1, h2, h3, p { margin: 0; }
   position: absolute; width: 64px; height: 64px; margin-left: -32px; border-radius: 50%;
   display: grid; place-items: center; font-weight: 900; font-size: 1.2rem;
   --fill: var(--card2);
-  background: var(--lacquer), var(--fill);
   color: var(--text);
-  border: 1.5px solid var(--foil);
-  box-shadow: 0 0 0 2px var(--jet), inset 0 0 0 2px var(--jet), 0 6px 0 2px var(--jet);
   transform: translateY(-50%);
   transition: transform 0.15s;
 }
@@ -369,9 +366,6 @@ h1, h2, h3, p { margin: 0; }
 .theme-swatch { width: 100%; height: 90px; border-radius: 6px; position: relative; overflow: hidden; display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 6px; padding: 8px; }
 .theme-swatch i {
   width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 13px;
-  background: var(--lacquer), var(--fill);
-  border: 1px solid var(--foil); box-shadow: 0 0 0 1.5px var(--jet), inset 0 0 0 1.5px var(--jet);
-  color: var(--jet);
 }
 /* Emoji glyphs print as black silhouettes, as they do on the orbs. */
 .theme-swatch i b { font-weight: 900; filter: brightness(0); }
