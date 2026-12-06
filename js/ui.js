@@ -341,6 +341,10 @@ function renderHome() {
   renderFestivalBanner();
   renderProgressRow();
   renderQuests();
+  const sigils = noteSigils();
+  renderGrimoireStrip();
+  if (sigils.length && sigils[0].first) whenHomeFree(p, () => grimoireAwakens(sigils), 1500);
+  else if (sigils.length) sigilToast(sigils);
   if (fest && !Store.festival(p, fest).greeted) {
     setTimeout(() => { if (App.player === p && App.screen === 'homeScreen' && !modalOpen()) greetFestival(fest); }, 700);
   }
@@ -533,6 +537,140 @@ function introFestival(fest, game) {
   ]);
 }
 
+// ---------- Grimoire ----------
+// A sigil: its glyph on a disc of its tier's metal (0 = not yet inscribed).
+function sigilEl(glyph, tier, size = '56px') {
+  return el('span', { class: `sigil t${tier}`, style: { '--size': size }, 'aria-hidden': 'true', text: `${glyph}\uFE0E` });
+}
+
+const tierName = t => SIGIL_TIERS[t - 1].short || SIGIL_TIERS[t - 1].name;
+
+// The highest new tier of each sigil, for showing.
+const topTiers = list => [...new Map(list.map(x => [x.sigil.id, x])).values()];
+
+// Inscribe sigil tiers newly reached and pay their stardust. Returns them.
+function noteSigils() {
+  const p = App.player;
+  const list = Grimoire.check(p);
+  if (list.length) grant(p, { stardust: Grimoire.reward(list) });
+  return list;
+}
+
+function sigilToast(list) {
+  const top = topTiers(list);
+  toast(top.length === 1 ? `📖 ${top[0].sigil.glyph} ${top[0].sigil.name}: ${tierName(top[0].tier)}! +${Grimoire.reward(list)} ✨` : `📖 ${top.length} sigils inscribed! +${Grimoire.reward(list)} ✨`);
+  Sound.praise();
+}
+
+// Run fn on the home screen once no other window is open (a festival greeting
+// comes first).
+function whenHomeFree(p, fn, delay = 800, tries = 20) {
+  setTimeout(() => {
+    if (App.player !== p || App.screen !== 'homeScreen') return;
+    if (modalOpen()) { if (tries > 0) whenHomeFree(p, fn, 1000, tries - 1); return; }
+    fn();
+  }, delay);
+}
+
+// Win screen: sigils inscribed by this level.
+function sigilWinRow(list) {
+  if (!list.length) return null;
+  const top = topTiers(list);
+  Sound.praise();
+  return el('div', { class: 'chest-row sigil-row' }, [
+    el('span', { class: 'sigil-row-icons' }, top.slice(0, 3).map(x => sigilEl(x.sigil.glyph, x.tier, '34px'))),
+    el('div', { class: 'chest-main' }, [
+      el('p', { class: 'chest-title', text: top.length === 1 ? 'Sigil inscribed!' : `${top.length} sigils inscribed!` }),
+      el('p', { class: 'sigil-row-sub', text: top.map(x => `${x.sigil.name}: ${tierName(x.tier)}`).join(' · ') }),
+    ]),
+    el('span', { class: 'chest-count', text: `+${Grimoire.reward(list)} ✨` }),
+  ]);
+}
+
+// The first visit: sigils already earned before there was a Grimoire.
+function grimoireAwakens(list) {
+  const top = topTiers(list);
+  openModal({
+    title: 'The Grimoire awakens',
+    body: el('div', {}, [
+      el('p', { class: 'fest-icon', 'aria-hidden': 'true', text: '📖' }),
+      el('p', { text: `A book of sigils, written by what you do. Each one is transmuted as you go: lead, then silver, then gold, and at last the Philosopher’s Stone. Your deeds are already in it:` }),
+      el('div', { class: 'sigil-awaken' }, top.map(x => sigilEl(x.sigil.glyph, x.tier, '44px'))),
+      el('p', { class: 'muted', text: `${list.length} ${list.length === 1 ? 'sigil' : 'sigils'} inscribed` }),
+      rewardChips({ stardust: Grimoire.reward(list) }),
+    ]),
+    actions: [{ label: 'Later' }, { label: 'Open it ✦', primary: true, onClick: openGrimoire }],
+  });
+  Sound.praise();
+}
+
+// Home: the sigil nearest its next tier.
+function renderGrimoireStrip() {
+  const p = App.player;
+  const c = Grimoire.count(p), near = Grimoire.nearest(p);
+  $('grimoireStrip').replaceChildren(
+    near ? sigilEl(near.s.glyph, near.pr.tier, '42px') : el('span', { class: 'gs-book', 'aria-hidden': 'true', text: '📖' }),
+    el('span', { class: 'gs-main' }, [
+      el('b', { text: 'Grimoire' }),
+      el('span', { text: near ? `${near.s.name}: ${U.fmtNum(near.pr.value)}/${U.fmtNum(near.pr.goal)} to ${tierName(near.pr.tier + 1)}` : 'Every sigil is the Stone. The Great Work is done.' }),
+      near ? el('span', { class: 'quest-bar' }, el('span', { class: 'quest-fill', style: { width: `${Math.round(near.k * 100)}%` } })) : null,
+    ]),
+    el('span', { class: 'gs-count', text: `${c.earned}/${c.total}` }),
+  );
+}
+
+function openGrimoire() {
+  noteSigils();
+  renderGrimoire();
+  showScreen('grimoireScreen');
+}
+
+function renderGrimoire() {
+  const p = App.player;
+  const c = Grimoire.count(p);
+  $('grimoireCount').textContent = `${c.earned}/${c.total}`;
+  const card = s => {
+    const pr = Grimoire.progress(p, s);
+    return el('button', { type: 'button', class: 'sigil-card', 'aria-label': `${s.name}: ${pr.tier ? tierName(pr.tier) : 'not yet inscribed'}`, onclick: () => { Sound.click(); sigilModal(s); } }, [
+      sigilEl(s.glyph, pr.tier),
+      el('span', { class: 'sc-name', text: s.name }),
+      pr.goal === null
+        ? el('span', { class: 'sc-done', text: 'The Stone ✦' })
+        : el('span', { class: 'quest-bar' }, el('span', { class: 'quest-fill', style: { width: `${Math.min(100, ((pr.value - pr.from) / (pr.goal - pr.from)) * 100)}%` } })),
+    ]);
+  };
+  $('grimoire').replaceChildren(
+    el('p', { class: 'panel-hint center', text: 'Each sigil is transmuted through the alchemists’ Great Work as you play: from lead to silver to gold, and at last the Philosopher’s Stone.' }),
+    el('div', { class: 'tier-legend' }, SIGIL_TIERS.map((t, i) => el('span', { class: 'tl-item' }, [sigilEl(t.glyph, i + 1, '30px'), el('span', { text: t.short || t.name })]))),
+    ...SIGIL_GROUPS.flatMap(g => [
+      el('h3', { class: 'grimoire-section', text: g.name }),
+      el('p', { class: 'grimoire-sub', text: g.sub }),
+      el('div', { class: 'sigil-grid' }, SIGILS.filter(s => s.group === g.id).map(card)),
+    ]),
+  );
+}
+
+// A sigil's page: its lore and the four tiers of the Work.
+function sigilModal(s) {
+  const p = App.player;
+  const pr = Grimoire.progress(p, s);
+  openModal({
+    title: s.name,
+    body: el('div', { class: 'sigil-detail' }, [
+      sigilEl(s.glyph, pr.tier, '88px'),
+      el('p', { class: 'sigil-lore', text: s.lore }),
+      el('p', { class: 'muted', text: pr.tier ? `${SIGIL_TIERS[pr.tier - 1].name} · ${SIGIL_TIERS[pr.tier - 1].stage}` : 'Not yet inscribed' }),
+      el('div', { class: 'sigil-tiers' }, SIGIL_TIERS.map((t, i) => el('div', { class: `sigil-tier${i < pr.tier ? ' done' : ''}${i === pr.tier ? ' next' : ''}` }, [
+        sigilEl(s.glyph, i + 1, '30px'),
+        el('span', { class: 'st-text' }, [el('b', { text: t.short || t.name }), el('span', { text: s.text(s.goals[i]) })]),
+        el('span', { class: 'st-state', text: i < pr.tier ? '✓' : i === pr.tier ? `${U.fmtNum(pr.value)}/${U.fmtNum(s.goals[i])}` : `+${t.reward} ✨` }),
+      ]))),
+      s.best ? el('p', { class: 'muted', text: `Your best: ${U.fmtNum(pr.value)}` }) : null,
+    ]),
+    actions: [{ label: 'Close', primary: true }],
+  });
+}
+
 // Home: the Lucky Streak ladder and the Star Chest, side by side.
 function renderProgressRow() {
   const p = App.player;
@@ -604,6 +742,7 @@ function maybeQuestBonus() {
   const qs = Store.quests(p);
   if (qs.bonusClaimed || !qs.list.every(q => q.claimed)) return;
   qs.bonusClaimed = true;
+  p.stats.moonTasks++;
   const id = U.pick(Math.random, POWERUP_IDS);
   const reward = { stardust: 25, powerups: { [id]: 1 } };
   grant(p, reward);
@@ -631,6 +770,7 @@ $('forgeButton').addEventListener('click', openForge);
 $('shopButton').addEventListener('click', openShop);
 $('dustPill').addEventListener('click', openShop);
 $('themesButton').addEventListener('click', openThemes);
+$('grimoireStrip').addEventListener('click', () => { Sound.click(); openGrimoire(); });
 $('settingsButton').addEventListener('click', openSettings);
 $('fortuneButton').addEventListener('click', openFortune);
 $('livesPill').addEventListener('click', livesModal);
@@ -912,6 +1052,8 @@ function onLevelEnd(result) {
   p.stats.dropped += d('dropped');
   p.stats.spirits += d('freed');
   p.stats.bestCombo = Math.max(p.stats.bestCombo, result.bestCombo || 0);
+  p.stats.goldens += d('goldens');
+  p.stats.bestDrop = Math.max(p.stats.bestDrop, result.maxDrop || 0);
   App.reported = result;
   App.questStats = {
     orbs: d('popped') + d('dropped'), freed: d('freed'), golden: d('goldens'), powerups: d('powerupsUsed'),
@@ -919,7 +1061,11 @@ function onLevelEnd(result) {
   };
   Store.save();
   if (result.won) winModal(result);
-  else loseModal(result);
+  else {
+    loseModal(result);
+    const sigils = noteSigils();
+    if (sigils.length) setTimeout(() => sigilToast(sigils), 900);
+  }
   const done = Store.questProgress(p, App.questStats);
   if (done.length) setTimeout(() => { toast(`🌙 Moon task complete! Claim it on the home screen.`); Sound.chime(4); }, result.won ? 2200 : 600);
 }
@@ -954,6 +1100,7 @@ function winModal(result) {
   } else {
     p.stats.wins++;
     p.winStreak++;
+    if (cur.opts.difficulty === 'nightmare') p.stats.nightmare++;
     reward.stardust += 5 + result.stars * 4;
     const key = `${cur.opts.difficulty}|${cur.opts.code}`;
     p.forge[key] = Math.max(p.forge[key] || 0, result.score);
@@ -966,6 +1113,8 @@ function winModal(result) {
   // Festival collectibles are kept on a win.
   const blessed = App.fest && result.tokens && App.game.tokenMult > 1 && Store.useBlessing(p, App.fest);
   const festRow = App.fest && result.tokens ? festivalWinRow(p, App.fest, result.tokens, blessed) : null;
+  Store.noteFullMoon(p);
+  const sigilRow = sigilWinRow(noteSigils());
 
   let art = null;
   if (App.constellationWin) {
@@ -998,7 +1147,7 @@ function winModal(result) {
     title: headline,
     body: el('div', {}, [
       art, stars, score, newBest ? el('p', { class: 'new-best', text: '✦ New best! ✦' }) : null, lines,
-      el('p', { class: 'muted', style: { marginTop: '10px' }, text: 'Rewards' }), rewardChips(reward), streak, festRow, chest,
+      el('p', { class: 'muted', style: { marginTop: '10px' }, text: 'Rewards' }), rewardChips(reward), streak, festRow, sigilRow, chest,
       ahead ? el('p', { class: 'teaser', text: ahead }) : null,
     ]),
     actions,

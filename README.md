@@ -61,6 +61,7 @@ Installed copies update themselves: when a new version is live, a "New version r
   - collectibles fill a ten-step track of stardust and powerups. Its last step, at 500, keeps the festival's theme for good; after it, every 50 more pays a gift. Anyone can try the theme while the festival runs; afterwards it locks until the festival comes round again. The numbers live in `FESTIVAL_TRACK` and `FESTIVAL_RULES` (js/seasons.js); they were tuned so that about 5 wins on most days earns the theme in under two weeks.
 
   The real sky counts too. The moon in the background is drawn at tonight's phase. On the day either side of a full moon (an *esbat*, named Wolf Moon, Snow Moon…), and all month while the sun is in your own sign, wins pay +50% stardust each. To preview another day, add `?date=YYYY-MM-DD` to the address (e.g. `?date=2026-10-31` for Samhain).
+- **Grimoire.** A book of 16 sigils for long-term goals: totals (familiars freed, orbs popped, levels won, Full Moons conquered…), feats (best combo, biggest drop, longest streak, Nightmare Star Forge wins) and the sky's calendar (wins under different full moons, days in a row, festival themes kept). Each sigil is transmuted through the stages of the alchemists' Great Work: Lead (♄ nigredo), Silver (☽ albedo), Gold (☉ citrinitas) and the Philosopher's Stone (rubedo). Every tier pays stardust and shows on the win screen. A strip on the home screen points at the sigil nearest its next tier. Goals were tuned with the level bot and a model of a regular player: Lead in a first session, Silver in about three weeks, Gold in about three months and the Stone in about a year. Totals already kept before the Grimoire count, and the first visit shows them.
 - **Daily Fortune & horoscope.** Draw one tarot card a day for rewards that grow with your streak. A daily horoscope for your sign appears on the home screen.
 - **Constellations.** Each chapter's zodiac constellation is drawn into the sky while you play, sits behind that chapter on the Star Map, and draws itself in when you beat the Full Moon.
 - **Big screens.** On desktops and landscape tablets, side panels beside the game show the level goal, the constellation, today's reading and your Moon Tasks.
@@ -108,6 +109,7 @@ GitHub Actions runs all three on every pull request and every push to `main` (`.
 | `js/themes.js` | Theme definitions, including the festival themes |
 | `js/seasons.js` | Wheel of the Year festivals, moon phase, full moons and sun signs |
 | `js/storage.js` | Players, lives, stardust, powerups and daily rewards |
+| `js/grimoire.js` | Grimoire sigils, their tiers and goals |
 | `js/audio.js` | Synthesised sound effects and music (Web Audio, no files) |
 | `js/content.js` | Horoscopes, tarot fortunes, Moon Tasks and tutorial tips |
 | `js/constellations.js` | Zodiac constellation star patterns |

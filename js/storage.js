@@ -58,6 +58,16 @@ const Store = {
     p.festivals ??= {}; // per festival and year, e.g. 'yule-2026': { tokens, reached, greeted }
     p.themesOwned ??= []; // festival themes kept for good
     p.settings.festiveFx ??= true;
+    // Grimoire records (js/grimoire.js). p.sigils stays null until the first check.
+    p.stats.goldens ??= 0;
+    p.stats.bestDrop ??= 0;
+    p.stats.bestStreak ??= p.winStreak;
+    p.stats.bestDaily ??= p.daily.streak;
+    p.stats.moonTasks ??= 0;
+    p.stats.moons ??= 0;
+    p.stats.lastMoon ??= null;
+    p.stats.nightmare ??= 0;
+    p.sigils ??= null;
     return p;
   },
 
@@ -232,6 +242,17 @@ const Store = {
   // Base themes always; a festival theme once kept, or while its festival runs.
   themeAvailable(p, theme, fest) {
     return !theme.festival || p.themesOwned.includes(theme.id) || fest?.id === theme.festival;
+  },
+
+  // A win under a full moon: counts each full moon once (Moonstruck).
+  noteFullMoon(p, now = Seasons.now()) {
+    if (!Seasons.esbat(now)) return false;
+    const id = Seasons.lunation(now);
+    if (p.stats.lastMoon === id) return false;
+    p.stats.lastMoon = id;
+    p.stats.moons++;
+    this.save();
+    return true;
   },
 
   // ---- First win of the day ----

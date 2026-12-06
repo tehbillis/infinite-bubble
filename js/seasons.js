@@ -177,6 +177,11 @@ const Seasons = {
     return (((days / SYNODIC_MONTH) % 1) + 1) % 1;
   },
 
+  // Which lunation (new moon to new moon) `now` falls in, counted from NEW_MOON_REF.
+  lunation(now = this.now()) {
+    return Math.floor((now.getTime() - NEW_MOON_REF) / DAY_MS / SYNODIC_MONTH);
+  },
+
   // A full-moon esbat: the day either side of the full moon.
   esbat(now = this.now()) {
     if (Math.abs(this.moonPhase(now) - 0.5) > 1 / SYNODIC_MONTH) return null;
