@@ -308,7 +308,8 @@ function livesModal() {
   const timer = el('p', { class: 'muted' });
   const tick = () => { timer.textContent = p.lives >= CONFIG.MAX_LIVES ? 'Your lives are full!' : `Next life in ${U.fmtClock(Store.msToNextLife(p))}`; };
   tick();
-  const iv = setInterval(() => { if (modalOpen()) tick(); else clearInterval(iv); }, 1000);
+  // Tick only while this modal's own text is on screen (another modal may replace it).
+  const iv = setInterval(() => { if (timer.isConnected) tick(); else clearInterval(iv); }, 1000);
   openModal({
     title: 'Lives',
     body: el('div', {}, [
@@ -331,8 +332,10 @@ function outOfLives(retry) {
     if (p.lives > 0) { closeModal(); toast('A life has returned! 💜'); retry?.(); return; }
     timer.textContent = U.fmtClock(Store.msToNextLife(p));
   };
+  // Only while this modal is showing: a stale tick must never close another
+  // modal or restart a level the player has already started.
+  const iv = setInterval(() => { if (timer.isConnected) tick(); else clearInterval(iv); }, 1000);
   tick();
-  const iv = setInterval(() => { if (modalOpen()) tick(); else clearInterval(iv); }, 1000);
   openModal({
     title: 'Out of lives',
     body: el('div', {}, [
@@ -373,6 +376,7 @@ function startLevel(level) {
   $('hudTitle').textContent = App.current.mode === 'campaign' ? `${App.current.n} · ${level.title}` : `Forge · ${level.title}`;
   const meterStart = p.winStreak >= 4 ? 0.99 : p.winStreak >= 2 ? 0.5 : 0;
   App.reported = null;
+  lastHud = {}; // the HUD diffs against the previous update: not the last level's
   App.game.start(level, { meterStart, holdIntro: true });
   Sky.setConstellation(App.current.mode === 'campaign' ? level.sign.id : null);
   renderPowerbar();
@@ -566,6 +570,7 @@ function winModal(result) {
     reward.stardust += 5 + result.stars * 4;
     const key = `${cur.opts.difficulty}|${cur.opts.code}`;
     p.forge[key] = Math.max(p.forge[key] || 0, result.score);
+    Store.save();
   }
   grant(p, reward);
 
@@ -606,7 +611,7 @@ function winModal(result) {
   const count = now => {
     const k = Math.min(1, (now - t0) / 900);
     score.textContent = U.fmtNum(result.score * U.easeOutCubic(k));
-    if (k < 1 && modalOpen()) requestAnimationFrame(count);
+    if (k < 1 && score.isConnected) requestAnimationFrame(count);
   };
   requestAnimationFrame(count);
   Sky.excitement = 2;

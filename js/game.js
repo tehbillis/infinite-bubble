@@ -57,6 +57,7 @@ class Game {
     this.board.shadeClock = 0;
     this.eclipse = false; // the sky is dark until the sun orb is freed
     this.sinceEclipse = 0;
+    this.sunFreed = false;
     this.proj = null;
     this.pops = [];
     this.falls = [];
@@ -536,7 +537,10 @@ class Game {
 
     // Eclipse: every few casts the sky goes dark until the sun orb is freed.
     if (this.level.eclipseEvery) {
-      if (this.eclipse && !board.count(o => o.sun)) this.endEclipse();
+      if (this.eclipse && !board.count(o => o.sun)) {
+  // Freed by the player ends it; lost to stone or nightshade moves it.
+  if (this.sunFreed) this.endEclipse(); else if (!this.placeSun()) this.endEclipse();
+}
       else if (!this.eclipse && ++this.sinceEclipse >= this.level.eclipseEvery && !this.objectiveMet()) this.startEclipse();
     }
 
@@ -648,15 +652,21 @@ class Game {
     Sound.powerup();
   }
 
-  startEclipse() {
+  // Put the sun on a plain orb near the bottom, so it can be reached and its
+  // colour read in the dark (not veiled, thorned, shelled or on a timer).
+  placeSun() {
     const off = this.offsetY();
-    const pool = this.board.cells().filter(([r, , o]) => o.kind === 'n' && o.color >= 0 && !o.lock && !o.crystal && this.board.y(r) + off > GRID.R);
-    if (!pool.length) return;
-    // Prefer an orb near the bottom so the sun is within reach.
+    const pool = this.board.cells().filter(([r, , o]) => o.kind === 'n' && o.color >= 0 && !o.lock && !o.crystal && !o.veil && !o.timer && this.board.y(r) + off > GRID.R);
+    if (!pool.length) return false;
     const low = Math.max(...pool.map(([r]) => r));
-    const near = pool.filter(([r]) => r >= low - 3);
-    U.pick(Math.random, near)[2].sun = true;
+    U.pick(Math.random, pool.filter(([r]) => r >= low - 3))[2].sun = true;
+    return true;
+  }
+
+  startEclipse() {
+    if (!this.placeSun()) return;
     this.eclipse = true;
+    this.sunFreed = false;
     this.sinceEclipse = 0;
     this.showBanner('Eclipse!', 1, '#ffb347');
     Sound.descend();
@@ -681,7 +691,7 @@ class Game {
       this.floatText(x, y - 30, `+${HOURGLASS_BONUS} casts ⏳`, '#ffe9a0', 18);
       Sound.coin();
     }
-    o.sun = false; // the eclipse check at the end of the cast sees it's gone
+    if (o.sun) { o.sun = false; this.sunFreed = true; } // the end-of-cast eclipse check sees it
   }
 
   // Jiggle orbs near an impact.
