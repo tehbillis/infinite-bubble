@@ -106,6 +106,10 @@ const CONFIG = {
   EXTRA_SHOTS: 5,
   START_GIFT: { stardust: 60, powerups: { comet: 1, bomb: 1, prism: 2, crystal: 2 } },
   METER_GOAL: 30, // orbs cleared to fill the Cosmic Meter
+  // Lucky Streak: consecutive wins pre-charge the Cosmic Meter, by tier (0-3).
+  STREAK_METER: [0, 0.25, 0.5, 0.99],
+  STAR_CHEST: 15, // campaign stars that fill a Star Chest
+  FIRST_WIN_BONUS: 25, // stardust for the first win of each day
 };
 
 if (typeof module !== 'undefined') module.exports = { U, CONFIG };

@@ -94,6 +94,28 @@ function bump(id) {
   n.classList.add('bump');
 }
 
+// Little icons fly from `from` into a counter (the stardust pill), which bumps
+// as they land. Positions are read now, so the source may re-render at once.
+function flyRewards(from, toId, icon = '✨', count = 7) {
+  const to = $(toId);
+  if (!from?.isConnected || !to || to.closest('[hidden]') || U.reducedMotion() || !from.animate) return;
+  const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+  const x0 = a.left + a.width / 2, y0 = a.top + a.height / 2, x1 = b.left + 20, y1 = b.top + b.height / 2;
+  for (let i = 0; i < count; i++) {
+    const s = el('span', { class: 'fly', 'aria-hidden': 'true', text: icon });
+    document.body.append(s);
+    const mx = x0 + (Math.random() - 0.5) * 120, my = y0 - 30 - Math.random() * 70;
+    s.animate([
+      { transform: `translate(${x0}px, ${y0}px) scale(0.4)`, opacity: 0 },
+      { transform: `translate(${mx}px, ${my}px) scale(1.25)`, opacity: 1, offset: 0.35 },
+      { transform: `translate(${x1}px, ${y1}px) scale(0.6)`, opacity: 0.9 },
+    ], { duration: 650 + i * 45, delay: i * 35, easing: 'cubic-bezier(.45, 0, .65, 1)', fill: 'backwards' }).onfinish = () => {
+      s.remove();
+      if (i === count - 1) { bump(toId); Sound.coin(); }
+    };
+  }
+}
+
 // The calibration bot (Levels.generate) can take a noticeable moment on a
 // phone, so previews draw the board at once from the cheap generator and run
 // the bot after input settles. One pending job at a time: newer requests win.
@@ -133,16 +155,37 @@ function forfeitLevel(p) {
 function rewardChips(r) {
   const out = [];
   if (r.stardust) out.push(el('span', { class: 'reward-chip', text: `✨ +${r.stardust}` }));
+  if (r.firstWin) out.push(el('span', { class: 'reward-chip bonus', text: `🌅 First win today +${r.firstWin} ✨` }));
   for (const [id, n] of Object.entries(r.powerups || {})) if (n) out.push(el('span', { class: 'reward-chip', text: `${POWERUPS[id].icon} ${POWERUPS[id].name} ×${n}` }));
-  if (r.lives) out.push(el('span', { class: 'reward-chip', text: `💜 +${r.lives} life` }));
+  if (r.lives) out.push(el('span', { class: 'reward-chip', text: `💜 +${r.lives} ${r.lives === 1 ? 'life' : 'lives'}` }));
   out.forEach((c, i) => { c.style.animationDelay = `${0.3 + i * 0.15}s`; });
   return el('div', {}, out);
 }
 
 function grant(p, r) {
   if (r.stardust) Store.earn(p, r.stardust);
+  if (r.firstWin) Store.earn(p, r.firstWin);
   for (const [id, n] of Object.entries(r.powerups || {})) if (n) Store.givePowerup(p, id, n);
   if (r.lives) { Store.refreshLives(p); p.lives = Math.min(CONFIG.MAX_LIVES, p.lives + r.lives); Store.save(); }
+}
+
+// Open a full Star Chest and pay it out. Returns the reward, or null.
+function openStarChest(p) {
+  const nth = Store.openChest(p);
+  if (!nth) return null;
+  const reward = starChestReward(nth);
+  grant(p, reward);
+  Sound.powerup();
+  Sound.coin(2);
+  Haptics.buzz([20, 40, 60]);
+  return reward;
+}
+
+const STREAK_TEXT = ['Win a level to start a streak', 'Next level: Cosmic Meter ¼ full', 'Next level: Cosmic Meter ½ full', 'Next level: Cosmic Charge almost ready'];
+
+// Three flames, lit up to the Lucky Streak tier.
+function flamesEl(tier) {
+  return el('span', { class: 'flames', 'aria-hidden': 'true' }, [1, 2, 3].map(i => el('i', { class: i <= tier ? 'lit' : '', text: '🔥' })));
 }
 
 function applyPlayerSettings() {
@@ -272,15 +315,57 @@ function renderHome() {
   $('horoscope').replaceChildren(
     el('div', { class: 'horo-head' }, [avatarEl(p.sign), el('div', {}, [el('p', { class: 'horo-title', text: `${sign.name} · Today's reading` }), el('p', { class: 'horo-date', text: date })])]),
     el('p', { class: 'horo-text', text: h.text }),
-    el('div', { class: 'horo-facts' }, [el('span', { text: `Mood: ${h.mood}` }), el('span', { text: `Lucky orb: ${h.lucky}` }), el('span', { text: `Lucky number: ${h.number}` })]),
+    el('div', { class: 'horo-facts' }, [el('span', { text: `🌙 ${h.mood}` }), el('span', { text: `🔮 ${h.lucky} orb` }), el('span', { text: `🎲 lucky ${h.number}` })]),
   );
   const lp = Levels.campaign(p.unlocked);
   $('playSub').textContent = `Level ${p.unlocked} · ${lp.title}`;
   // Levels past the pre-baked table calibrate on the device: do it now, idle, so Play is instant.
   if (Levels.generate(lp, { calibrate: false }).estimated) Calibration.later(lp, () => {}, 400);
   $('fortuneBadge').hidden = !Store.dailyAvailable(p);
+  const bonus = $('playBonus');
+  bonus.hidden = !Store.firstWinAvailable(p);
+  bonus.textContent = `🌅 First win +${CONFIG.FIRST_WIN_BONUS} ✨`;
+  renderProgressRow();
   renderQuests();
   Sky.setConstellation(sign.id);
+}
+
+// Home: the Lucky Streak ladder and the Star Chest, side by side.
+function renderProgressRow() {
+  const p = App.player;
+  const tier = Store.streakTier(p);
+  const chest = Store.chest(p);
+  const streakCard = el('div', { class: `prog-card${tier ? ' hot' : ''}` }, [
+    el('p', { class: 'prog-title' }, ['Lucky Streak', flamesEl(tier)]),
+    el('p', { class: 'prog-sub', text: tier >= 3 ? `×${p.winStreak} wins! ${STREAK_TEXT[3]}` : STREAK_TEXT[tier] }),
+  ]);
+  const chestCard = el('div', { class: `prog-card chest${chest.ready ? ' ready' : ''}` }, [
+    el('p', { class: 'prog-title' }, [el('span', { class: 'chest-icon', 'aria-hidden': 'true', text: '🎁' }), 'Star Chest']),
+    chest.ready
+      ? el('button', { type: 'button', class: 'btn btn-small btn-primary', onclick: homeChest }, 'Open! ✦')
+      : el('div', { class: 'chest-meter' }, [
+        el('div', { class: 'quest-bar' }, el('div', { class: 'quest-fill', style: { width: `${(chest.have / chest.goal) * 100}%` } })),
+        el('span', { class: 'prog-sub', text: `${chest.have}/${chest.goal} ★` }),
+      ]),
+  ]);
+  $('progressRow').replaceChildren(streakCard, chestCard);
+}
+
+function homeChest(e) {
+  const p = App.player;
+  const reward = openStarChest(p);
+  if (!reward) return;
+  flyRewards(e.currentTarget, 'dustPill', '✨', 10);
+  openModal({
+    title: reward.big ? 'Grand Star Chest!' : 'Star Chest',
+    body: el('div', {}, [
+      el('p', { class: 'chest-burst', 'aria-hidden': 'true', text: '🎁' }),
+      el('p', { text: reward.big ? 'Every third chest overflows. Look at all this:' : `${CONFIG.STAR_CHEST} stars gathered. The chest creaks open:` }),
+      rewardChips(reward),
+    ]),
+    actions: [{ label: 'Wonderful ✦', primary: true, onClick: renderHome }],
+    onClose: renderHome,
+  });
 }
 
 function renderQuests() {
@@ -300,7 +385,7 @@ function renderQuests() {
         ? el('span', { class: 'quest-done', text: '✓' })
         : el('button', {
           type: 'button', class: `btn btn-small ${complete ? 'btn-primary' : 'btn-ghost'}`, disabled: !complete,
-          onclick: () => { q.claimed = true; grant(p, { stardust: reward }); Sound.coin(); Sound.powerup(); toast(`✨ +${reward} stardust`); maybeQuestBonus(); renderHome(); },
+          onclick: e => { q.claimed = true; grant(p, { stardust: reward }); Sound.powerup(); flyRewards(e.currentTarget, 'dustPill'); toast(`✨ +${reward} stardust`); maybeQuestBonus(); renderHome(); },
         }, complete ? `Claim ${reward}✨` : `${q.progress}/${q.goal}`),
     ]);
   });
@@ -421,7 +506,7 @@ function startLevel(level) {
   const p = App.player;
   showScreen('gameScreen');
   $('hudTitle').textContent = App.current.mode === 'campaign' ? `${App.current.n} · ${level.title}` : `Forge · ${level.title}`;
-  const meterStart = p.winStreak >= 4 ? 0.99 : p.winStreak >= 2 ? 0.5 : 0;
+  const meterStart = CONFIG.STREAK_METER[Store.streakTier(p)];
   App.reported = null;
   lastHud = {}; // the HUD diffs against the previous update: not the last level's
   App.game.start(level, { meterStart, holdIntro: true });
@@ -474,7 +559,8 @@ function showIntro(level) {
     el('p', { text: level.title }),
     el('p', { class: 'intro-goal', text: `${goal} in ${level.shots} casts` }),
   ];
-  if (p.winStreak >= 2) children.push(el('p', { class: 'intro-goal', text: `🔥 Lucky streak ×${p.winStreak}: Cosmic Meter boosted!` }));
+  const tier = Store.streakTier(p);
+  if (tier) children.push(el('p', { class: 'intro-streak' }, [flamesEl(tier), ` Lucky Streak ×${p.winStreak}: ${['', 'Cosmic Meter ¼ full', 'Cosmic Meter ½ full', 'Cosmic Charge almost ready'][tier]}`]));
   if (tipEntry) {
     const [id, tip] = tipEntry;
     p.tips[id] = true;
@@ -541,19 +627,50 @@ function onPowerTap(id) {
   }
 }
 
+// The HUD score counts up to the real score rather than jumping to it.
+const ScoreTicker = {
+  shown: 0, target: 0, raf: 0,
+  set(v, instant = false) {
+    if (v > this.target + 50 && !instant) bump('hudScore');
+    this.target = v;
+    if (instant || U.reducedMotion()) { this.shown = v; this.render(); return; }
+    if (!this.raf) this.raf = requestAnimationFrame(() => this.step());
+  },
+  step() {
+    this.raf = 0;
+    const d = this.target - this.shown;
+    this.shown = Math.abs(d) < 2 ? this.target : this.shown + d * 0.18 + Math.sign(d);
+    this.render();
+    if (this.shown !== this.target) this.raf = requestAnimationFrame(() => this.step());
+  },
+  render() { $('hudScore').textContent = U.fmtNum(this.shown); },
+};
+
 // HUD updates from the game.
 let lastHud = {};
 function updateHud(s) {
   const p = App.player;
   const theme = getTheme(p.theme);
-  $('hudScore').textContent = U.fmtNum(s.score);
+  const fresh = lastHud.score === undefined; // the first update of a level
+  ScoreTicker.set(s.score, fresh);
   const [, s2, s3] = s.starScores;
   $('scoreFill').style.width = `${Math.min(100, (s.score / s3) * 100)}%`;
   const st2 = document.querySelector('.score-star.s2'), st3 = document.querySelector('.score-star.s3');
   st2.style.left = `${(s2 / s3) * 100}%`;
   st3.style.left = '97%';
-  st2.classList.toggle('lit', s.score >= s2);
-  st3.classList.toggle('lit', s.score >= s3);
+  // Crossing a star line mid-level is its own little moment.
+  for (const [star, line, n] of [[st2, s2, 2], [st3, s3, 3]]) {
+    const lit = s.score >= line;
+    if (lit && !fresh && !star.classList.contains('lit')) {
+      star.classList.remove('earned');
+      void star.offsetWidth;
+      star.classList.add('earned');
+      Sound.starEarned(n);
+      Haptics.buzz(15);
+      $('announcer').textContent = `${n} stars reached`;
+    }
+    star.classList.toggle('lit', lit);
+  }
   const goal = $('hudGoal');
   let text = s.objective === 'rescue' ? `${theme.spirit.glyph} ${s.spiritsLeft} to free` : `${s.orbsLeft} orbs left`;
   if (s.descendIn > 0 && s.descendIn <= 2) text = `Veil in ${s.descendIn}!`;
@@ -592,9 +709,13 @@ function winModal(result) {
   const cur = App.current;
   const reward = { stardust: result.stardust || 0, powerups: {} };
   let headline = 'Victory!';
+  let newBest = false, chestBefore = 0;
+  if (Store.claimFirstWin(p)) reward.firstWin = CONFIG.FIRST_WIN_BONUS;
   if (cur.mode === 'campaign') {
     const before = p.levels[cur.n];
+    chestBefore = Store.chest(p).have;
     const info = Store.recordWin(p, cur.n, result.stars, result.score);
+    newBest = !info.first && info.newBest;
     if (info.first) {
       reward.stardust += 10 + result.stars * 5;
       if (cur.n % 10 === 0) {
@@ -627,13 +748,17 @@ function winModal(result) {
   }
   const stars = el('div', { class: 'stars-row' }, [0, 1, 2].map(() => el('span', { class: 'big-star', text: '★' })));
   const score = el('p', { class: 'result-score', text: '0' });
-  const lines = el('div', { class: 'result-lines' }, [
-    el('div', { class: 'result-line' }, ['Orbs popped', el('b', { text: U.fmtNum(result.popped) })]),
-    el('div', { class: 'result-line' }, ['Orbs dropped', el('b', { text: U.fmtNum(result.dropped) })]),
-    result.freed ? el('div', { class: 'result-line' }, [`${theme.spirit.glyph} Familiars freed`, el('b', { text: String(result.freed) })]) : null,
-    result.bestCombo >= 2 ? el('div', { class: 'result-line' }, ['Best combo', el('b', { text: `×${result.bestCombo}` })]) : null,
-    result.skillShots ? el('div', { class: 'result-line' }, ['🎯 Skill shots', el('b', { text: String(result.skillShots) })]) : null,
+  const stat = (value, label) => el('div', { class: 'stat' }, [el('b', { text: value }), el('span', { text: label })]);
+  const lines = el('div', { class: 'stat-grid' }, [
+    stat(U.fmtNum(result.popped), 'popped'),
+    stat(U.fmtNum(result.dropped), 'dropped'),
+    result.freed ? stat(`${result.freed} ${theme.spirit.glyph}`, 'freed') : null,
+    result.bestCombo >= 2 ? stat(`×${result.bestCombo}`, 'best combo') : null,
+    result.skillShots ? stat(`🎯 ${result.skillShots}`, 'skill shots') : null,
   ]);
+  const chest = cur.mode === 'campaign' ? winChestRow(p, chestBefore) : null;
+  const ahead = cur.mode === 'campaign' && cur.n + 1 >= p.unlocked ? teaser(cur.n + 1) : null; // not on replays
+  const streak = p.winStreak >= 1 ? el('p', { class: 'win-streak' }, [flamesEl(Store.streakTier(p)), ` Lucky Streak ×${p.winStreak}`]) : null;
   const actions = cur.mode === 'campaign'
     ? [{ label: 'Star Map', onClick: openMap }, { label: `Level ${cur.n + 1} ▶`, primary: true, onClick: () => startCampaign(cur.n + 1) }]
     : [
@@ -644,7 +769,11 @@ function winModal(result) {
     ];
   openModal({
     title: headline,
-    body: el('div', {}, [art, stars, score, lines, el('p', { class: 'muted', style: { marginTop: '10px' }, text: 'Rewards' }), rewardChips(reward)]),
+    body: el('div', {}, [
+      art, stars, score, newBest ? el('p', { class: 'new-best', text: '✦ New best! ✦' }) : null, lines,
+      el('p', { class: 'muted', style: { marginTop: '10px' }, text: 'Rewards' }), rewardChips(reward), streak, chest,
+      ahead ? el('p', { class: 'teaser', text: ahead }) : null,
+    ]),
     actions,
     dismissable: false,
   });
@@ -662,6 +791,53 @@ function winModal(result) {
   Sky.excitement = 2;
 }
 
+// A line on the win screen about what is coming, to pull towards the next level.
+function teaser(next) {
+  const soon = OBSTACLES.find(o => o.from >= next && o.from < next + 5);
+  if (soon) return soon.from === next ? '✨ Something new appears in the next level…' : `✨ Something new appears at level ${soon.from}…`;
+  const away = Math.ceil(next / 10) * 10 - (next - 1); // levels until the boss, counting it
+  if (away === 1) return '🌕 Next up: the Full Moon!';
+  if (away <= 3) return `🌕 The Full Moon rises in ${away} levels`;
+  if (next % 5 === 0) return '🎁 A gift waits at the next level';
+  return null;
+}
+
+// The Star Chest bar on the win screen: it fills with the stars just won, and
+// a full chest opens right there.
+function winChestRow(p, before) {
+  const chest = Store.chest(p);
+  const pct = n => `${(Math.min(n, chest.goal) / chest.goal) * 100}%`;
+  const fill = el('div', { class: 'quest-fill', style: { width: pct(before) } });
+  const count = el('span', { class: 'chest-count', text: `${Math.min(before, chest.goal)}/${chest.goal} ★` });
+  const row = el('div', { class: 'chest-row' }, [
+    el('span', { class: 'chest-icon', 'aria-hidden': 'true', text: '🎁' }),
+    el('div', { class: 'chest-main' }, [el('p', { class: 'chest-title', text: 'Star Chest' }), el('div', { class: 'quest-bar' }, fill)]),
+    count,
+  ]);
+  if (chest.have === before && !chest.ready) return row;
+  setTimeout(() => {
+    if (!row.isConnected) return;
+    fill.style.width = pct(chest.have);
+    count.textContent = `${Math.min(chest.have, chest.goal)}/${chest.goal} ★`;
+    if (!chest.ready) return;
+    row.classList.add('ready');
+    Sound.chime(4);
+    count.replaceWith(el('button', {
+      type: 'button', class: 'btn btn-small btn-primary',
+      onclick: () => {
+        const reward = openStarChest(p);
+        if (!reward) return;
+        row.classList.remove('ready');
+        row.replaceChildren(el('div', { class: 'chest-opened' }, [
+          el('p', { class: 'chest-title', text: reward.big ? '🎁 Grand Star Chest opened!' : '🎁 Star Chest opened!' }),
+          rewardChips(reward),
+        ]));
+      },
+    }, 'Open! ✦'));
+  }, 1500);
+  return row;
+}
+
 function loseModal(result) {
   const p = App.player;
   App.game.paused = false;
@@ -672,17 +848,24 @@ function loseModal(result) {
     ? `Only ${result.spiritsLeft} ${result.spiritsLeft === 1 ? 'familiar' : theme.spirit.name} left to free ${theme.spirit.glyph}`
     : `Only ${result.orbsLeft} ${result.orbsLeft === 1 ? 'orb' : 'orbs'} left!`;
   const extra = result.reason === 'danger' ? 'Banish the lowest rows and get 3 more casts' : `Get ${CONFIG.EXTRA_SHOTS} more casts`;
+  // How far they got, as a bar, once it is far enough to be worth seeing.
+  const done = App.game.level.objective === 'rescue'
+    ? 1 - result.spiritsLeft / Math.max(1, result.spiritsTotal)
+    : 1 - result.orbsLeft / Math.max(1, result.orbsTotal);
+  const pct = Math.round(U.clamp(done, 0, 1) * 100);
   openModal({
     title: 'So close!',
     body: el('div', {}, [
       el('p', { text: why }),
       el('p', { class: 'near-miss', text: left }),
+      pct >= 40 ? el('div', { class: 'near-bar', 'aria-label': `${pct}% done` }, [el('div', { class: 'near-fill', style: { width: `${pct}%` } }), el('span', { text: `${pct}% done` })]) : null,
+      p.winStreak >= 1 ? el('p', { class: 'streak-warn' }, [flamesEl(Store.streakTier(p)), ` Give up and your ×${p.winStreak} Lucky Streak ends`]) : null,
       el('p', { class: 'muted', style: { marginTop: '8px' }, text: `${extra} for ${price} ✨? You have ${U.fmtNum(p.stardust)} ✨.` }),
     ]),
     dismissable: false,
     actions: [
       { label: 'Give up', onClick: () => failLevel() },
-      { label: `Keep going · ${price} ✨`, primary: true, disabled: p.stardust < price, onClick: () => { Store.spend(p, price); App.game.continueGame(result.reason); } },
+      { label: ['Keep going', el('small', { class: 'btn-sub', text: `${price} ✨` })], primary: true, disabled: p.stardust < price, onClick: () => { Store.spend(p, price); App.game.continueGame(result.reason); } },
     ],
   });
 }
@@ -1158,6 +1341,7 @@ function openFortune() {
       $('fortuneBadge').hidden = true;
       setTimeout(() => {
         Sound.powerup();
+        flyRewards(node, 'dustPill');
         result.replaceChildren(
           el('p', { style: { fontFamily: 'var(--serif)', color: 'var(--accent)', fontSize: '1.15rem' }, text: card.name }),
           el('p', { class: 'muted', text: card.meaning }),

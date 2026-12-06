@@ -32,7 +32,9 @@ class Game {
     this.combo = 0;
     this.bestCombo = 0;
     this.meter = opts.meterStart || 0;
+    this.meterShown = this.meter; // the arc eases toward the meter
     this.spiritsTotal = level.spirits;
+    this.orbsTotal = this.board.count();
     this.freed = 0;
     this.stardust = 0;
     this.popped = 0;
@@ -65,6 +67,9 @@ class Game {
     this.texts = [];
     this.banner = null;
     this.shake = 0;
+    this.slowmo = 0; // hit-stop: time runs slow for a beat after a big clear
+    this.comboAnim = 0;
+    this.warnedDanger = false;
     this.descendAnim = 0;
     this.usedShot = false;
     this.continues = 0;
@@ -366,6 +371,7 @@ class Game {
       popped = board.cells().filter(([rr, cc]) => Math.hypot(board.x(rr, cc) - originX, board.y(rr) + off - originY) <= GRID.D * 2.25).map(([rr, cc]) => [rr, cc]);
       Sound.boom();
       Haptics.buzz([30, 20, 40]);
+      this.slowmo = 0.14;
       this.shake = 16;
       this.parts.push({ type: 'ring', x: originX, y: originY, r0: 10, r1: GRID.D * 3.2, life: 0.5, max: 0.5, color: '#fff3c0', width: 10 });
       this.parts.push({ type: 'flash', life: 0.25, max: 0.25, color: '#fff6d8' });
@@ -449,7 +455,11 @@ class Game {
 
     const cleared = poppedCount + droppedCount;
     const success = poppedCount > 0;
-    if (success) this.combo++; else this.combo = 0;
+    if (!success && this.combo >= 3) {
+      this.floatText(this.shooterX + 102, this.H - 96, 'Combo lost', '#bdb6cf', 14);
+      Sound.tone({ freq: 520, slide: 0.5, dur: 0.25, vol: 0.08, type: 'triangle' });
+    }
+    if (success) { this.combo++; if (this.combo >= 2) this.comboAnim = 1; } else this.combo = 0;
     this.bestCombo = Math.max(this.bestCombo, this.combo);
     const mult = Scoring.combo(this.combo);
     const freedNow = this.freed - before.freed;
@@ -472,6 +482,7 @@ class Game {
       Sound.praise();
       Haptics.buzz([15, 30, 15]);
     } else if (tier >= 0) {
+      if (tier >= 1) this.slowmo = 0.06 + tier * 0.035;
       this.showBanner(this.theme.praise[tier], tier);
       Sky.excitement = 0.4 + tier * 0.25;
       Sound.praise();
@@ -704,6 +715,13 @@ class Game {
     return low >= 0 && this.board.y(low) + this.offsetY() + GRID.R > this.dangerY;
   }
 
+  // 0 while the lowest orbs are three rows or more above the danger line, 1 on it.
+  dangerCloseness(off) {
+    if (this.level.layout === 'reveal') return 0;
+    const low = this.board.lowestRow();
+    return low >= 0 ? U.clamp(1 - (this.dangerY - (this.board.y(low) + off + GRID.R)) / (GRID.RH * 3), 0, 1) : 0;
+  }
+
   // ---------- End of level ----------
   checkEnd() {
     this.aim.trace = null;
@@ -720,6 +738,10 @@ class Game {
     if (this.shots <= 0 && !this.loaded) return this.lose('shots');
     this.refreshShotColors();
     this.phase = 'aim';
+    // The sky is a row from the line: a heartbeat, every cast it stays there.
+    const close = this.dangerCloseness(this.offsetY()) >= 0.6;
+    if (close) { Sound.heartbeat(); if (!this.warnedDanger) Haptics.buzz([20, 120, 20]); }
+    this.warnedDanger = close;
     if (this.level.objective === 'rescue' && this.spiritsTotal - this.freed === 1 && !this.saidOneLeft) {
       this.saidOneLeft = true;
       this.showBanner('One left!', 1, '#ffffff');
@@ -790,7 +812,8 @@ class Game {
     return {
       popped: this.popped, dropped: this.dropped, freed: this.freed, bestCombo: this.bestCombo,
       maxDrop: this.maxDrop, goldens: this.goldens, powerupsUsed: this.powerupsUsed,
-      spiritsLeft: this.spiritsTotal - this.freed, orbsLeft: this.board.count(),
+      spiritsLeft: this.spiritsTotal - this.freed, spiritsTotal: this.spiritsTotal,
+      orbsLeft: this.board.count(), orbsTotal: this.orbsTotal,
     };
   }
 
@@ -926,6 +949,8 @@ class Game {
       this.drawnPaused = true;
     } else {
       this.drawnPaused = false;
+      // Hit-stop: a big clear holds for a beat so it lands with weight.
+      if (this.slowmo > 0) { this.slowmo -= dt; dt *= 0.3; }
       this.update(dt);
     }
     this.draw();
@@ -973,6 +998,8 @@ class Game {
     this.descendAnim += (0 - this.descendAnim) * Math.min(1, dt * 7);
     this.shake = Math.max(0, this.shake - dt * 30);
     if (this.swapAnim) this.swapAnim = Math.max(0, this.swapAnim - dt * 5);
+    if (this.comboAnim) this.comboAnim = Math.max(0, this.comboAnim - dt * 3);
+    this.meterShown += (this.meter - this.meterShown) * Math.min(1, dt * 6);
 
     // Orb springs & pop-in.
     this.board.eachCell((r, c, o) => {
@@ -993,6 +1020,7 @@ class Game {
         const col = this.orbColor(p.o);
         this.burst(p.x, p.y, col, 9, 220);
         this.parts.push({ type: 'ring', x: p.x, y: p.y, r0: GRID.R * 0.6, r1: GRID.R * 2.1, life: 0.35, max: 0.35, color: col, width: 4 });
+        this.parts.push({ type: 'pop', x: p.x, y: p.y, life: 0.13, max: 0.13 });
         Sound.pop(p.i, this.combo);
         if (p.i % 3 === 0) Haptics.buzz(5);
       }
@@ -1071,6 +1099,21 @@ class Game {
       g.drawImage(s.canvas, x - size / 2, y - size / 2, size, size);
     }
     if (alpha !== 1) g.globalAlpha = 1;
+  }
+
+  // A sprite stretched by `along` in the direction `angle` and by `across`
+  // at right angles to it. The art itself stays upright.
+  drawStretched(key, x, y, scale, angle, along, across) {
+    const s = Sprites.get(this.theme, key);
+    const size = (s.canvas.width / (this.scale * this.dpr)) * scale;
+    const g = this.ctx;
+    g.save();
+    g.translate(x, y);
+    g.rotate(angle);
+    g.scale(along, across);
+    g.rotate(-angle);
+    g.drawImage(s.canvas, -size / 2, -size / 2, size, size);
+    g.restore();
   }
 
   drawOrb(o, x, y, scale = 1, alpha = 1, rot = 0) {
@@ -1255,9 +1298,8 @@ class Game {
     const board = this.board;
 
     // Danger line.
+    const closeness = this.dangerCloseness(off);
     if (this.level.layout !== 'reveal') {
-      const low = board.lowestRow();
-      const closeness = low >= 0 ? U.clamp(1 - (this.dangerY - (board.y(low) + off + GRID.R)) / (GRID.RH * 3), 0, 1) : 0;
       g.save();
       g.strokeStyle = closeness > 0 ? this.theme.ui.danger : 'rgba(255,255,255,0.18)';
       g.globalAlpha = 0.35 + closeness * 0.5 * (0.6 + 0.4 * Math.sin(this.t * 8));
@@ -1363,7 +1405,12 @@ class Game {
         g.fill();
       });
       g.globalAlpha = 1;
-      this.drawOrb(p.kind === 'n' ? { kind: 'n', color: p.color } : { kind: p.kind }, p.x, p.y, p.kind === 'comet' ? 1.3 : 1);
+      // Stretched along its flight, so it reads as fast.
+      const prev = p.trail[p.trail.length - 3];
+      const ang = prev ? Math.atan2(p.y - prev.y, p.x - prev.x) : -Math.PI / 2;
+      const key = Sprites.orbKey(p.kind === 'n' ? { kind: 'n', color: p.color } : { kind: p.kind });
+      if (p.kind === 'comet') this.drawStretched(key, p.x, p.y, 1.3, ang, 1.45, 0.8);
+      else this.drawStretched(key, p.x, p.y, 1, ang, 1.2, 0.86);
     }
 
     // Pops.
@@ -1381,15 +1428,21 @@ class Game {
     // Floating texts.
     g.textAlign = 'center';
     g.textBaseline = 'middle';
+    g.lineWidth = 4;
+    g.strokeStyle = 'rgba(20,0,40,0.7)';
     for (const t of this.texts) {
-      const k = t.life / t.max;
+      const k = t.life / t.max, age = t.max - t.life;
+      // Each one pops in with a little overshoot, then drifts and fades.
+      const pop = age < 0.18 ? U.easeOutBack(age / 0.18) : 1;
       g.globalAlpha = Math.min(1, k * 2);
       g.font = `800 ${t.size}px Nunito, system-ui, sans-serif`;
-      g.lineWidth = 4;
-      g.strokeStyle = 'rgba(20,0,40,0.7)';
-      g.strokeText(t.text, t.x, t.y);
+      g.save();
+      g.translate(t.x, t.y);
+      g.scale(pop, pop);
+      g.strokeText(t.text, 0, 0);
       g.fillStyle = t.color;
-      g.fillText(t.text, t.x, t.y);
+      g.fillText(t.text, 0, 0);
+      g.restore();
     }
     g.globalAlpha = 1;
 
@@ -1405,6 +1458,19 @@ class Game {
     if (this.lostT > 0) {
       g.fillStyle = `rgba(20,0,30,${Math.min(0.45, this.lostT * 0.6)})`;
       g.fillRect(-10, -10, this.W + 20, this.H + 20);
+    }
+    // The edges throb red while the sky is within two rows of the line.
+    if (closeness > 0.34 && (this.phase === 'aim' || this.phase === 'fly' || this.phase === 'settle')) {
+      if (!this.redVignette || this.redVignetteH !== this.H) {
+        this.redVignetteH = this.H;
+        this.redVignette = g.createRadialGradient(this.W / 2, this.H * 0.5, this.H * 0.3, this.W / 2, this.H * 0.5, this.H * 0.75);
+        this.redVignette.addColorStop(0, 'rgba(255,40,70,0)');
+        this.redVignette.addColorStop(1, 'rgba(255,40,70,0.6)');
+      }
+      g.globalAlpha = Math.min(1, (closeness - 0.34) * 1.6) * (0.5 + 0.5 * Math.sin(this.t * 6));
+      g.fillStyle = this.redVignette;
+      g.fillRect(-10, -10, this.W + 20, this.H + 20);
+      g.globalAlpha = 1;
     }
 
     if (this.banner) this.drawBanner();
@@ -1502,7 +1568,7 @@ class Game {
     g.restore();
 
     // Glow when the Cosmic Meter is nearly full.
-    if (this.meter >= 0.75 && !this.loaded) {
+    if (this.meterShown >= 0.75 && !this.loaded) {
       const k = 0.5 + 0.5 * Math.sin(this.t * 7);
       g.save();
       g.globalAlpha = 0.25 + 0.35 * k;
@@ -1521,10 +1587,10 @@ class Game {
     g.beginPath();
     g.arc(x, y, R * 2.3, Math.PI * 0.8, Math.PI * 2.2);
     g.stroke();
-    if (this.meter > 0) {
+    if (this.meterShown > 0.005) {
       g.strokeStyle = fx.meter;
       g.beginPath();
-      g.arc(x, y, R * 2.3, Math.PI * 0.8, Math.PI * (0.8 + 1.4 * Math.min(1, this.meter)));
+      g.arc(x, y, R * 2.3, Math.PI * 0.8, Math.PI * (0.8 + 1.4 * Math.min(1, this.meterShown)));
       g.stroke();
     }
     g.restore();
@@ -1580,14 +1646,38 @@ class Game {
       g.fillStyle = 'rgba(255,255,255,0.6)';
       g.fillText(label, this.nextX, this.nextY + R * 1.25);
     }
-    // Shots left beneath the launcher.
-    g.font = '800 15px Nunito, system-ui, sans-serif';
+    // Casts left: a badge right of the launcher, throbbing red for the last three.
+    const bx = x + 102, by = this.H - 42, low = this.shots <= 3;
+    g.save();
+    g.fillStyle = 'rgba(10,4,30,0.6)';
+    g.strokeStyle = low ? th.ui.danger : 'rgba(255,255,255,0.28)';
+    g.lineWidth = low ? 2.5 + Math.sin(this.t * 8) : 1.5;
+    g.beginPath(); g.arc(bx, by, 19, 0, Math.PI * 2); g.fill(); g.stroke();
     g.textAlign = 'center';
-    g.fillStyle = this.shots <= 3 ? th.ui.danger : 'rgba(255,255,255,0.85)';
-    g.fillText(`${this.shots}`, x + 102, this.nextY - 6);
+    g.textBaseline = 'middle';
+    g.font = '900 18px Nunito, system-ui, sans-serif';
+    g.fillStyle = low ? th.ui.danger : '#ffffff';
+    g.fillText(`${this.shots}`, bx, by + 1);
     g.font = '700 10px Nunito, system-ui, sans-serif';
     g.fillStyle = 'rgba(255,255,255,0.6)';
-    g.fillText('casts left', x + 102, this.nextY + 10);
+    g.fillText('casts left', bx, this.nextY + R * 1.25);
+    // The combo streak sits above it while it lasts, hotter as it grows.
+    if (this.combo >= 2 && this.phase !== 'over' && this.phase !== 'frenzy') {
+      const heat = this.combo >= 6 ? '#ff5f7e' : this.combo >= 4 ? '#ff9a4d' : th.ui.accent;
+      const k = 1 + this.comboAnim * 0.45;
+      g.translate(bx, by - 44);
+      g.scale(k, k);
+      g.font = '900 19px Nunito, system-ui, sans-serif';
+      g.lineWidth = 4;
+      g.strokeStyle = 'rgba(20,0,40,0.75)';
+      g.strokeText(`×${this.combo}`, 0, 0);
+      g.fillStyle = heat;
+      g.fillText(`×${this.combo}`, 0, 0);
+      g.font = '800 9px Nunito, system-ui, sans-serif';
+      g.fillStyle = 'rgba(255,255,255,0.75)';
+      g.fillText('COMBO', 0, 15);
+    }
+    g.restore();
   }
 
   drawParticles() {
@@ -1608,6 +1698,14 @@ class Game {
         g.beginPath();
         g.arc(p.x, p.y, p.r0 + (p.r1 - p.r0) * U.easeOutCubic(k), 0, Math.PI * 2);
         g.stroke();
+      } else if (p.type === 'pop') {
+        // A white flash as an orb bursts.
+        const k = 1 - p.life / p.max;
+        g.globalAlpha = (1 - k) * 0.8;
+        g.fillStyle = '#ffffff';
+        g.beginPath();
+        g.arc(p.x, p.y, GRID.R * (0.8 + 0.7 * k), 0, Math.PI * 2);
+        g.fill();
       } else if (p.type === 'flash') {
         g.globalAlpha = (p.life / p.max) * 0.6;
         g.fillStyle = p.color;
