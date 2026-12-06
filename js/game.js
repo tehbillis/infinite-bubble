@@ -117,6 +117,7 @@ class Game {
     this.dangerY = this.shooterY - 66;
     if (this.theme) Sprites.reset(this.theme, GRID.R * this.scale * this.dpr);
     this.aim.trace = null;
+    this.drawnPaused = false; // resizing clears the canvas: draw it again
   }
 
   setTheme(theme) {
@@ -918,7 +919,15 @@ class Game {
   // ---------- Frame ----------
   frame(dt) {
     if (!this.active) return;
-    if (!this.paused) this.update(dt);
+    if (this.paused) {
+      // Nothing moves while paused: draw once and leave the canvas alone, so
+      // the blurred pause backdrop isn't recomputed every frame either.
+      if (this.drawnPaused) return;
+      this.drawnPaused = true;
+    } else {
+      this.drawnPaused = false;
+      this.update(dt);
+    }
     this.draw();
   }
 
@@ -968,7 +977,7 @@ class Game {
     // Orb springs & pop-in.
     this.board.eachCell((r, c, o) => {
       if (o.delay > 0) { o.delay -= dt; if (o.delay <= 0) { o.s = 0.01; } return; }
-if (o.flash > 0) o.flash = Math.max(0, o.flash - dt * 3); // mirror glint after a bounce
+      if (o.flash > 0) o.flash = Math.max(0, o.flash - dt * 3); // mirror glint after a bounce
       o.s += (1 - o.s) * Math.min(1, dt * 12);
       o.vx += (-o.wx * 260 - o.vx * 14) * dt;
       o.vy += (-o.wy * 260 - o.vy * 14) * dt;
@@ -1241,7 +1250,7 @@ if (o.flash > 0) o.flash = Math.max(0, o.flash - dt * 3); // mirror glint after 
     const g = this.ctx;
     g.setTransform(this.scale * this.dpr, 0, 0, this.scale * this.dpr, 0, 0);
     g.clearRect(0, 0, this.W, this.H);
-    if (this.shake > 0) g.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
+    if (this.shake > 0 && !U.reducedMotion()) g.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
     const off = -this.scrollY + this.descendAnim;
     const board = this.board;
 

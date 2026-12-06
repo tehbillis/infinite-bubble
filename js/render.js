@@ -328,7 +328,12 @@ const Sky = {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.resize();
-    window.addEventListener('resize', () => this.resize());
+    // Phones fire resize in bursts (rotation, browser bars): rebuild at most
+    // once per frame.
+    let queued = 0;
+    window.addEventListener('resize', () => {
+      if (!queued) queued = requestAnimationFrame(() => { queued = 0; this.resize(); });
+    });
   },
 
   setTheme(theme) { this.theme = theme; this.seed(); this.buildLayers(); },
@@ -383,6 +388,7 @@ const Sky = {
     // The sky is all soft gradients, so it's drawn at 1x even on retina
     // screens: it looks the same and costs a quarter of the pixels.
     this.dpr = 1;
+    if (window.innerWidth === this.w && window.innerHeight === this.h) return; // nothing changed
     this.w = window.innerWidth;
     this.h = window.innerHeight;
     this.canvas.width = Math.round(this.w * this.dpr);
@@ -513,7 +519,7 @@ const Sky = {
     this.drawConstellation(g, dt);
 
     // Shooting stars.
-    if (Math.random() < dt * (0.12 + this.excitement)) {
+    if (!U.reducedMotion() && Math.random() < dt * (0.12 + this.excitement)) {
       this.shooting.push({ x: Math.random() * w, y: Math.random() * h * 0.5, vx: -(300 + Math.random() * 400), vy: 150 + Math.random() * 200, life: 1 });
     }
     this.shooting = this.shooting.filter(s => (s.life -= dt * 1.2) > 0);

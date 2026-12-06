@@ -42,7 +42,13 @@ function toast(msg) {
   toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
 }
 
+// Dialog behaviour: Escape closes a dismissable modal, and focus returns to
+// whatever opened it, so keyboard and screen-reader players keep their place.
+const ModalState = { opener: null, dismiss: null };
+
 function openModal({ title, body, actions = [], dismissable = true, onClose }) {
+  const active = document.activeElement;
+  if (!$('modal').contains(active)) ModalState.opener = active && active !== document.body ? active : null;
   $('modalTitle').textContent = title;
   const b = $('modalBody');
   b.replaceChildren();
@@ -54,12 +60,28 @@ function openModal({ title, body, actions = [], dismissable = true, onClose }) {
   }, a.label)));
   const m = $('modal');
   m.hidden = false;
-  m.onclick = e => { if (dismissable && e.target === m) { closeModal(); onClose?.(); } };
+  ModalState.dismiss = dismissable ? () => { closeModal(); onClose?.(); } : null;
+  m.onclick = e => { if (e.target === m) ModalState.dismiss?.(); };
   const first = $('modalActions').querySelector('.btn-primary') || $('modalActions').querySelector('button');
   first?.focus({ preventScroll: true });
 }
 
-function closeModal() { $('modal').hidden = true; }
+function closeModal() {
+  const m = $('modal');
+  if (m.hidden) return;
+  m.hidden = true;
+  ModalState.dismiss = null;
+  const back = ModalState.opener;
+  // After the button's action: it may open another modal (which keeps this
+  // opener) or change screen. In a level, focus stays off the controls so
+  // Space keeps swapping orbs.
+  setTimeout(() => {
+    if (modalOpen()) return;
+    ModalState.opener = null;
+    if (App.screen === 'gameScreen' || !back?.isConnected || back.closest('[hidden]')) return;
+    back.focus({ preventScroll: true });
+  }, 0);
+}
 function modalOpen() { return !$('modal').hidden; }
 
 function bump(id) {
@@ -708,7 +730,8 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', () => Sound.setHidden(true));
 window.addEventListener('pageshow', () => { if (!document.hidden) Sound.setHidden(false); });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && App.screen === 'gameScreen') { if (modalOpen()) return; pauseGame(); }
+  if (e.key === 'Escape' && modalOpen()) { ModalState.dismiss?.(); return; } // closing the pause menu resumes
+  if (e.key === 'Escape' && App.screen === 'gameScreen') pauseGame();
   if ((e.key === ' ' || e.key === 'Tab') && App.screen === 'gameScreen' && !modalOpen()) {
     e.preventDefault();
     if (App.game.phase === 'intro') App.game.dismissIntro(); else App.game.swap();
@@ -836,6 +859,19 @@ function howToPlay() {
 // ---------- Map ----------
 const NODE_GAP = 92;
 
+// A long map has hundreds of twinkling stars: only chapters on screen (or
+// about to be) animate. The map hiding counts as leaving the screen.
+let chapterWatch = null;
+function watchChapters(map) {
+  chapterWatch?.disconnect();
+  const chapters = map.querySelectorAll('.chapter');
+  if (typeof IntersectionObserver !== 'function') { chapters.forEach(c => c.classList.add('in-view')); return; }
+  chapterWatch = new IntersectionObserver(entries => {
+    for (const e of entries) e.target.classList.toggle('in-view', e.isIntersecting);
+  }, { rootMargin: '200px 0px' });
+  chapters.forEach(c => chapterWatch.observe(c));
+}
+
 function openMap() {
   closeModal();
   const p = App.player;
@@ -905,6 +941,7 @@ function openMap() {
       pathEl,
     ]));
   }
+  watchChapters(map);
   $('mapStars').textContent = `★ ${Store.totalStars(p)}`;
   showScreen('mapScreen');
   requestAnimationFrame(() => currentNode?.scrollIntoView({ block: 'center' }));
@@ -1142,20 +1179,27 @@ function boot() {
     onPowerupUsed: id => { Store.usePowerup(App.player, id); renderPowerbar(); },
   });
   let last = performance.now();
+  let skyDt = 0;
   const loop = now => {
     // Schedule the next frame first, so one bad frame can never freeze the game.
     requestAnimationFrame(loop);
-    const dt = Math.min(0.05, (now - last) / 1000);
+    const dt = U.clamp((now - last) / 1000, 0, 0.05); // never backwards, never a huge jump
     last = now;
     try {
-      Sky.draw(dt);
+      // The sky drifts slowly: on menus and under the pause menu it is drawn
+      // at 30fps (every 2nd frame at 60Hz, 4th at 120Hz) to save battery.
+      // During play it keeps the display's full rate.
+      const playing = App.screen === 'gameScreen' && !App.game.paused;
+      skyDt += dt;
+      if (playing || skyDt >= 1 / 30 - 0.002) { Sky.draw(skyDt); skyDt = 0; }
       if (App.screen === 'gameScreen') App.game.frame(dt);
     } catch (err) {
       console.error(err);
     }
   };
   requestAnimationFrame(loop);
-  document.addEventListener('pointerdown', () => Sound.unlock(), { once: true });
+  // Every tap, not just the first: it also revives audio iOS has interrupted.
+  document.addEventListener('pointerdown', () => Sound.unlock());
   // Sprites bake text in webfonts: rebuild them once the fonts have arrived.
   document.fonts?.addEventListener?.('loadingdone', () => Sprites.cache.clear());
   goToPlayers();

@@ -38,9 +38,9 @@ const Solver = {
   },
 
   // How good a move looks (used by the bot and by the game's hints).
-moveValue: res => res.popped + res.dropped * 1.6 + res.spirits * 8 + res.same * 0.35,
+  moveValue: res => res.popped + res.dropped * 1.6 + res.spirits * 8 + res.same * 0.35,
 
-// Score a placement without changing the board (place, test, undo).
+  // Score a placement without changing the board (place, test, undo).
   evaluate(board, cell, color) {
     const [r, c] = cell;
     board.set(r, c, { color, kind: 'n' });

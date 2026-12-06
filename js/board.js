@@ -47,11 +47,11 @@ class Board {
   }
 
   // Turn an orb into a colourless blocker (stone, nightshade), clearing every special.
-static become(o, kind) {
-  return Object.assign(o, { kind, color: -1, lock: 0, shift: false, crystal: 0, veil: false, hex: false, timer: 0, wander: false, sun: false });
-}
+  static become(o, kind) {
+    return Object.assign(o, { kind, color: -1, lock: 0, shift: false, crystal: 0, veil: false, hex: false, timer: 0, wander: false, sun: false });
+  }
 
-// Can this orb join a match right now? (Thorns and crystal shells block it.)
+  // Can this orb join a match right now? (Thorns and crystal shells block it.)
   static matchable(o) { return !!o && o.color >= 0 && !o.lock && !o.crystal; }
 
   isShifted(r) { return ((r + this.parity) & 1) === 1; }
