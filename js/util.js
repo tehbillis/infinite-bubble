@@ -1,7 +1,12 @@
 'use strict';
 // Small shared helpers: seeded randomness, math, dates and DOM building.
 
+// The device's "reduce motion" setting, read live so a change applies at once.
+const REDUCED_MOTION = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+
 const U = {
+  reducedMotion: () => !!REDUCED_MOTION?.matches,
+
   // Mulberry32: tiny, fast, seedable PRNG. Returns a function giving floats in [0, 1).
   rng(seed) {
     let a = seed >>> 0;
@@ -40,6 +45,14 @@ const U = {
     return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
   },
   easeOutCubic: t => 1 - Math.pow(1 - t, 3),
+  // Keep the items `keep` approves, in place: per-frame lists (particles,
+  // pops, falls) are compacted without allocating a new array every frame.
+  retain(arr, keep) {
+    let n = 0;
+    for (let i = 0; i < arr.length; i++) if (keep(arr[i])) arr[n++] = arr[i];
+    arr.length = n;
+    return arr;
+  },
 
   // Local calendar day, e.g. "2026-12-04" (used for daily rewards and horoscopes).
   todayKey(date = new Date()) {

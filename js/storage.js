@@ -9,12 +9,16 @@ const POWERUPS = {
   crystal: { id: 'crystal', name: 'Crystal Ball', icon: '🔮', desc: 'Foresee the full path and landing spot for 5 casts.' },
 };
 
+const POWERUP_IDS = Object.keys(POWERUPS);
+
 const Store = {
   data: null,
 
   load() {
     try { this.data = JSON.parse(localStorage.getItem(CONFIG.STORAGE_KEY)); } catch { this.data = null; }
     if (!this.data || !Array.isArray(this.data.players)) this.data = { version: 1, players: [], lastPlayer: null };
+    // Skip anything damaged rather than fail to start (a bad entry used to throw here).
+    this.data.players = this.data.players.filter(p => p && typeof p === 'object' && typeof p.name === 'string');
     for (const p of this.data.players) this.migrate(p);
     return this.data;
   },

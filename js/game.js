@@ -57,6 +57,7 @@ class Game {
     this.board.shadeClock = 0;
     this.eclipse = false; // the sky is dark until the sun orb is freed
     this.sinceEclipse = 0;
+    this.sunFreed = false;
     this.proj = null;
     this.pops = [];
     this.falls = [];
@@ -116,6 +117,7 @@ class Game {
     this.dangerY = this.shooterY - 66;
     if (this.theme) Sprites.reset(this.theme, GRID.R * this.scale * this.dpr);
     this.aim.trace = null;
+    this.drawnPaused = false; // resizing clears the canvas: draw it again
   }
 
   setTheme(theme) {
@@ -134,36 +136,20 @@ class Game {
   }
 
   // ---------- Shot colours ----------
-  presentColors(visibleOnly) {
-    const off = this.offsetY();
-    const set = new Map();
-    for (const [r, , o] of this.board.cells()) {
-      if (o.color < 0) continue;
-      if (visibleOnly && this.board.y(r) + off < -GRID.R) continue;
-      set.set(o.color, (set.get(o.color) || 0) + 1);
-    }
+  // Colours still on the board.
+  presentColors() {
+    const set = new Set();
+    this.board.eachCell((r, c, o) => { if (o.color >= 0) set.add(o.color); });
     return set;
   }
 
-  pickColor() {
-    const off = this.offsetY();
-    let pool = this.board.cells().filter(([r, , o]) => o.color >= 0 && this.board.y(r) + off > -GRID.R);
-    if (!pool.length) pool = this.board.cells().filter(([, , o]) => o.color >= 0);
-    if (!pool.length) return U.pick(Math.random, this.level.palette);
-    if (Math.random() < this.level.helpfulness) {
-      // Favour colours near the bottom, where the player can actually reach.
-      const low = Math.max(...pool.map(([r]) => r));
-      const near = pool.filter(([r]) => r >= low - 2);
-      return U.pick(Math.random, near)[2].color;
-    }
-    const colors = [...new Set(pool.map(([, , o]) => o.color))];
-    return U.pick(Math.random, colors);
-  }
+  // Same rule as the bot that calibrated the level, so its cast counts hold.
+  pickColor() { return Solver.pickColor(this.board, this.level, Math.random, this.offsetY()); }
 
   makeShot() { return { kind: 'n', color: this.pickColor() }; }
 
   refreshShotColors() {
-    const present = this.presentColors(false);
+    const present = this.presentColors();
     if (!present.size) return;
     if (!present.has(this.current.color)) this.current = this.makeShot();
     if (!present.has(this.next.color)) this.next = this.makeShot();
@@ -465,10 +451,10 @@ class Game {
     const success = poppedCount > 0;
     if (success) this.combo++; else this.combo = 0;
     this.bestCombo = Math.max(this.bestCombo, this.combo);
-    const mult = 1 + 0.25 * Math.max(0, this.combo - 1);
+    const mult = Scoring.combo(this.combo);
     const freedNow = this.freed - before.freed;
     const skill = p.slipped && p.kind !== 'comet' ? p.slipped : 0;
-    const pts = Math.round((poppedCount * 10 + droppedCount * 20 + (droppedCount >= 5 ? droppedCount * 10 : 0)) * mult * (skill ? 1.5 : 1) + freedNow * 100 + (this.stardust - before.stardust) * 15 + skill * 150);
+    const pts = Math.round(Scoring.cast(poppedCount, droppedCount) * mult * (skill ? 1.5 : 1) + freedNow * Scoring.SPIRIT + (this.stardust - before.stardust) * 15 + skill * 150);
     this.popped += poppedCount;
     this.dropped += droppedCount;
     this.maxDrop = Math.max(this.maxDrop, droppedCount);
@@ -508,7 +494,7 @@ class Game {
 
     // End of the cast: hourglasses tick, nightshade spreads, shifting orbs
     // recolour and wandering orbs hop.
-    const inPlay = this.presentColors(false);
+    const inPlay = this.presentColors();
     const eoc = board.endOfCast(Math.random, this.level.palette.filter(k => inPlay.has(k)));
     if (eoc.shifted) board.eachCell((r, c, o) => { if (o.shift) o.s = 0.8; });
     for (const [r, c] of eoc.petrified) {
@@ -536,7 +522,10 @@ class Game {
 
     // Eclipse: every few casts the sky goes dark until the sun orb is freed.
     if (this.level.eclipseEvery) {
-      if (this.eclipse && !board.count(o => o.sun)) this.endEclipse();
+      if (this.eclipse && !board.count(o => o.sun)) {
+  // Freed by the player ends it; lost to stone or nightshade moves it.
+  if (this.sunFreed) this.endEclipse(); else if (!this.placeSun()) this.endEclipse();
+}
       else if (!this.eclipse && ++this.sinceEclipse >= this.level.eclipseEvery && !this.objectiveMet()) this.startEclipse();
     }
 
@@ -610,7 +599,7 @@ class Game {
   descend() {
     this.aim.trace = null;
     const rng = Math.random;
-    const palette = [...this.presentColors(false).keys()];
+    const palette = [...this.presentColors()];
     const colors = palette.length ? palette : this.level.palette;
     let prev = null;
     this.board.pushRowTop(() => {
@@ -628,7 +617,7 @@ class Game {
   // A hex orb was touched without a pop: the orb now in the launcher turns
   // into a random colour (often not the one you wanted).
   curse() {
-    const colors = [...this.presentColors(false).keys()];
+    const colors = [...this.presentColors()];
     const pool = colors.length ? colors : this.level.palette;
     const others = pool.filter(k => k !== this.current.color);
     this.current = { kind: 'n', color: U.pick(Math.random, others.length ? others : pool), cursed: true };
@@ -648,15 +637,21 @@ class Game {
     Sound.powerup();
   }
 
-  startEclipse() {
+  // Put the sun on a plain orb near the bottom, so it can be reached and its
+  // colour read in the dark (not veiled, thorned, shelled or on a timer).
+  placeSun() {
     const off = this.offsetY();
-    const pool = this.board.cells().filter(([r, , o]) => o.kind === 'n' && o.color >= 0 && !o.lock && !o.crystal && this.board.y(r) + off > GRID.R);
-    if (!pool.length) return;
-    // Prefer an orb near the bottom so the sun is within reach.
+    const pool = this.board.cells().filter(([r, , o]) => o.kind === 'n' && o.color >= 0 && !o.lock && !o.crystal && !o.veil && !o.timer && this.board.y(r) + off > GRID.R);
+    if (!pool.length) return false;
     const low = Math.max(...pool.map(([r]) => r));
-    const near = pool.filter(([r]) => r >= low - 3);
-    U.pick(Math.random, near)[2].sun = true;
+    U.pick(Math.random, pool.filter(([r]) => r >= low - 3))[2].sun = true;
+    return true;
+  }
+
+  startEclipse() {
+    if (!this.placeSun()) return;
     this.eclipse = true;
+    this.sunFreed = false;
     this.sinceEclipse = 0;
     this.showBanner('Eclipse!', 1, '#ffb347');
     Sound.descend();
@@ -681,7 +676,7 @@ class Game {
       this.floatText(x, y - 30, `+${HOURGLASS_BONUS} casts ⏳`, '#ffe9a0', 18);
       Sound.coin();
     }
-    o.sun = false; // the eclipse check at the end of the cast sees it's gone
+    if (o.sun) { o.sun = false; this.sunFreed = true; } // the end-of-cast eclipse check sees it
   }
 
   // Jiggle orbs near an impact.
@@ -772,7 +767,7 @@ class Game {
         this.emitHud();
       }
     }
-    if (this.shots <= 0 && this.frenzyT > 1.6 && this.falls.length === 0 && this.parts.filter(p => p.type === 'shoot').length === 0) {
+    if (this.shots <= 0 && this.frenzyT > 1.6 && this.falls.length === 0 && !this.parts.some(p => p.type === 'shoot')) {
       this.phase = 'over';
       const ss = this.level.starScores;
       const stars = this.score >= ss[2] ? 3 : this.score >= ss[1] ? 2 : 1;
@@ -835,20 +830,19 @@ class Game {
       let value = 0;
       if (color !== null) {
         const r = Solver.evaluate(this.board, tr.cell, color);
-        value = r.popped + r.dropped * 1.6 + r.spirits * 8 + r.same * 0.35;
+        value = Solver.moveValue(r);
       }
       // Prefer the straighter of equally good shots.
       value -= (tr.points.length - 2) * 0.05;
       if (!best || value > best.value) best = { value, angle: a, trace: tr };
     }
-    this.hint = best && best.value > 0.5 ? { ...best, t: 0 } : { none: true };
+    this.hint = best && best.value > 0.5 ? best : { none: true };
   }
 
   drawHint(off) {
     const h = this.hint;
     if (!h || h.none || this.phase !== 'aim' || this.aim.down) return;
-    h.t += 1 / 60;
-    const g = this.ctx;
+        const g = this.ctx;
     const pulse = 0.35 + 0.35 * Math.sin(this.t * 5);
     g.save();
     g.strokeStyle = '#ffffff';
@@ -873,7 +867,7 @@ class Game {
       const dist = 40 + U.easeOutCubic(k) * 120;
       const hx = this.shooterX + Math.cos(h.angle) * dist, hy = this.shooterY - Math.sin(h.angle) * dist;
       g.globalAlpha = k < 0.85 ? 1 : (1 - k) / 0.15;
-      g.font = '34px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+      g.font = `34px ${EMOJI_FONT}`;
       g.textAlign = 'center';
       g.textBaseline = 'top';
       g.fillText('👆', hx, hy);
@@ -925,7 +919,15 @@ class Game {
   // ---------- Frame ----------
   frame(dt) {
     if (!this.active) return;
-    if (!this.paused) this.update(dt);
+    if (this.paused) {
+      // Nothing moves while paused: draw once and leave the canvas alone, so
+      // the blurred pause backdrop isn't recomputed every frame either.
+      if (this.drawnPaused) return;
+      this.drawnPaused = true;
+    } else {
+      this.drawnPaused = false;
+      this.update(dt);
+    }
     this.draw();
   }
 
@@ -975,6 +977,7 @@ class Game {
     // Orb springs & pop-in.
     this.board.eachCell((r, c, o) => {
       if (o.delay > 0) { o.delay -= dt; if (o.delay <= 0) { o.s = 0.01; } return; }
+      if (o.flash > 0) o.flash = Math.max(0, o.flash - dt * 3); // mirror glint after a bounce
       o.s += (1 - o.s) * Math.min(1, dt * 12);
       o.vx += (-o.wx * 260 - o.vx * 14) * dt;
       o.vy += (-o.wy * 260 - o.vy * 14) * dt;
@@ -995,7 +998,7 @@ class Game {
       }
       p.t += dt;
     }
-    this.pops = this.pops.filter(p => p.t < 0.22);
+    U.retain(this.pops, p => p.t < 0.22);
 
     // Falling orbs.
     for (const f of this.falls) {
@@ -1017,20 +1020,28 @@ class Game {
         this.parts.push({ type: 'spark', x: f.x, y: f.y, vx: (Math.random() - 0.5) * 30, vy: -20, life: 0.4, max: 0.4, color: this.orbColor(f.o), size: 2 });
       }
     }
-    this.falls = this.falls.filter(f => f.life > 0 && f.y < this.H + 60);
+    U.retain(this.falls, f => f.life > 0 && f.y < this.H + 60);
 
     // Particles.
     for (const p of this.parts) {
       if (p.delay > 0) { p.delay -= dt; continue; }
-      if (p.type === 'dust' || p.type === 'shoot') { p.t += dt * (p.type === 'shoot' ? 2.2 : 1.6); if (p.t >= 1) p.life = 0; continue; }
+      if (p.type === 'dust' || p.type === 'shoot') {
+  p.t += dt * (p.type === 'shoot' ? 2.2 : 1.6);
+  if (p.t >= 1) {
+    p.life = 0;
+    // A frenzy star lands: its burst and +100 (in update, so no frame skip can lose it).
+    if (p.type === 'shoot') { this.burst(p.tx, p.ty, this.theme.ui.accent, 10, 200); this.floatText(p.tx, p.ty, '+100', '#fff', 16); }
+  }
+  continue;
+}
       p.life -= dt;
       if (p.type === 'spark') { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.96; p.vy = p.vy * 0.96 + 240 * dt; }
       if (p.type === 'ghost') { p.y += p.vy * dt; p.x += Math.sin(this.t * 4 + p.ph) * 40 * dt; }
     }
-    this.parts = this.parts.filter(p => p.life > 0);
+    U.retain(this.parts, p => p.life > 0);
     if (this.parts.length > 600) this.parts.splice(0, this.parts.length - 600);
     for (const t of this.texts) { t.life -= dt; t.y -= 40 * dt; }
-    this.texts = this.texts.filter(t => t.life > 0);
+    U.retain(this.texts, t => t.life > 0);
     if (this.banner) { this.banner.t += dt; if (this.banner.t > this.banner.life) this.banner = null; }
   }
 
@@ -1065,13 +1076,13 @@ class Game {
   drawOrb(o, x, y, scale = 1, alpha = 1, rot = 0) {
     let s = scale;
     if (o.kind === 'spirit') { y += Math.sin(this.t * 3 + o.ph) * 1.5; s *= 1 + Math.sin(this.t * 4 + o.ph) * 0.03; }
-    if (o.kind === 'mirror' || o.kind === 'shade' || o.kind === 'cauldron') { this.drawBlocker(o, x, y, s, alpha); return; }
+    if (FIXED_BLOCKERS.has(o.kind)) { this.drawBlocker(o, x, y, s, alpha); return; }
     if (o.wander) this.drawWings(x, y, s, alpha, o.ph || 0);
     if (o.veil) this.drawVeil(x, y, s, alpha, o.ph || 0);
     else this.drawSprite(Sprites.orbKey(o), x, y, s, alpha, rot);
     if (o.crystal) this.drawCrystal(x, y, s, alpha, o.crystal);
-    if (o.lock) this.drawThorns(x, y, s, alpha, o.ph || 0);
-    if (o.shift) this.drawShift(x, y, s, alpha);
+    if (o.lock) this.drawSprite('thorns', x, y, s, alpha, o.ph || 0);
+    if (o.shift) this.drawSprite('shift', x, y, s, alpha * 0.9, this.t * 2);
     if (o.hex) this.drawHex(x, y, s, alpha);
     if (o.timer > 0) this.drawTimer(x, y, s, alpha, o.timer);
     if (o.cursed) this.drawHex(x, y, s * 0.8, alpha * 0.8);
@@ -1087,105 +1098,58 @@ class Game {
     }
   }
 
-  // Mirrors, nightshade and cauldrons: drawn by hand (there are only a few).
+  // Mirrors, nightshade and cauldrons: still art from sprites (OVERLAYS in
+  // render.js), motion drawn live on top.
   drawBlocker(o, x, y, s, alpha) {
     const g = this.ctx, R = GRID.R * s;
-    g.save();
-    g.globalAlpha = alpha;
-    g.translate(x, y);
     if (o.kind === 'mirror') {
-      // A silvered lunar disc with a crescent and a moving glint.
-      const grad = g.createRadialGradient(-R * 0.3, -R * 0.35, R * 0.1, 0, 0, R);
-      grad.addColorStop(0, '#ffffff');
-      grad.addColorStop(0.5, '#c9d6ea');
-      grad.addColorStop(1, '#5d6b8a');
-      g.fillStyle = grad;
-      g.beginPath(); g.arc(0, 0, R * 0.95, 0, Math.PI * 2); g.fill();
-      g.strokeStyle = '#f4f8ff'; g.lineWidth = 2.2 * s;
-      g.stroke();
-      g.fillStyle = 'rgba(40,50,90,0.55)';
-      g.beginPath(); g.arc(R * 0.08, 0, R * 0.5, 0, Math.PI * 2); g.arc(R * 0.28, -R * 0.08, R * 0.44, 0, Math.PI * 2, true); g.fill('evenodd');
+      this.drawSprite('mirror', x, y, s, alpha);
       const k = (this.t * 0.6 + (o.ph || 0)) % 2;
       if (k < 1 || o.flash > 0) {
+        g.save();
         g.globalAlpha = alpha * (o.flash > 0 ? o.flash : Math.sin(k * Math.PI) * 0.8);
         g.strokeStyle = '#ffffff'; g.lineWidth = 3 * s;
-        g.beginPath(); g.moveTo(-R * 0.6, R * 0.2); g.lineTo(-R * 0.1, -R * 0.55); g.stroke();
-      }
-      if (o.flash > 0) o.flash = Math.max(0, o.flash - 0.05);
-    } else if (o.kind === 'shade') {
-      // Nightshade: a dark, pulsing berry with leaves.
-      const pulse = 1 + Math.sin(this.t * 3 + (o.ph || 0)) * 0.04;
-      const grad = g.createRadialGradient(-R * 0.3, -R * 0.3, R * 0.1, 0, 0, R);
-      grad.addColorStop(0, '#b07cff');
-      grad.addColorStop(0.55, '#4a1d8f');
-      grad.addColorStop(1, '#14052e');
-      g.fillStyle = grad;
-      g.beginPath(); g.arc(0, 0, R * 0.92 * pulse, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#3fae5a';
-      for (const a of [-2.2, -1.6, -1.0]) {
-        g.save(); g.rotate(a + Math.PI / 2);
-        g.beginPath(); g.ellipse(0, -R * 0.78, R * 0.16, R * 0.38, 0, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.moveTo(x - R * 0.6, y + R * 0.2); g.lineTo(x - R * 0.1, y - R * 0.55); g.stroke();
         g.restore();
       }
-      g.fillStyle = 'rgba(255,255,255,0.35)';
-      g.beginPath(); g.arc(-R * 0.3, -R * 0.25, R * 0.18, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#e9d6ff';
-      g.font = `700 ${R * 0.8}px Nunito, system-ui, sans-serif`;
-      g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText('☠︎', 0, R * 0.12);
+    } else if (o.kind === 'shade') {
+      this.drawSprite('shade', x, y, s * (1 + Math.sin(this.t * 3 + (o.ph || 0)) * 0.04), alpha);
     } else {
-      // Cauldron: an iron pot whose brew rises as it fills.
+      // Cauldron: the brew rises as it fills, bubbling harder when nearly full.
       const fill = (o.charge || 0) / CAULDRON_FULL;
-      g.fillStyle = '#1d1a26';
-      g.beginPath(); g.arc(0, R * 0.1, R * 0.88, 0, Math.PI * 2); g.fill();
-      g.strokeStyle = '#6c6680'; g.lineWidth = 2 * s; g.stroke();
+      this.drawSprite('cauldron', x, y, s, alpha);
       g.save();
-      g.beginPath(); g.arc(0, R * 0.1, R * 0.78, 0, Math.PI * 2); g.clip();
-      const top = R * 0.88 - fill * R * 1.4;
+      g.globalAlpha = alpha;
+      g.beginPath(); g.arc(x, y + R * 0.1, R * 0.78, 0, Math.PI * 2); g.clip();
       g.fillStyle = '#3ddc84';
-      g.fillRect(-R, top + Math.sin(this.t * 4) * 1.5, R * 2, R * 2);
+      g.fillRect(x - R, y + R * 0.88 - fill * R * 1.4 + Math.sin(this.t * 4) * 1.5, R * 2, R * 2);
       g.restore();
-      g.fillStyle = '#2a2633';
-      g.fillRect(-R * 0.95, -R * 0.6, R * 1.9, R * 0.28);
+      this.drawSprite(`cauldronTop:${o.charge || 0}`, x, y, s, alpha);
+      g.fillStyle = '#7dffb0';
       for (let i = 0; i < 2; i++) {
         const k = (this.t * 0.8 + i * 0.5 + (o.ph || 0)) % 1;
         g.globalAlpha = alpha * (1 - k) * (0.4 + fill * 0.6);
-        g.fillStyle = '#7dffb0';
-        g.beginPath(); g.arc((i ? 0.3 : -0.25) * R, -R * 0.7 - k * R * 0.8, R * (0.12 + 0.1 * k), 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.arc(x + (i ? 0.3 : -0.25) * R, y - R * 0.7 - k * R * 0.8, R * (0.12 + 0.1 * k), 0, Math.PI * 2); g.fill();
       }
-      g.globalAlpha = alpha;
-      g.fillStyle = '#ffffff';
-      g.font = `800 ${R * 0.55}px Nunito, system-ui, sans-serif`;
-      g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(`${o.charge || 0}/${CAULDRON_FULL}`, 0, R * 0.42);
+      g.globalAlpha = 1;
     }
-    g.restore();
   }
 
   // Veiled orb: swirling mist hides its colour.
   drawVeil(x, y, s, alpha, ph) {
     const g = this.ctx, R = GRID.R * s;
+    this.drawSprite('veil', x, y, s, alpha);
     g.save();
     g.globalAlpha = alpha;
     g.translate(x, y);
-    const grad = g.createRadialGradient(-R * 0.3, -R * 0.35, R * 0.1, 0, 0, R);
-    grad.addColorStop(0, '#f2ecff');
-    grad.addColorStop(0.6, '#9b92b8');
-    grad.addColorStop(1, '#4b4466');
-    g.fillStyle = grad;
-    g.beginPath(); g.arc(0, 0, R * 0.95, 0, Math.PI * 2); g.fill();
     g.rotate(this.t * 0.8 + ph);
     g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 2 * s;
     for (let i = 0; i < 3; i++) {
       g.rotate((Math.PI * 2) / 3);
       g.beginPath(); g.arc(R * 0.25, 0, R * 0.45, -1, 1.4); g.stroke();
     }
-    g.rotate(-(this.t * 0.8 + ph));
-    g.fillStyle = 'rgba(60,40,100,0.85)';
-    g.font = `900 ${R}px Nunito, system-ui, sans-serif`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('?', 0, R * 0.08);
     g.restore();
+    this.drawSprite('veilMark', x, y, s, alpha);
   }
 
   // Crystal shell: faceted ice over the orb; cracks show when it has 1 hit left.
@@ -1234,25 +1198,16 @@ class Game {
     g.restore();
   }
 
-  // Hourglass orb: casts left before it turns to stone.
+  // Hourglass orb: a ring of casts left before it turns to stone.
   drawTimer(x, y, s, alpha, left) {
-    const g = this.ctx, R = GRID.R * s;
-    const urgent = left <= 2;
+    const g = this.ctx, urgent = left <= 2;
     g.save();
     g.globalAlpha = alpha;
-    g.translate(x, y);
     g.strokeStyle = urgent ? `rgba(255,90,90,${0.6 + 0.4 * Math.sin(this.t * 10)})` : '#ffe9a0';
     g.lineWidth = 3 * s;
-    g.beginPath(); g.arc(0, 0, R * 0.98, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * left) / HOURGLASS_CASTS); g.stroke();
-    g.fillStyle = 'rgba(25,10,45,0.85)';
-    g.beginPath(); g.arc(R * 0.55, R * 0.55, R * 0.42, 0, Math.PI * 2); g.fill();
-    g.fillStyle = urgent ? '#ff8a8a' : '#ffe9a0';
-    g.font = `900 ${R * 0.55}px Nunito, system-ui, sans-serif`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(String(left), R * 0.55, R * 0.58);
-    g.font = `${R * 0.5}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
-    g.fillText('⏳', -R * 0.5, -R * 0.55);
+    g.beginPath(); g.arc(x, y, GRID.R * s * 0.98, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * left) / HOURGLASS_CASTS); g.stroke();
     g.restore();
+    this.drawSprite(`timer:${left}${urgent ? 'u' : ''}`, x, y, s, alpha);
   }
 
   // Wandering orb: little bat wings that flap.
@@ -1280,54 +1235,6 @@ class Game {
     g.restore();
   }
 
-  // Bramble ring over a thorn-locked orb.
-  drawThorns(x, y, s, alpha, ph) {
-    const g = this.ctx, R = GRID.R * s;
-    g.save();
-    g.globalAlpha = alpha;
-    g.translate(x, y);
-    g.rotate(ph);
-    g.strokeStyle = '#2b4a1c';
-    g.lineWidth = 4.5 * s;
-    g.beginPath(); g.arc(0, 0, R * 0.86, 0, Math.PI * 2); g.stroke();
-    g.strokeStyle = '#8fd16a';
-    g.lineWidth = 2 * s;
-    g.beginPath(); g.arc(0, 0, R * 0.86, 0, Math.PI * 2); g.stroke();
-    g.fillStyle = '#b7f08a';
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2;
-      const cx = Math.cos(a) * R * 0.86, cy = Math.sin(a) * R * 0.86;
-      g.beginPath();
-      g.moveTo(cx + Math.cos(a) * R * 0.32, cy + Math.sin(a) * R * 0.32);
-      g.lineTo(cx + Math.cos(a + 1.6) * R * 0.13, cy + Math.sin(a + 1.6) * R * 0.13);
-      g.lineTo(cx + Math.cos(a - 1.6) * R * 0.13, cy + Math.sin(a - 1.6) * R * 0.13);
-      g.fill();
-    }
-    // A cross-strand so it reads as locked, not just ringed.
-    g.strokeStyle = 'rgba(43,74,28,0.85)';
-    g.lineWidth = 2.5 * s;
-    g.beginPath(); g.moveTo(-R * 0.6, -R * 0.6); g.quadraticCurveTo(0, -R * 0.1, R * 0.6, R * 0.6); g.stroke();
-    g.restore();
-  }
-
-  // Spinning rainbow halo over a shifting orb.
-  drawShift(x, y, s, alpha) {
-    const g = this.ctx, R = GRID.R * s;
-    g.save();
-    g.globalAlpha = alpha * 0.9;
-    g.translate(x, y);
-    g.rotate(this.t * 2);
-    g.lineWidth = 3 * s;
-    const cols = ['#ff6b8b', '#ffd34d', '#7ef0a0', '#7ec8ff', '#d98cff'];
-    for (let i = 0; i < 5; i++) {
-      g.strokeStyle = cols[i];
-      g.beginPath();
-      g.arc(0, 0, R * 1.02, (i / 5) * Math.PI * 2, ((i + 0.7) / 5) * Math.PI * 2);
-      g.stroke();
-    }
-    g.restore();
-  }
-
   sparkle(x, y, s) {
     const g = this.ctx;
     g.beginPath();
@@ -1343,7 +1250,7 @@ class Game {
     const g = this.ctx;
     g.setTransform(this.scale * this.dpr, 0, 0, this.scale * this.dpr, 0, 0);
     g.clearRect(0, 0, this.W, this.H);
-    if (this.shake > 0) g.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
+    if (this.shake > 0 && !U.reducedMotion()) g.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
     const off = -this.scrollY + this.descendAnim;
     const board = this.board;
 
@@ -1427,13 +1334,17 @@ class Game {
     // Occasional shimmer sweeping across the field.
     const sweep = (this.t * 0.35) % 3;
     if (sweep < 1) {
-      const sx = -100 + sweep * (this.W + 200);
-      const grad = g.createLinearGradient(sx - 60, 0, sx + 60, 0);
-      grad.addColorStop(0, 'rgba(255,255,255,0)');
-      grad.addColorStop(0.5, 'rgba(255,255,255,0.07)');
-      grad.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = grad;
-      g.fillRect(sx - 60, 0, 120, this.dangerY);
+      if (!this.shimmer) {
+        this.shimmer = g.createLinearGradient(-60, 0, 60, 0);
+        this.shimmer.addColorStop(0, 'rgba(255,255,255,0)');
+        this.shimmer.addColorStop(0.5, 'rgba(255,255,255,0.07)');
+        this.shimmer.addColorStop(1, 'rgba(255,255,255,0)');
+      }
+      g.save();
+      g.translate(-100 + sweep * (this.W + 200), 0);
+      g.fillStyle = this.shimmer;
+      g.fillRect(-60, 0, 120, this.dangerY);
+      g.restore();
     }
 
     // Aim guide (or a hint after a pause).
@@ -1553,12 +1464,23 @@ class Game {
   drawShooter() {
     const g = this.ctx, x = this.shooterX, y = this.shooterY, th = this.theme;
     const R = GRID.R;
+    // The launcher's gradients only change when it moves (on resize).
+    let fx = this.shooterFx;
+    if (!fx || fx.x !== x || fx.y !== y) {
+      fx = this.shooterFx = { x, y };
+      fx.glow = g.createRadialGradient(x, y, R * 0.8, x, y, R * 3);
+      fx.glow.addColorStop(0, 'rgba(255,255,255,0.10)');
+      fx.glow.addColorStop(1, 'rgba(255,255,255,0)');
+      fx.charge = g.createRadialGradient(x, y, R, x, y, R * 3.2);
+      fx.charge.addColorStop(0, '#9ff3ff');
+      fx.charge.addColorStop(1, 'rgba(159,243,255,0)');
+      fx.meter = g.createLinearGradient(x - R * 2.3, y, x + R * 2.3, y);
+      fx.meter.addColorStop(0, '#7ef0ff');
+      fx.meter.addColorStop(1, '#ff8ce6');
+    }
     // Astrolabe: glowing ring with rotating rune marks.
     g.save();
-    const glow = g.createRadialGradient(x, y, R * 0.8, x, y, R * 3);
-    glow.addColorStop(0, 'rgba(255,255,255,0.10)');
-    glow.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = glow;
+    g.fillStyle = fx.glow;
     g.beginPath();
     g.arc(x, y, R * 3, 0, Math.PI * 2);
     g.fill();
@@ -1584,10 +1506,7 @@ class Game {
       const k = 0.5 + 0.5 * Math.sin(this.t * 7);
       g.save();
       g.globalAlpha = 0.25 + 0.35 * k;
-      const rg = g.createRadialGradient(x, y, R, x, y, R * 3.2);
-      rg.addColorStop(0, '#9ff3ff');
-      rg.addColorStop(1, 'rgba(159,243,255,0)');
-      g.fillStyle = rg;
+      g.fillStyle = fx.charge;
       g.beginPath();
       g.arc(x, y, R * 3.2, 0, Math.PI * 2);
       g.fill();
@@ -1603,10 +1522,7 @@ class Game {
     g.arc(x, y, R * 2.3, Math.PI * 0.8, Math.PI * 2.2);
     g.stroke();
     if (this.meter > 0) {
-      const grad = g.createLinearGradient(x - R * 2.3, y, x + R * 2.3, y);
-      grad.addColorStop(0, '#7ef0ff');
-      grad.addColorStop(1, '#ff8ce6');
-      g.strokeStyle = grad;
+      g.strokeStyle = fx.meter;
       g.beginPath();
       g.arc(x, y, R * 2.3, Math.PI * 0.8, Math.PI * (0.8 + 1.4 * Math.min(1, this.meter)));
       g.stroke();
@@ -1636,7 +1552,6 @@ class Game {
       if (this.loaded) {
         const pulse = 1 + Math.sin(this.t * 8) * 0.06;
         this.drawOrb({ kind: this.loaded }, x, y + bob, 1.1 * pulse);
-        if (this.loaded === 'bomb') { g.font = `${R * 1.1}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🌕', x, y + bob + 1); }
       } else {
         this.drawOrb(this.current, x, y + bob, 1.1 - swapK * 0.3);
       }
@@ -1654,7 +1569,6 @@ class Game {
         g.beginPath(); g.arc(this.nextX, this.nextY, R * 1.25, 0, Math.PI * 2); g.fill();
         g.restore();
         this.drawOrb({ kind: this.banked.id }, this.nextX, this.nextY, 0.85 + swapK * 0.2);
-        if (this.banked.id === 'bomb') { g.font = `${R * 0.9}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🌕', this.nextX, this.nextY + 1); }
         label = 'banked · tap';
       } else {
         this.drawOrb(this.next, this.nextX, this.nextY, 0.78 + swapK * 0.2);
@@ -1712,8 +1626,7 @@ class Game {
         g.globalAlpha = 1;
         g.fillStyle = this.theme.ui.accent;
         this.sparkle(x, y, 9);
-        if (p.t >= 0.98 && !p.done) { p.done = true; this.burst(p.tx, p.ty, this.theme.ui.accent, 10, 200); this.floatText(p.tx, p.ty, '+100', '#fff', 16); }
-      }
+              }
     }
     g.restore();
     // Freed spirits float up (drawn normally so emoji keep their colour).
@@ -1752,10 +1665,12 @@ class Game {
     g.lineWidth = 6;
     g.strokeStyle = 'rgba(15,0,35,0.85)';
     g.strokeText(b.text, 0, 0);
-    const grad = g.createLinearGradient(0, -size / 2, 0, size / 2);
-    grad.addColorStop(0, '#ffffff');
-    grad.addColorStop(1, b.color);
-    g.fillStyle = grad;
+    if (!b.grad) {
+      b.grad = g.createLinearGradient(0, -size / 2, 0, size / 2);
+      b.grad.addColorStop(0, '#ffffff');
+      b.grad.addColorStop(1, b.color);
+    }
+    g.fillStyle = b.grad;
     g.fillText(b.text, 0, 0);
     g.restore();
   }

@@ -42,7 +42,13 @@ function toast(msg) {
   toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
 }
 
+// Dialog behaviour: Escape closes a dismissable modal, and focus returns to
+// whatever opened it, so keyboard and screen-reader players keep their place.
+const ModalState = { opener: null, dismiss: null };
+
 function openModal({ title, body, actions = [], dismissable = true, onClose }) {
+  const active = document.activeElement;
+  if (!$('modal').contains(active)) ModalState.opener = active && active !== document.body ? active : null;
   $('modalTitle').textContent = title;
   const b = $('modalBody');
   b.replaceChildren();
@@ -54,12 +60,28 @@ function openModal({ title, body, actions = [], dismissable = true, onClose }) {
   }, a.label)));
   const m = $('modal');
   m.hidden = false;
-  m.onclick = e => { if (dismissable && e.target === m) { closeModal(); onClose?.(); } };
+  ModalState.dismiss = dismissable ? () => { closeModal(); onClose?.(); } : null;
+  m.onclick = e => { if (e.target === m) ModalState.dismiss?.(); };
   const first = $('modalActions').querySelector('.btn-primary') || $('modalActions').querySelector('button');
   first?.focus({ preventScroll: true });
 }
 
-function closeModal() { $('modal').hidden = true; }
+function closeModal() {
+  const m = $('modal');
+  if (m.hidden) return;
+  m.hidden = true;
+  ModalState.dismiss = null;
+  const back = ModalState.opener;
+  // After the button's action: it may open another modal (which keeps this
+  // opener) or change screen. In a level, focus stays off the controls so
+  // Space keeps swapping orbs.
+  setTimeout(() => {
+    if (modalOpen()) return;
+    ModalState.opener = null;
+    if (App.screen === 'gameScreen' || !back?.isConnected || back.closest('[hidden]')) return;
+    back.focus({ preventScroll: true });
+  }, 0);
+}
 function modalOpen() { return !$('modal').hidden; }
 
 function bump(id) {
@@ -67,6 +89,42 @@ function bump(id) {
   n.classList.remove('bump');
   void n.offsetWidth;
   n.classList.add('bump');
+}
+
+// The calibration bot (Levels.generate) can take a noticeable moment on a
+// phone, so previews draw the board at once from the cheap generator and run
+// the bot after input settles. One pending job at a time: newer requests win.
+const Calibration = (() => {
+  let timer = null;
+  return {
+    later(params, done, delay = 150) {
+      clearTimeout(timer);
+      timer = setTimeout(() => { timer = null; done(Levels.generate(params)); }, delay);
+    },
+    cancel() { clearTimeout(timer); timer = null; },
+  };
+})();
+
+// The level's goal in words. Short form for previews and the Forge.
+function goalText(level, theme, short = false) {
+  if (level.objective !== 'rescue') return short ? 'Clear the sky' : 'Clear every orb from the sky';
+  return `Free ${short ? '' : 'all '}${level.spirits} ${theme.spirit.name} ${theme.spirit.glyph}`;
+}
+
+function livesRow(p) {
+  return el('p', { style: { fontSize: '1.35rem', letterSpacing: '2px' }, text: '💜'.repeat(p.lives) + '🖤'.repeat(CONFIG.MAX_LIVES - p.lives) });
+}
+
+// Play the current level again (campaign or Star Forge).
+function replayCurrent() {
+  const cur = App.current;
+  if (cur.mode === 'campaign') startCampaign(cur.n); else startForge(cur.opts);
+}
+
+// Leaving a level after casting costs a life, like losing it.
+function forfeitLevel(p) {
+  Store.loseLife(p);
+  Store.recordLoss(p);
 }
 
 function rewardChips(r) {
@@ -215,6 +273,8 @@ function renderHome() {
   );
   const lp = Levels.campaign(p.unlocked);
   $('playSub').textContent = `Level ${p.unlocked} · ${lp.title}`;
+  // Levels past the pre-baked table calibrate on the device: do it now, idle, so Play is instant.
+  if (Levels.generate(lp, { calibrate: false }).estimated) Calibration.later(lp, () => {}, 400);
   $('fortuneBadge').hidden = !Store.dailyAvailable(p);
   renderQuests();
   Sky.setConstellation(sign.id);
@@ -253,7 +313,7 @@ function maybeQuestBonus() {
   const qs = Store.quests(p);
   if (qs.bonusClaimed || !qs.list.every(q => q.claimed)) return;
   qs.bonusClaimed = true;
-  const id = U.pick(Math.random, ['comet', 'bomb', 'prism', 'crystal']);
+  const id = U.pick(Math.random, POWERUP_IDS);
   const reward = { stardust: 25, powerups: { [id]: 1 } };
   grant(p, reward);
   setTimeout(() => openModal({
@@ -292,11 +352,12 @@ function livesModal() {
   const timer = el('p', { class: 'muted' });
   const tick = () => { timer.textContent = p.lives >= CONFIG.MAX_LIVES ? 'Your lives are full!' : `Next life in ${U.fmtClock(Store.msToNextLife(p))}`; };
   tick();
-  const iv = setInterval(() => { if (modalOpen()) tick(); else clearInterval(iv); }, 1000);
+  // Tick only while this modal's own text is on screen (another modal may replace it).
+  const iv = setInterval(() => { if (timer.isConnected) tick(); else clearInterval(iv); }, 1000);
   openModal({
     title: 'Lives',
     body: el('div', {}, [
-      el('p', { style: { fontSize: '1.35rem', letterSpacing: '2px' }, text: '💜'.repeat(p.lives) + '🖤'.repeat(CONFIG.MAX_LIVES - p.lives) }),
+      livesRow(p),
       el('p', { text: `A new life arrives every ${CONFIG.LIFE_REGEN_MS / 60000} minutes, up to ${CONFIG.MAX_LIVES}. You only lose one when a level gets the better of you.` }),
       timer,
     ]),
@@ -315,8 +376,10 @@ function outOfLives(retry) {
     if (p.lives > 0) { closeModal(); toast('A life has returned! 💜'); retry?.(); return; }
     timer.textContent = U.fmtClock(Store.msToNextLife(p));
   };
+  // Only while this modal is showing: a stale tick must never close another
+  // modal or restart a level the player has already started.
+  const iv = setInterval(() => { if (timer.isConnected) tick(); else clearInterval(iv); }, 1000);
   tick();
-  const iv = setInterval(() => { if (modalOpen()) tick(); else clearInterval(iv); }, 1000);
   openModal({
     title: 'Out of lives',
     body: el('div', {}, [
@@ -350,12 +413,14 @@ function startForge(opts = App.forge) {
 }
 
 function startLevel(level) {
+  Calibration.cancel();
   closeModal();
   const p = App.player;
   showScreen('gameScreen');
   $('hudTitle').textContent = App.current.mode === 'campaign' ? `${App.current.n} · ${level.title}` : `Forge · ${level.title}`;
   const meterStart = p.winStreak >= 4 ? 0.99 : p.winStreak >= 2 ? 0.5 : 0;
   App.reported = null;
+  lastHud = {}; // the HUD diffs against the previous update: not the last level's
   App.game.start(level, { meterStart, holdIntro: true });
   Sky.setConstellation(App.current.mode === 'campaign' ? level.sign.id : null);
   renderPowerbar();
@@ -373,7 +438,7 @@ function renderSidePanels(level) {
     el('p', { class: 'side-kicker', text: App.current.mode === 'campaign' ? `Chapter of ${sign.name}` : 'Star Forge' }),
     constellationSvg(sign.id, 'side-art'),
     el('h3', { class: 'side-title', text: level.title }),
-    el('p', { class: 'side-text', text: level.objective === 'rescue' ? `Free all ${level.spirits} ${theme.spirit.name} ${theme.spirit.glyph}` : 'Clear every orb from the sky' }),
+    el('p', { class: 'side-text', text: goalText(level, theme) }),
     el('p', { class: 'side-text muted', text: [level.layout === 'reveal' ? 'Tall sky: more hides above' : 'Still sky', level.descendEvery ? `veil descends every ${level.descendEvery} casts` : null].filter(Boolean).join(' · ') }),
     el('p', { class: 'side-text muted', text: 'Tip: Space swaps orbs · Esc pauses' }),
   );
@@ -398,9 +463,7 @@ function showIntro(level) {
   const p = App.player;
   const theme = getTheme(p.theme);
   const card = $('introCard');
-  const goal = level.objective === 'rescue'
-    ? `Free all ${level.spirits} ${theme.spirit.name} ${theme.spirit.glyph}`
-    : 'Clear every orb from the sky';
+  const goal = goalText(level, theme);
   const n = App.current.mode === 'campaign' ? App.current.n : 0;
   const tipEntry = Object.entries(TIPS).find(([id, t]) => !p.tips[id] && t.at(n, level));
   const children = [
@@ -535,7 +598,7 @@ function winModal(result) {
         headline = 'Full Moon conquered!';
         App.constellationWin = Levels.campaign(cur.n).sign;
         reward.stardust += 40;
-        for (let i = 0; i < 2; i++) { const id = U.pick(Math.random, ['comet', 'bomb', 'prism', 'crystal']); reward.powerups[id] = (reward.powerups[id] || 0) + 1; }
+        for (let i = 0; i < 2; i++) { const id = U.pick(Math.random, POWERUP_IDS); reward.powerups[id] = (reward.powerups[id] || 0) + 1; }
       } else if (cur.n % 5 === 0) {
         const id = U.pick(Math.random, ['bomb', 'prism', 'crystal']);
         reward.powerups[id] = 1;
@@ -549,6 +612,7 @@ function winModal(result) {
     reward.stardust += 5 + result.stars * 4;
     const key = `${cur.opts.difficulty}|${cur.opts.code}`;
     p.forge[key] = Math.max(p.forge[key] || 0, result.score);
+    Store.save();
   }
   grant(p, reward);
 
@@ -589,7 +653,7 @@ function winModal(result) {
   const count = now => {
     const k = Math.min(1, (now - t0) / 900);
     score.textContent = U.fmtNum(result.score * U.easeOutCubic(k));
-    if (k < 1 && modalOpen()) requestAnimationFrame(count);
+    if (k < 1 && score.isConnected) requestAnimationFrame(count);
   };
   requestAnimationFrame(count);
   Sky.excitement = 2;
@@ -622,19 +686,18 @@ function loseModal(result) {
 
 function failLevel() {
   const p = App.player;
-  Store.loseLife(p);
-  Store.recordLoss(p);
+  forfeitLevel(p);
   const cur = App.current;
   openModal({
     title: 'The stars will wait',
     body: el('div', {}, [
-      el('p', { style: { fontSize: '1.35rem', letterSpacing: '2px' }, text: '💜'.repeat(p.lives) + '🖤'.repeat(CONFIG.MAX_LIVES - p.lives) }),
+      livesRow(p),
       el('p', { text: p.lives ? `You have ${p.lives} ${p.lives === 1 ? 'life' : 'lives'} left. Try again?` : 'You’re out of lives for now.' }),
     ]),
     dismissable: false,
     actions: [
       { label: cur.mode === 'campaign' ? 'Star Map' : 'Home', onClick: cur.mode === 'campaign' ? openMap : goHome },
-      { label: 'Try again', primary: true, onClick: () => (cur.mode === 'campaign' ? startCampaign(cur.n) : startForge(cur.opts)) },
+      { label: 'Try again', primary: true, onClick: replayCurrent },
     ],
   });
 }
@@ -651,8 +714,8 @@ function pauseGame() {
     title: 'Paused',
     body: el('div', {}, [settings, costs ? el('p', { class: 'muted', style: { marginTop: '12px' }, text: 'Leaving or restarting now will cost a life.' }) : null]),
     actions: [
-      { label: 'Quit', onClick: () => { if (costs) { Store.loseLife(p); Store.recordLoss(p); } g.stop(); App.current.mode === 'campaign' ? openMap() : goHome(); } },
-      { label: 'Restart', onClick: () => { if (costs) { Store.loseLife(p); Store.recordLoss(p); } App.current.mode === 'campaign' ? startCampaign(App.current.n) : startForge(App.current.opts); } },
+      { label: 'Quit', onClick: () => { if (costs) forfeitLevel(p); g.stop(); if (App.current.mode === 'campaign') openMap(); else goHome(); } },
+      { label: 'Restart', onClick: () => { if (costs) forfeitLevel(p); replayCurrent(); } },
       { label: 'Resume', primary: true, onClick: () => { g.paused = false; } },
     ],
     onClose: () => { g.paused = false; },
@@ -667,7 +730,8 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', () => Sound.setHidden(true));
 window.addEventListener('pageshow', () => { if (!document.hidden) Sound.setHidden(false); });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && App.screen === 'gameScreen') { if (modalOpen()) return; pauseGame(); }
+  if (e.key === 'Escape' && modalOpen()) { ModalState.dismiss?.(); return; } // closing the pause menu resumes
+  if (e.key === 'Escape' && App.screen === 'gameScreen') pauseGame();
   if ((e.key === ' ' || e.key === 'Tab') && App.screen === 'gameScreen' && !modalOpen()) {
     e.preventDefault();
     if (App.game.phase === 'intro') App.game.dismissIntro(); else App.game.swap();
@@ -795,6 +859,19 @@ function howToPlay() {
 // ---------- Map ----------
 const NODE_GAP = 92;
 
+// A long map has hundreds of twinkling stars: only chapters on screen (or
+// about to be) animate. The map hiding counts as leaving the screen.
+let chapterWatch = null;
+function watchChapters(map) {
+  chapterWatch?.disconnect();
+  const chapters = map.querySelectorAll('.chapter');
+  if (typeof IntersectionObserver !== 'function') { chapters.forEach(c => c.classList.add('in-view')); return; }
+  chapterWatch = new IntersectionObserver(entries => {
+    for (const e of entries) e.target.classList.toggle('in-view', e.isIntersecting);
+  }, { rootMargin: '200px 0px' });
+  chapters.forEach(c => chapterWatch.observe(c));
+}
+
 function openMap() {
   closeModal();
   const p = App.player;
@@ -864,6 +941,7 @@ function openMap() {
       pathEl,
     ]));
   }
+  watchChapters(map);
   $('mapStars').textContent = `★ ${Store.totalStars(p)}`;
   showScreen('mapScreen');
   requestAnimationFrame(() => currentNode?.scrollIntoView({ block: 'center' }));
@@ -872,19 +950,25 @@ function openMap() {
 function levelPreview(n) {
   const p = App.player;
   const params = Levels.campaign(n);
-  const lvl = Levels.generate(params);
   const theme = getTheme(p.theme);
   const rec = p.levels[n];
-  const goal = lvl.objective === 'rescue' ? `Free ${lvl.spirits} ${theme.spirit.name} ${theme.spirit.glyph}` : 'Clear the sky';
   const preview = el('canvas', { width: 220, height: 200, style: { width: '60%', borderRadius: '14px', background: 'rgba(0,0,0,0.3)', margin: '4px auto 10px', display: 'block' } });
-  drawPreview(preview, lvl, theme);
+  const goalLine = el('p'), factsLine = el('p', { class: 'muted' });
+  const show = lvl => {
+    drawPreview(preview, lvl, theme);
+    goalLine.textContent = `${goalText(lvl, theme, true)} · ${lvl.estimated ? '…' : lvl.shots} casts`;
+    factsLine.textContent = [lvl.layout === 'reveal' ? 'Tall sky' : null, lvl.descendEvery ? 'Descending veil' : null, `${lvl.palette.length} colours`].filter(Boolean).join(' · ');
+  };
+  const quick = Levels.generate(params, { calibrate: false });
+  show(quick);
+  if (quick.estimated) Calibration.later(params, lvl => { if (preview.isConnected) show(lvl); });
   openModal({
     title: `Level ${n}`,
     body: el('div', {}, [
       el('p', { text: params.title }),
       preview,
-      el('p', { text: `${goal} · ${lvl.shots} casts` }),
-      el('p', { class: 'muted', text: [lvl.layout === 'reveal' ? 'Tall sky' : null, lvl.descendEvery ? 'Descending veil' : null, `${lvl.palette.length} colours`].filter(Boolean).join(' · ') }),
+      goalLine,
+      factsLine,
       rec ? el('p', { class: 'muted', text: `Best: ${'★'.repeat(rec.stars)} · ${U.fmtNum(rec.score)}` }) : null,
     ]),
     actions: [{ label: 'Back' }, { label: 'Play ✦', primary: true, onClick: () => startCampaign(n) }],
@@ -945,13 +1029,21 @@ function renderForge() {
   radio('forgeObjective', [['any', '✨ Surprise'], ['clear', '🧹 Clear all'], ['rescue', `${getTheme(App.player.theme).spirit.glyph} Free familiars`]], 'objective');
   const code = $('forgeCode');
   if (document.activeElement !== code) code.value = f.code;
-  const lvl = Levels.generate(Levels.forge(f));
+  // Board now, calibrated casts once the taps and typing settle.
+  const params = Levels.forge(f);
+  const quick = Levels.generate(params, { calibrate: false });
+  showForgeLevel(quick);
+  if (quick.estimated) Calibration.later(params, lvl => { if (App.screen === 'forgeScreen') showForgeLevel(lvl); });
+}
+
+function showForgeLevel(lvl) {
+  const f = App.forge;
   const theme = getTheme(App.player.theme);
   drawPreview($('forgePreview'), lvl, theme);
   const best = App.player.forge[`${f.difficulty}|${f.code}`];
   $('forgeFacts').replaceChildren(
-    el('span', { html: `<b>${lvl.objective === 'rescue' ? `Free ${lvl.spirits} ${theme.spirit.name}` : 'Clear the sky'}</b>` }),
-    el('span', { text: `${lvl.shots} casts · ${lvl.palette.length} colours` }),
+    el('b', { text: goalText(lvl, theme, true) }),
+    el('span', { text: `${lvl.estimated ? '…' : lvl.shots} casts · ${lvl.palette.length} colours` }),
     el('span', { text: lvl.layout === 'reveal' ? `Tall sky · ${lvl.board.rows.length} rows` : `Still sky${lvl.descendEvery ? ' · descending veil' : ''}` }),
     Object.keys(lvl.obstacles || {}).length ? el('span', { text: Object.keys(lvl.obstacles).map(id => OBSTACLE_NAMES[id]).join(' · ') }) : null,
     best ? el('span', { text: `Your best: ${U.fmtNum(best)}` }) : el('span', { text: 'Costs a life only if you lose.' }),
@@ -1087,20 +1179,29 @@ function boot() {
     onPowerupUsed: id => { Store.usePowerup(App.player, id); renderPowerbar(); },
   });
   let last = performance.now();
+  let skyDt = 0;
   const loop = now => {
     // Schedule the next frame first, so one bad frame can never freeze the game.
     requestAnimationFrame(loop);
-    const dt = Math.min(0.05, (now - last) / 1000);
+    const dt = U.clamp((now - last) / 1000, 0, 0.05); // never backwards, never a huge jump
     last = now;
     try {
-      Sky.draw(dt);
+      // The sky drifts slowly: on menus and under the pause menu it is drawn
+      // at 30fps (every 2nd frame at 60Hz, 4th at 120Hz) to save battery.
+      // During play it keeps the display's full rate.
+      const playing = App.screen === 'gameScreen' && !App.game.paused;
+      skyDt += dt;
+      if (playing || skyDt >= 1 / 30 - 0.002) { Sky.draw(skyDt); skyDt = 0; }
       if (App.screen === 'gameScreen') App.game.frame(dt);
     } catch (err) {
       console.error(err);
     }
   };
   requestAnimationFrame(loop);
-  document.addEventListener('pointerdown', () => Sound.unlock(), { once: true });
+  // Every tap, not just the first: it also revives audio iOS has interrupted.
+  document.addEventListener('pointerdown', () => Sound.unlock());
+  // Sprites bake text in webfonts: rebuild them once the fonts have arrived.
+  document.fonts?.addEventListener?.('loadingdone', () => Sprites.cache.clear());
   goToPlayers();
 }
 

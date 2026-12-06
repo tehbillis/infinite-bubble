@@ -212,12 +212,22 @@ h1, h2, h3, p { margin: 0; }
   flex-direction: column; gap: 0; padding: 16px; border-radius: 28px; width: 100%;
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 75%, #fff), var(--accent) 55%, color-mix(in srgb, var(--accent) 70%, #000));
   color: #2a1640; box-shadow: 0 8px 0 color-mix(in srgb, var(--accent) 45%, #000), 0 0 40px color-mix(in srgb, var(--accent) 50%, transparent);
-  animation: playPulse 2.2s ease-in-out infinite;
+  position: relative;
 }
 .btn-play:active { transform: translateY(5px); box-shadow: 0 3px 0 color-mix(in srgb, var(--accent) 45%, #000); }
 .play-label { font-family: var(--display); font-size: 2rem; line-height: 1.1; }
 .play-sub { font-size: 0.95rem; font-weight: 900; opacity: 0.85; }
-@keyframes playPulse { 50% { box-shadow: 0 8px 0 color-mix(in srgb, var(--accent) 45%, #000), 0 0 70px color-mix(in srgb, var(--accent) 80%, transparent); } }
+/* Pulsing glows fade a ready-drawn shadow layer in and out. Opacity animates
+   on the GPU; an animated box-shadow is repainted on every frame. */
+.btn-play::after, .quest.complete:not(.claimed) .btn::after, .node.current::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 0 70px color-mix(in srgb, var(--accent) 70%, transparent);
+  opacity: 0; animation: glowPulse 2.2s ease-in-out infinite;
+}
+.quest.complete:not(.claimed) .btn { position: relative; }
+.quest.complete:not(.claimed) .btn::after { animation-duration: 1.6s; }
+.node.current::after { box-shadow: 0 0 40px var(--accent); animation-duration: 1.4s; }
+@keyframes glowPulse { 50% { opacity: 1; } }
 
 .home-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .tile {
@@ -260,8 +270,7 @@ h1, h2, h3, p { margin: 0; }
 .node.done { background: radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.7) 0 6%, var(--accent) 45%, color-mix(in srgb, var(--accent) 45%, #000)); color: #2a1640; box-shadow: 0 0 18px color-mix(in srgb, var(--accent) 60%, transparent); }
 .node.boss { width: 78px; height: 78px; margin-left: -39px; top: 2px; font-size: 1.5rem; }
 .node.locked { background: rgba(255, 255, 255, 0.08); color: rgba(255, 255, 255, 0.35); box-shadow: none; border: 2px dashed rgba(255, 255, 255, 0.18); }
-.node.current { animation: nodePulse 1.4s ease-in-out infinite; outline: 3px solid #fff; outline-offset: 4px; }
-@keyframes nodePulse { 50% { transform: scale(1.12); box-shadow: 0 0 40px var(--accent); } }
+.node.current { outline: 3px solid #fff; outline-offset: 4px; }
 .node-stars { position: absolute; bottom: -16px; left: 50%; transform: translateX(-50%); font-size: 0.75rem; color: var(--accent); white-space: nowrap; letter-spacing: -1px; text-shadow: 0 0 6px rgba(0, 0, 0, 0.8); }
 .node-stars .off { color: rgba(255, 255, 255, 0.25); }
 .node-you { position: absolute; top: -18px; right: -20px; --size: 30px; }
@@ -459,7 +468,7 @@ h1, h2, h3, p { margin: 0; }
 .quest-bar { height: 7px; border-radius: 4px; background: rgba(0, 0, 0, 0.4); overflow: hidden; }
 .quest-fill { height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--accent2), var(--accent)); transition: width 0.6s; }
 .quest .btn { flex: none; min-width: 84px; padding: 8px 10px; font-size: 0.8rem; }
-.quest.complete:not(.claimed) .btn { animation: playPulse 1.6s infinite; }
+
 .quest.claimed { opacity: 0.55; }
 .quest-done { width: 84px; text-align: center; color: var(--accent); font-size: 1.3rem; }
 
@@ -469,7 +478,8 @@ h1, h2, h3, p { margin: 0; }
 .chapter-path { position: relative; width: 100%; }
 .chapter-art { position: absolute; left: 10%; top: 12%; width: 80%; height: 76%; opacity: 0.35; pointer-events: none; }
 .chapter-art line { stroke: var(--accent); stroke-width: 0.6; stroke-linecap: round; }
-.chapter-art circle { fill: #fff; animation: twinkle 3s ease-in-out infinite; }
+.chapter-art circle { fill: #fff; animation: twinkle 3s ease-in-out infinite paused; }
+.chapter.in-view .chapter-art circle { animation-play-state: running; } /* see watchChapters() */
 @keyframes twinkle { 50% { opacity: 0.3; } }
 .map-line .trail { fill: none; stroke: rgba(255, 255, 255, 0.18); stroke-width: 6; stroke-dasharray: 2 12; stroke-linecap: round; }
 .map-line .trail.lit { stroke: var(--accent); stroke-width: 5; stroke-dasharray: none; opacity: 0.55; filter: drop-shadow(0 0 4px var(--accent)); }
@@ -477,7 +487,7 @@ h1, h2, h3, p { margin: 0; }
 .node.boss { top: auto; }
 .node:active { transform: translateY(-50%) scale(0.92); }
 .node.current { animation: nodePulse2 1.4s ease-in-out infinite; }
-@keyframes nodePulse2 { 50% { transform: translateY(-50%) scale(1.12); box-shadow: 0 0 40px var(--accent); } }
+@keyframes nodePulse2 { 50% { transform: translateY(-50%) scale(1.12); } }
 .node-gift { position: absolute; top: -10px; left: -10px; font-size: 1.1rem; animation: float 2.4s ease-in-out infinite; }
 .node-row { display: none; }
 

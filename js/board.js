@@ -11,14 +11,19 @@ const GRID = (() => {
 
 // Fixed blockers: no colour, never match; removed by their own rule, by a
 // Bomb or Comet, or by falling. Mirrors bounce shots, nightshade spreads and
-// withers when popped beside, cauldrons fill from pops beside them.
-const BLOCKER_KINDS = new Set(['stone', 'mirror', 'shade', 'cauldron']);
+// withers when popped beside, cauldrons fill from pops beside them. The level
+// generator places them first and the game draws them by hand.
+const FIXED_BLOCKERS = new Set(['mirror', 'shade', 'cauldron']);
 const SHADE_EVERY = 3; // casts between nightshade spreading
 const CAULDRON_FULL = 3; // pops beside a cauldron before it overflows
 const HOURGLASS_BONUS = 3; // casts won for freeing an hourglass orb in time
 
 const NEIGHBORS_SHIFTED = [[0, -1], [0, 1], [-1, 0], [-1, 1], [1, 0], [1, 1]];
 const NEIGHBORS_FLUSH = [[0, -1], [0, 1], [-1, -1], [-1, 0], [1, -1], [1, 0]];
+// Neighbour lists depend only on (row shifted?, row, column), so they're built
+// once and shared: neighbors() is the hottest call in matching, falling and
+// the bot. Callers must treat the returned arrays as read-only.
+const NEIGHBOR_CACHE = [[], []]; // [shifted][r][c]
 
 class Board {
   constructor(parity = 0) {
@@ -39,6 +44,11 @@ class Board {
       color: o.color, kind: o.kind, lock: o.lock || 0, shift: !!o.shift, crystal: o.crystal || 0,
       veil: !!o.veil, hex: !!o.hex, timer: o.timer || 0, wander: !!o.wander, charge: o.charge || 0, sun: !!o.sun,
     };
+  }
+
+  // Turn an orb into a colourless blocker (stone, nightshade), clearing every special.
+  static become(o, kind) {
+    return Object.assign(o, { kind, color: -1, lock: 0, shift: false, crystal: 0, veil: false, hex: false, timer: 0, wander: false, sun: false });
   }
 
   // Can this orb join a match right now? (Thorns and crystal shells block it.)
@@ -62,9 +72,14 @@ class Board {
   y(r) { return GRID.R + r * GRID.RH; }
 
   neighbors(r, c) {
-    const dirs = this.isShifted(r) ? NEIGHBORS_SHIFTED : NEIGHBORS_FLUSH;
-    const out = [];
-    for (const [dr, dc] of dirs) if (this.valid(r + dr, c + dc)) out.push([r + dr, c + dc]);
+    const shifted = this.isShifted(r) ? 1 : 0;
+    const rows = NEIGHBOR_CACHE[shifted][r] || (NEIGHBOR_CACHE[shifted][r] = []);
+    let out = rows[c];
+    if (!out) {
+      out = [];
+      for (const [dr, dc] of shifted ? NEIGHBORS_SHIFTED : NEIGHBORS_FLUSH) if (this.valid(r + dr, c + dc)) out.push([r + dr, c + dc]);
+      rows[c] = out;
+    }
     return out;
   }
 
@@ -130,19 +145,24 @@ class Board {
 
   // Cells no longer connected (through any orbs) to the ceiling row.
   floating() {
-    const seen = new Set();
+    const seen = new Uint8Array((this.rows.length + 1) * 64);
     const stack = [];
     for (let c = 0; c < this.rowLen(0); c++) {
-      if (this.get(0, c)) { seen.add(c); stack.push([0, c]); }
+      if (this.get(0, c)) { seen[c] = 1; stack.push(c); }
     }
     while (stack.length) {
-      const [r, c] = stack.pop();
-      for (const [nr, nc] of this.neighbors(r, c)) {
-        const key = nr * 64 + nc;
-        if (!seen.has(key) && this.get(nr, nc)) { seen.add(key); stack.push([nr, nc]); }
+      const key = stack.pop();
+      for (const [nr, nc] of this.neighbors(key >> 6, key & 63)) {
+        const k = nr * 64 + nc;
+        if (!seen[k] && this.get(nr, nc)) { seen[k] = 1; stack.push(k); }
       }
     }
-    return this.cells().filter(([r, c]) => !seen.has(r * 64 + c)).map(([r, c]) => [r, c]);
+    const out = [];
+    for (let r = 0; r < this.rows.length; r++) {
+      const row = this.rows[r], len = this.rowLen(r);
+      for (let c = 0; c < len; c++) if (row[c] && !seen[r * 64 + c]) out.push([r, c]);
+    }
+    return out;
   }
 
   // A shot has just landed at `cell`: crystal shells beside it crack (and
@@ -202,7 +222,7 @@ class Board {
     const out = { petrified: [], spread: [], hops: [], shifted: 0 };
     this.eachCell((r, c, o) => {
       if (o.timer > 0 && --o.timer === 0) {
-        Object.assign(o, { kind: 'stone', color: -1, lock: 0, shift: false, crystal: 0, veil: false, hex: false, wander: false, sun: false });
+        Board.become(o, 'stone');
         out.petrified.push([r, c]);
       }
     });
@@ -220,7 +240,7 @@ class Board {
       });
       if (targets.length) {
         const [tr, tc] = targets[Math.floor(rng() * targets.length)];
-        Object.assign(this.get(tr, tc), { kind: 'shade', color: -1, lock: 0, shift: false, crystal: 0, veil: false, hex: false, timer: 0, wander: false, sun: false });
+        Board.become(this.get(tr, tc), 'shade');
         out.spread.push([tr, tc]);
       }
     }
@@ -237,7 +257,7 @@ class Board {
     for (const [r, c, o] of movers) {
       if (this.get(r, c) !== o) continue;
       const options = this.neighbors(r, c).filter(([nr, nc]) => !this.get(nr, nc));
-      for (let tries = 0; tries < options.length; tries++) {
+      while (options.length) { // try every empty neighbour, in random order
         const [nr, nc] = options.splice(Math.floor(rng() * options.length), 1)[0];
         this.rows[r][c] = null;
         this.set(nr, nc, o);
@@ -265,27 +285,49 @@ class Board {
   // Follow a shot fired from (x, y) at `angle` (radians; PI/2 = straight up) with
   // the grid's top edge drawn at offsetY. Returns the polyline and landing cell.
   // With opts.pierce the shot flies through orbs to the ceiling, listing them in `hits`.
+  //
+  // opts.memo (a Map the caller keeps) skips the free flight below the orbs:
+  // until the shot is within reach of the lowest occupied row its path cannot
+  // depend on the board, so the state at each row line is recorded once and
+  // later traces at the same angle resume from it. Results are bit-identical;
+  // the bot traces ~36 angles per move, and most steps are open sky.
   trace(x, y, angle, offsetY, opts = {}) {
     const { W, R, D, RH } = GRID;
     let dx = Math.cos(angle), dy = -Math.sin(angle);
-    const points = [{ x, y }];
+    let points = [{ x, y }];
     const step = opts.step || R / 3;
     const hitDist2 = (D * (opts.pierce ? 0.95 : 0.78)) ** 2;
     const hits = [], pierced = new Set();
     const slipped = new Set(), slips = []; // skill shots: orbs slipped between
     const mirrors = []; // where the shot glanced off a lunar mirror
     let bounces = 0;
-    for (let i = 0; i < 6000; i++) {
-      x += dx * step;
-      y += dy * step;
-      if (x < R) { x = 2 * R - x; dx = -dx; points.push({ x: R, y }); }
-      else if (x > W - R) { x = 2 * (W - R) - x; dx = -dx; points.push({ x: W - R, y }); }
-      if (y - R <= offsetY) {
-        y = offsetY + R;
-        points.push({ x, y });
-        return opts.pierce ? { points, hits, cell: null } : { points, cell: this.snap(x, y, offsetY), slips, mirrors };
+    let i = 0, resume = false, marks = null;
+    if (opts.memo && !opts.pierce) {
+      const key = `${x}|${y}|${angle}|${offsetY}|${step}`;
+      marks = opts.memo.get(key);
+      if (!marks) opts.memo.set(key, (marks = []));
+      const reach = this.lowestRow() + 1; // rows rr-1..rr+1 are checked each step
+      const m = marks.find(k => k.rr <= reach);
+      if (m) ({ x, y, dx, dy, i } = m), (points = m.points.slice()), (resume = true);
+    }
+    for (; i < 6000; i++) {
+      if (resume) resume = false;
+      else {
+        x += dx * step;
+        y += dy * step;
+        if (x < R) { x = 2 * R - x; dx = -dx; points.push({ x: R, y }); }
+        else if (x > W - R) { x = 2 * (W - R) - x; dx = -dx; points.push({ x: W - R, y }); }
+        if (y - R <= offsetY) {
+          y = offsetY + R;
+          points.push({ x, y });
+          return opts.pierce ? { points, hits, cell: null } : { points, cell: this.snap(x, y, offsetY), slips, mirrors };
+        }
       }
       const rr = Math.round((y - offsetY - R) / RH);
+      // Still in free flight (nothing touched yet): remember the first state on each new row line.
+      if (marks && !bounces && !slips.length && (!marks.length || rr < marks[marks.length - 1].rr)) {
+        marks.push({ rr, x, y, dx, dy, i, points: points.slice() });
+      }
       let touching = null;
       for (let r = Math.max(0, rr - 1); r <= rr + 1; r++) {
         const row = this.rows[r];
@@ -378,10 +420,10 @@ class Board {
     for (let r = Math.max(0, r0 - 1); r <= r0 + 1; r++) {
       for (let c = 0; c < this.rowLen(r); c++) {
         if (this.get(r, c)) continue;
-        const attached = r === 0 || this.neighbors(r, c).some(([a, b]) => this.get(a, b));
-        if (!attached) continue;
+        // Distance first: the attachment test is the costly part.
         const d = (x - this.x(r, c)) ** 2 + (y - offsetY - this.y(r)) ** 2;
-        if (d < bestD) { bestD = d; best = [r, c]; }
+        if (d >= bestD) continue;
+        if (r === 0 || this.neighbors(r, c).some(([a, b]) => this.get(a, b))) { bestD = d; best = [r, c]; }
       }
     }
     if (best) return best;
@@ -390,4 +432,4 @@ class Board {
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { GRID, Board, BLOCKER_KINDS, HOURGLASS_BONUS };
+if (typeof module !== 'undefined') module.exports = { GRID, Board, FIXED_BLOCKERS, HOURGLASS_BONUS };
