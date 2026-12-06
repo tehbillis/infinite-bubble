@@ -156,6 +156,8 @@ function rewardChips(r) {
   const out = [];
   if (r.stardust) out.push(el('span', { class: 'reward-chip', text: `✨ +${r.stardust}` }));
   if (r.firstWin) out.push(el('span', { class: 'reward-chip bonus', text: `🌅 First win today +${r.firstWin} ✨` }));
+  for (const b of r.bonuses || []) out.push(el('span', { class: 'reward-chip bonus', text: `${b.icon} ${b.label} +${b.stardust} ✨` }));
+  if (r.theme) out.push(el('span', { class: 'reward-chip bonus', text: `🎨 ${THEMES[r.theme].name} theme, yours to keep` }));
   for (const [id, n] of Object.entries(r.powerups || {})) if (n) out.push(el('span', { class: 'reward-chip', text: `${POWERUPS[id].icon} ${POWERUPS[id].name} ×${n}` }));
   if (r.lives) out.push(el('span', { class: 'reward-chip', text: `💜 +${r.lives} ${r.lives === 1 ? 'life' : 'lives'}` }));
   out.forEach((c, i) => { c.style.animationDelay = `${0.3 + i * 0.15}s`; });
@@ -165,6 +167,7 @@ function rewardChips(r) {
 function grant(p, r) {
   if (r.stardust) Store.earn(p, r.stardust);
   if (r.firstWin) Store.earn(p, r.firstWin);
+  for (const b of r.bonuses || []) Store.earn(p, b.stardust);
   for (const [id, n] of Object.entries(r.powerups || {})) if (n) Store.givePowerup(p, id, n);
   if (r.lives) { Store.refreshLives(p); p.lives = Math.min(CONFIG.MAX_LIVES, p.lives + r.lives); Store.save(); }
 }
@@ -190,6 +193,10 @@ function flamesEl(tier) {
 
 function applyPlayerSettings() {
   const p = App.player;
+  const fest = Seasons.current();
+  // A festival theme being tried goes back when its festival is over.
+  if (!Store.themeAvailable(p, getTheme(p.theme), fest)) { p.theme = THEMES[p.themeBefore] && !THEMES[p.themeBefore].festival ? p.themeBefore : 'zodiac'; Store.save(); }
+  Sky.setFestive(p.settings.festiveFx && fest ? fest.overlay : null);
   const theme = getTheme(p.theme);
   applyThemeCss(theme);
   Sky.setTheme(theme);
@@ -232,6 +239,7 @@ function goToPlayers() {
   App.player = null;
   applyThemeCss(getTheme('zodiac'));
   Sky.setTheme(getTheme('zodiac'));
+  Sky.setFestive(Seasons.current()?.overlay);
   renderPlayers();
   showScreen('playersScreen');
 }
@@ -311,12 +319,17 @@ function renderHome() {
   $('homeName').textContent = p.name;
   updateResources();
   const h = Horoscope.forDay(sign);
-  const date = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
-  $('horoscope').replaceChildren(
-    el('div', { class: 'horo-head' }, [avatarEl(p.sign), el('div', {}, [el('p', { class: 'horo-title', text: `${sign.name} · Today's reading` }), el('p', { class: 'horo-date', text: date })])]),
+  const now = Seasons.now();
+  const date = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  const fest = Seasons.current(now);
+  const sky = Seasons.skyBonuses(p.sign, now);
+  $('horoscope').replaceChildren(...[
+    el('div', { class: 'horo-head' }, [avatarEl(p.sign), el('div', {}, [el('p', { class: 'horo-title', text: `${sign.name} · Today's reading` }), el('p', { class: 'horo-date', text: `${date} · ☉ ${findSign(Seasons.sunSign(now)).name} season` })])]),
+    fest ? el('p', { class: 'horo-fest', text: `${fest.icon} ${U.pick(U.rng(U.hash(fest.key + U.todayKey(now))), fest.readings)}` }) : null,
     el('p', { class: 'horo-text', text: h.text }),
-    el('div', { class: 'horo-facts' }, [el('span', { text: `🌙 ${h.mood}` }), el('span', { text: `🔮 ${h.lucky} orb` }), el('span', { text: `🎲 lucky ${h.number}` })]),
-  );
+    sky.length ? el('p', { class: 'horo-sky', text: `${sky.map(b => `${b.icon} ${b.note}`).join(' · ')}: wins pay +50% stardust` }) : null,
+    el('div', { class: 'horo-facts' }, [el('span', { text: `🌙 ${h.mood}` }), el('span', { text: `🔮 ${h.lucky}` }), el('span', { text: `🎲 lucky ${h.number}` })]),
+  ].filter(Boolean));
   const lp = Levels.campaign(p.unlocked);
   $('playSub').textContent = `Level ${p.unlocked} · ${lp.title}`;
   // Levels past the pre-baked table calibrate on the device: do it now, idle, so Play is instant.
@@ -325,9 +338,337 @@ function renderHome() {
   const bonus = $('playBonus');
   bonus.hidden = !Store.firstWinAvailable(p);
   bonus.textContent = `🌅 First win +${CONFIG.FIRST_WIN_BONUS} ✨`;
+  renderFestivalBanner();
   renderProgressRow();
   renderQuests();
+  const sigils = noteSigils();
+  renderGrimoireStrip();
+  if (sigils.length && sigils[0].first) whenHomeFree(p, () => grimoireAwakens(sigils), 1500);
+  else if (sigils.length) sigilToast(sigils);
+  if (fest && !Store.festival(p, fest).greeted) {
+    setTimeout(() => { if (App.player === p && App.screen === 'homeScreen' && !modalOpen()) greetFestival(fest); }, 700);
+  }
   Sky.setConstellation(sign.id);
+}
+
+// ---------- Wheel of the Year ----------
+const fmtDay = d => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
+// What a festival track step pays, in words (no theme once it is kept).
+function trackRewardText(r, fest, owned = false) {
+  const out = [];
+  if (r.stardust) out.push(`✨ ${r.stardust}`);
+  for (const [id, n] of Object.entries(r.powerups || {})) out.push(`${POWERUPS[id].icon}${n > 1 ? `×${n}` : ''}`);
+  if (r.lives) out.push(`💜 ${r.lives}`);
+  if (r.theme && !owned) out.push(`🎨 ${THEMES[fest.id].name}`);
+  return out.join('  ');
+}
+
+const FEST_LAST = () => FESTIVAL_TRACK[FESTIVAL_TRACK.length - 1].at;
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// How far from one goal on the track to the next, as a bar width.
+const festPct = pr => `${Math.min(100, Math.max(0, ((pr.tokens - pr.from) / (pr.goal - pr.from)) * 100))}%`;
+
+// Home: the festival running now (its track), or the next one coming.
+function renderFestivalBanner() {
+  const p = App.player, b = $('festivalBanner');
+  const fest = Seasons.current();
+  b.hidden = false;
+  if (!fest) {
+    const nx = Seasons.next();
+    b.className = 'festival-banner quiet';
+    b.replaceChildren(
+      el('span', { class: 'fb-icon', 'aria-hidden': 'true', text: nx.icon }),
+      el('span', { class: 'fb-main' }, [el('b', { text: `${nx.name} is coming` }), el('span', { text: `The Wheel turns in ${nx.daysUntil} ${nx.daysUntil === 1 ? 'day' : 'days'}` })]),
+    );
+    b.onclick = () => { Sound.click(); festivalModal(nx); };
+    return;
+  }
+  const pr = Store.festivalProgress(p, fest);
+  const owned = p.themesOwned.includes(fest.id);
+  const bless = Store.blessings(p, fest);
+  const urgent = fest.daysLeft <= 3 && !owned;
+  b.className = 'festival-banner';
+  b.replaceChildren(
+    el('span', { class: 'fb-icon', 'aria-hidden': 'true', text: fest.icon }),
+    el('span', { class: 'fb-main' }, [
+      el('b', { text: `${fest.name} festival` }),
+      el('span', { text: pr.step ? `${pr.tokens}/${pr.goal} ${fest.token.glyph} · next: ${trackRewardText(pr.reward, fest, owned)}` : `${THEMES[fest.id].name} kept · 🎁 ${pr.tokens}/${pr.goal} ${fest.token.glyph}` }),
+      el('span', { class: 'quest-bar' }, el('span', { class: 'quest-fill', style: { width: festPct(pr) } })),
+      bless ? el('span', { class: 'fb-bless', text: `✦ ${plural(bless, 'blessed win', 'blessed wins')}: ${fest.token.glyph} count double` }) : null,
+    ]),
+    el('span', { class: `fb-days${urgent ? ' urgent' : ''}`, text: fest.daysLeft === 1 ? 'Last day!' : `${fest.daysLeft}d left` }),
+  );
+  b.onclick = () => { Sound.click(); festivalModal(fest); };
+}
+
+// Try (or wear) a festival theme; remember the everyday one to go back to.
+function useTheme(id) {
+  const p = App.player;
+  if (!getTheme(p.theme).festival) p.themeBefore = p.theme;
+  p.theme = id;
+  Store.save();
+  applyPlayerSettings();
+  Sound.chime(2);
+}
+
+// A swatch of a theme's sky and orbs (Themes screen and festival cards).
+function themeSwatch(t) {
+  return el('div', { class: 'theme-swatch', style: { background: `linear-gradient(180deg, ${t.sky[0]}, ${t.sky[1]} 60%, ${t.sky[2]})` } },
+    t.orbs.slice(0, 6).map(o => el('i', { style: { background: o.fill }, text: o.glyph })));
+}
+
+// Details of a festival: its lore, the track, and its theme. `fest` may be
+// one still to come (from Seasons.next()).
+function festivalModal(fest) {
+  const p = App.player;
+  const theme = THEMES[fest.id];
+  const live = Seasons.current()?.key === fest.key;
+  const owned = p.themesOwned.includes(fest.id);
+  const f = live ? Store.festival(p, fest) : null;
+  const body = [el('p', { class: 'fest-icon', 'aria-hidden': 'true', text: fest.icon }), el('p', { text: fest.lore })];
+  if (live) {
+    const { BLESS_PER_DAY, BLESS_CAP, GREAT_VALUE, GIFT_EVERY } = FESTIVAL_RULES;
+    const bless = Store.blessings(p, fest);
+    body.push(el('p', { class: 'muted', style: { marginTop: '8px' }, text: `${fest.quest} Look for ${fest.token.glyph} on orbs: pop or drop them, and win the level to keep them.` }));
+    body.push(el('div', { class: 'fest-rules' }, [
+      el('p', {}, [el('b', { text: '✦ Blessed wins. ' }), `Your first ${BLESS_PER_DAY} wins each day count double, and a missed day saves them, up to ${BLESS_CAP}. `, el('b', { class: 'fest-now', text: bless ? `${bless} waiting now.` : 'More tomorrow.' })]),
+      el('p', {}, [el('b', { text: `🌟 Great ${fest.token.name}. ` }), `Some skies hide one worth ${GREAT_VALUE}. A Full Moon always does.`]),
+    ]));
+    body.push(el('div', { class: 'fest-track' }, FESTIVAL_TRACK.map((m, i) => el('div', { class: `fest-step${i < f.reached ? ' done' : ''}${i === f.reached ? ' next' : ''}` }, [
+      el('span', { class: 'fest-at', text: `${m.at} ${fest.token.glyph}` }),
+      el('span', { class: 'fest-reward', text: trackRewardText(m.reward, fest, owned) }),
+      el('span', { class: 'fest-check', text: i < f.reached ? '✓' : i === f.reached ? `${f.tokens}/${m.at}` : '' }),
+    ]))));
+    body.push(el('p', { class: 'muted', text: f.reached < FESTIVAL_TRACK.length ? `Then a 🎁 gift for every ${GIFT_EVERY} more.` : `🎁 A gift for every ${GIFT_EVERY} more: ${f.tokens}/${Store.festivalProgress(p, fest).goal} ${fest.token.glyph}` }));
+  } else {
+    body.push(el('p', { class: 'muted', style: { marginTop: '8px' }, text: `The festival runs ${fmtDay(fest.start)} to ${fmtDay(new Date(fest.end - 1))}, with ${fest.name} itself on ${fmtDay(fest.date)}. While it runs, gather ${fest.token.name} ${fest.token.glyph} for rewards and keep its theme.` }));
+  }
+  body.push(el('div', { class: 'fest-theme' }, [
+    themeSwatch(theme),
+    el('p', {}, [el('b', { text: theme.name }), el('span', { class: 'muted', text: owned ? ' · yours to keep' : live ? ` · try it now; ${FEST_LAST()} ${fest.token.glyph} keeps it` : ' · a festival theme' })]),
+  ]));
+  if (live) body.push(el('p', { class: 'muted', text: `${fest.daysLeft} ${fest.daysLeft === 1 ? 'day' : 'days'} left · ${fest.name} is ${fmtDay(fest.date)}` }));
+  const canUse = (live || owned) && p.theme !== fest.id;
+  openModal({
+    title: live ? `Blessed ${fest.name}` : `${fest.name} is coming`,
+    body: el('div', {}, body),
+    actions: [{ label: 'Close' }, canUse ? { label: `Use ${theme.name} ✦`, primary: true, onClick: () => { useTheme(fest.id); renderHome(); } } : null].filter(Boolean),
+  });
+}
+
+// The first visit during a festival: a greeting and the theme to try.
+function greetFestival(fest) {
+  const p = App.player;
+  Store.festival(p, fest).greeted = true;
+  Store.save();
+  const theme = THEMES[fest.id];
+  openModal({
+    title: `Blessed ${fest.name}!`,
+    body: el('div', {}, [
+      el('p', { class: 'fest-icon', 'aria-hidden': 'true', text: fest.icon }),
+      el('p', { text: fest.lore }),
+      el('p', { class: 'muted', style: { marginTop: '8px' }, text: `For ${fest.daysLeft} days, ${fest.token.name} ${fest.token.glyph} appear on orbs. Collect them for rewards all the way, and ${FEST_LAST()} to keep the ${theme.name} theme. Your first ${FESTIVAL_RULES.BLESS_PER_DAY} wins each day are blessed: they count double.` }),
+      el('div', { class: 'fest-theme' }, [themeSwatch(theme)]),
+    ]),
+    actions: [{ label: 'Later' }, p.theme !== fest.id ? { label: `Try ${theme.name} ✦`, primary: true, onClick: () => { useTheme(fest.id); renderHome(); } } : null].filter(Boolean),
+  });
+  Sound.praise();
+}
+
+// Win screen: bank the collectibles, fill the bar towards the next goal, and
+// pay any track rewards and gifts reached.
+function festivalWinRow(p, fest, gained, blessed) {
+  const ownedBefore = p.themesOwned.includes(fest.id);
+  const before = Store.festivalProgress(p, fest);
+  const reached = Store.addTokens(p, fest, gained);
+  const after = Store.festivalProgress(p, fest);
+  const pay = { stardust: 0, powerups: {}, lives: 0 };
+  for (const m of reached) {
+    pay.stardust += m.reward.stardust || 0;
+    pay.lives += m.reward.lives || 0;
+    for (const [id, n] of Object.entries(m.reward.powerups || {})) pay.powerups[id] = (pay.powerups[id] || 0) + n;
+    if (m.reward.theme && !ownedBefore) pay.theme = fest.id;
+  }
+  if (reached.length) grant(p, pay);
+  const fill = el('div', { class: 'quest-fill', style: { width: festPct(before) } });
+  const count = el('span', { class: 'chest-count', text: `${before.tokens}/${before.goal}` });
+  const bless = Store.blessings(p, fest);
+  const row = el('div', { class: 'chest-row fest-row' }, [
+    el('span', { class: 'chest-icon', 'aria-hidden': 'true', text: fest.icon }),
+    el('div', { class: 'chest-main' }, [
+      el('p', { class: 'chest-title' }, [`${fest.name}: +${gained} ${fest.token.name}`, blessed ? el('span', { class: 'fest-x2', text: ' ✦ ×2' }) : null]),
+      el('div', { class: 'quest-bar' }, fill),
+      blessed ? el('p', { class: 'fest-bless-left', text: bless ? `✦ ${plural(bless, 'blessed win', 'blessed wins')} left` : '✦ More blessed wins tomorrow' }) : null,
+      reached.length ? el('div', { class: 'fest-paid' }, [
+        el('p', { class: 'chest-title', text: pay.theme ? `✦ ${THEMES[fest.id].name} is yours to keep!` : reached.some(m => m.at) ? '✦ Festival reward!' : '🎁 Festival gift!' }),
+        rewardChips(pay),
+      ]) : null,
+    ]),
+    count,
+  ]);
+  // The bar fills to the goal it was on; past one, it starts on the next.
+  setTimeout(() => {
+    if (!row.isConnected) return;
+    fill.style.width = reached.length ? '100%' : festPct(after);
+    count.textContent = `${after.tokens}/${after.goal}`;
+    if (!reached.length) return;
+    Sound.chime(4);
+    setTimeout(() => {
+      if (!row.isConnected) return;
+      fill.style.transition = 'none';
+      fill.style.width = '0%';
+      void fill.offsetWidth;
+      fill.style.transition = '';
+      fill.style.width = festPct(after);
+    }, 1000);
+  }, 900);
+  return row;
+}
+
+// The level intro: what hides in this sky, and whether this win is blessed.
+function introFestival(fest, game) {
+  const t = fest.token;
+  return el('p', { class: 'intro-fest' }, [
+    `${fest.icon} ${plural(game.tokenOrbs, t.one, t.name)} ${t.glyph} ${game.tokenOrbs === 1 ? 'hides' : 'hide'} in this sky`,
+    game.tokenGreat ? el('span', { class: 'intro-great', text: `🌟 One is great: worth ${FESTIVAL_RULES.GREAT_VALUE}` }) : null,
+    game.tokenMult > 1 ? el('span', { class: 'intro-bless', text: '✦ Blessed win: they count double' }) : null,
+  ]);
+}
+
+// ---------- Grimoire ----------
+// A sigil: its glyph on a disc of its tier's metal (0 = not yet inscribed).
+function sigilEl(glyph, tier, size = '56px') {
+  return el('span', { class: `sigil t${tier}`, style: { '--size': size }, 'aria-hidden': 'true', text: `${glyph}\uFE0E` });
+}
+
+const tierName = t => SIGIL_TIERS[t - 1].short || SIGIL_TIERS[t - 1].name;
+
+// The highest new tier of each sigil, for showing.
+const topTiers = list => [...new Map(list.map(x => [x.sigil.id, x])).values()];
+
+// Inscribe sigil tiers newly reached and pay their stardust. Returns them.
+function noteSigils() {
+  const p = App.player;
+  const list = Grimoire.check(p);
+  if (list.length) grant(p, { stardust: Grimoire.reward(list) });
+  return list;
+}
+
+function sigilToast(list) {
+  const top = topTiers(list);
+  toast(top.length === 1 ? `📖 ${top[0].sigil.glyph} ${top[0].sigil.name}: ${tierName(top[0].tier)}! +${Grimoire.reward(list)} ✨` : `📖 ${top.length} sigils inscribed! +${Grimoire.reward(list)} ✨`);
+  Sound.praise();
+}
+
+// Run fn on the home screen once no other window is open (a festival greeting
+// comes first).
+function whenHomeFree(p, fn, delay = 800, tries = 20) {
+  setTimeout(() => {
+    if (App.player !== p || App.screen !== 'homeScreen') return;
+    if (modalOpen()) { if (tries > 0) whenHomeFree(p, fn, 1000, tries - 1); return; }
+    fn();
+  }, delay);
+}
+
+// Win screen: sigils inscribed by this level.
+function sigilWinRow(list) {
+  if (!list.length) return null;
+  const top = topTiers(list);
+  Sound.praise();
+  return el('div', { class: 'chest-row sigil-row' }, [
+    el('span', { class: 'sigil-row-icons' }, top.slice(0, 3).map(x => sigilEl(x.sigil.glyph, x.tier, '34px'))),
+    el('div', { class: 'chest-main' }, [
+      el('p', { class: 'chest-title', text: top.length === 1 ? 'Sigil inscribed!' : `${top.length} sigils inscribed!` }),
+      el('p', { class: 'sigil-row-sub', text: top.map(x => `${x.sigil.name}: ${tierName(x.tier)}`).join(' · ') }),
+    ]),
+    el('span', { class: 'chest-count', text: `+${Grimoire.reward(list)} ✨` }),
+  ]);
+}
+
+// The first visit: sigils already earned before there was a Grimoire.
+function grimoireAwakens(list) {
+  const top = topTiers(list);
+  openModal({
+    title: 'The Grimoire awakens',
+    body: el('div', {}, [
+      el('p', { class: 'fest-icon', 'aria-hidden': 'true', text: '📖' }),
+      el('p', { text: `A book of sigils, written by what you do. Each one is transmuted as you go: lead, then silver, then gold, and at last the Philosopher’s Stone. Your deeds are already in it:` }),
+      el('div', { class: 'sigil-awaken' }, top.map(x => sigilEl(x.sigil.glyph, x.tier, '44px'))),
+      el('p', { class: 'muted', text: `${list.length} ${list.length === 1 ? 'sigil' : 'sigils'} inscribed` }),
+      rewardChips({ stardust: Grimoire.reward(list) }),
+    ]),
+    actions: [{ label: 'Later' }, { label: 'Open it ✦', primary: true, onClick: openGrimoire }],
+  });
+  Sound.praise();
+}
+
+// Home: the sigil nearest its next tier.
+function renderGrimoireStrip() {
+  const p = App.player;
+  const c = Grimoire.count(p), near = Grimoire.nearest(p);
+  $('grimoireStrip').replaceChildren(
+    near ? sigilEl(near.s.glyph, near.pr.tier, '42px') : el('span', { class: 'gs-book', 'aria-hidden': 'true', text: '📖' }),
+    el('span', { class: 'gs-main' }, [
+      el('b', { text: 'Grimoire' }),
+      el('span', { text: near ? `${near.s.name}: ${U.fmtNum(near.pr.value)}/${U.fmtNum(near.pr.goal)} to ${tierName(near.pr.tier + 1)}` : 'Every sigil is the Stone. The Great Work is done.' }),
+      near ? el('span', { class: 'quest-bar' }, el('span', { class: 'quest-fill', style: { width: `${Math.round(near.k * 100)}%` } })) : null,
+    ]),
+    el('span', { class: 'gs-count', text: `${c.earned}/${c.total}` }),
+  );
+}
+
+function openGrimoire() {
+  noteSigils();
+  renderGrimoire();
+  showScreen('grimoireScreen');
+}
+
+function renderGrimoire() {
+  const p = App.player;
+  const c = Grimoire.count(p);
+  $('grimoireCount').textContent = `${c.earned}/${c.total}`;
+  const card = s => {
+    const pr = Grimoire.progress(p, s);
+    return el('button', { type: 'button', class: 'sigil-card', 'aria-label': `${s.name}: ${pr.tier ? tierName(pr.tier) : 'not yet inscribed'}`, onclick: () => { Sound.click(); sigilModal(s); } }, [
+      sigilEl(s.glyph, pr.tier),
+      el('span', { class: 'sc-name', text: s.name }),
+      pr.goal === null
+        ? el('span', { class: 'sc-done', text: 'The Stone ✦' })
+        : el('span', { class: 'quest-bar' }, el('span', { class: 'quest-fill', style: { width: `${Math.min(100, ((pr.value - pr.from) / (pr.goal - pr.from)) * 100)}%` } })),
+    ]);
+  };
+  $('grimoire').replaceChildren(
+    el('p', { class: 'panel-hint center', text: 'Each sigil is transmuted through the alchemists’ Great Work as you play: from lead to silver to gold, and at last the Philosopher’s Stone.' }),
+    el('div', { class: 'tier-legend' }, SIGIL_TIERS.map((t, i) => el('span', { class: 'tl-item' }, [sigilEl(t.glyph, i + 1, '30px'), el('span', { text: t.short || t.name })]))),
+    ...SIGIL_GROUPS.flatMap(g => [
+      el('h3', { class: 'grimoire-section', text: g.name }),
+      el('p', { class: 'grimoire-sub', text: g.sub }),
+      el('div', { class: 'sigil-grid' }, SIGILS.filter(s => s.group === g.id).map(card)),
+    ]),
+  );
+}
+
+// A sigil's page: its lore and the four tiers of the Work.
+function sigilModal(s) {
+  const p = App.player;
+  const pr = Grimoire.progress(p, s);
+  openModal({
+    title: s.name,
+    body: el('div', { class: 'sigil-detail' }, [
+      sigilEl(s.glyph, pr.tier, '88px'),
+      el('p', { class: 'sigil-lore', text: s.lore }),
+      el('p', { class: 'muted', text: pr.tier ? `${SIGIL_TIERS[pr.tier - 1].name} · ${SIGIL_TIERS[pr.tier - 1].stage}` : 'Not yet inscribed' }),
+      el('div', { class: 'sigil-tiers' }, SIGIL_TIERS.map((t, i) => el('div', { class: `sigil-tier${i < pr.tier ? ' done' : ''}${i === pr.tier ? ' next' : ''}` }, [
+        sigilEl(s.glyph, i + 1, '30px'),
+        el('span', { class: 'st-text' }, [el('b', { text: t.short || t.name }), el('span', { text: s.text(s.goals[i]) })]),
+        el('span', { class: 'st-state', text: i < pr.tier ? '✓' : i === pr.tier ? `${U.fmtNum(pr.value)}/${U.fmtNum(s.goals[i])}` : `+${t.reward} ✨` }),
+      ]))),
+      s.best ? el('p', { class: 'muted', text: `Your best: ${U.fmtNum(pr.value)}` }) : null,
+    ]),
+    actions: [{ label: 'Close', primary: true }],
+  });
 }
 
 // Home: the Lucky Streak ladder and the Star Chest, side by side.
@@ -401,6 +742,7 @@ function maybeQuestBonus() {
   const qs = Store.quests(p);
   if (qs.bonusClaimed || !qs.list.every(q => q.claimed)) return;
   qs.bonusClaimed = true;
+  p.stats.moonTasks++;
   const id = U.pick(Math.random, POWERUP_IDS);
   const reward = { stardust: 25, powerups: { [id]: 1 } };
   grant(p, reward);
@@ -428,6 +770,7 @@ $('forgeButton').addEventListener('click', openForge);
 $('shopButton').addEventListener('click', openShop);
 $('dustPill').addEventListener('click', openShop);
 $('themesButton').addEventListener('click', openThemes);
+$('grimoireStrip').addEventListener('click', () => { Sound.click(); openGrimoire(); });
 $('settingsButton').addEventListener('click', openSettings);
 $('fortuneButton').addEventListener('click', openFortune);
 $('livesPill').addEventListener('click', livesModal);
@@ -509,7 +852,17 @@ function startLevel(level) {
   const meterStart = CONFIG.STREAK_METER[Store.streakTier(p)];
   App.reported = null;
   lastHud = {}; // the HUD diffs against the previous update: not the last level's
-  App.game.start(level, { meterStart, holdIntro: true });
+  // During a festival a few orbs carry its collectible: more in longer levels,
+  // sometimes a great one (always on a Full Moon), double on a blessed win.
+  App.fest = Seasons.current();
+  const boss = App.current.mode === 'campaign' && App.current.n % 10 === 0;
+  const fest = App.fest ? {
+    token: App.fest.token,
+    tokenCount: Seasons.tokenCount(level.shots, boss),
+    tokenGreat: boss || Math.random() < FESTIVAL_RULES.GREAT_CHANCE,
+    tokenMult: Store.blessings(p, App.fest) > 0 ? 2 : 1,
+  } : {};
+  App.game.start(level, { meterStart, holdIntro: true, ...fest });
   Sky.setConstellation(App.current.mode === 'campaign' ? level.sign.id : null);
   renderPowerbar();
   renderSidePanels(level);
@@ -559,6 +912,7 @@ function showIntro(level) {
     el('p', { text: level.title }),
     el('p', { class: 'intro-goal', text: `${goal} in ${level.shots} casts` }),
   ];
+  if (App.fest && App.game.tokensTotal) children.push(introFestival(App.fest, App.game));
   const tier = Store.streakTier(p);
   if (tier) children.push(el('p', { class: 'intro-streak' }, [flamesEl(tier), ` Lucky Streak ×${p.winStreak}: ${['', 'Cosmic Meter ¼ full', 'Cosmic Meter ½ full', 'Cosmic Charge almost ready'][tier]}`]));
   if (tipEntry) {
@@ -676,6 +1030,13 @@ function updateHud(s) {
   if (s.descendIn > 0 && s.descendIn <= 2) text = `Veil in ${s.descendIn}!`;
   goal.textContent = text;
   goal.classList.toggle('warn', (s.descendIn > 0 && s.descendIn <= 2) || s.shots <= 3);
+  const tk = $('hudTokens');
+  tk.hidden = !s.tokensTotal;
+  if (s.tokensTotal) {
+    tk.textContent = `${App.fest.token.glyph} ${s.tokens}/${s.tokensTotal}`;
+    tk.classList.toggle('blessed', App.game.tokenMult > 1);
+    if (!fresh && s.tokens > (lastHud.tokens || 0)) bump('hudTokens');
+  }
   if (lastHud.loaded !== s.loaded || lastHud.loadedFree !== s.loadedFree || lastHud.banked !== s.banked) renderPowerbar();
   if (lastHud.spiritsLeft !== undefined && s.spiritsLeft < lastHud.spiritsLeft) $('announcer').textContent = `${s.spiritsLeft} left to free`;
   lastHud = s;
@@ -691,6 +1052,8 @@ function onLevelEnd(result) {
   p.stats.dropped += d('dropped');
   p.stats.spirits += d('freed');
   p.stats.bestCombo = Math.max(p.stats.bestCombo, result.bestCombo || 0);
+  p.stats.goldens += d('goldens');
+  p.stats.bestDrop = Math.max(p.stats.bestDrop, result.maxDrop || 0);
   App.reported = result;
   App.questStats = {
     orbs: d('popped') + d('dropped'), freed: d('freed'), golden: d('goldens'), powerups: d('powerupsUsed'),
@@ -698,7 +1061,11 @@ function onLevelEnd(result) {
   };
   Store.save();
   if (result.won) winModal(result);
-  else loseModal(result);
+  else {
+    loseModal(result);
+    const sigils = noteSigils();
+    if (sigils.length) setTimeout(() => sigilToast(sigils), 900);
+  }
   const done = Store.questProgress(p, App.questStats);
   if (done.length) setTimeout(() => { toast(`🌙 Moon task complete! Claim it on the home screen.`); Sound.chime(4); }, result.won ? 2200 : 600);
 }
@@ -733,12 +1100,21 @@ function winModal(result) {
   } else {
     p.stats.wins++;
     p.winStreak++;
+    if (cur.opts.difficulty === 'nightmare') p.stats.nightmare++;
     reward.stardust += 5 + result.stars * 4;
     const key = `${cur.opts.difficulty}|${cur.opts.code}`;
     p.forge[key] = Math.max(p.forge[key] || 0, result.score);
     Store.save();
   }
+  // The sky's own bonuses: a full moon, the player's sign in season.
+  const base = reward.stardust;
+  reward.bonuses = Seasons.skyBonuses(p.sign).map(b => ({ ...b, stardust: Math.max(5, Math.round(base * 0.5)) }));
   grant(p, reward);
+  // Festival collectibles are kept on a win.
+  const blessed = App.fest && result.tokens && App.game.tokenMult > 1 && Store.useBlessing(p, App.fest);
+  const festRow = App.fest && result.tokens ? festivalWinRow(p, App.fest, result.tokens, blessed) : null;
+  Store.noteFullMoon(p);
+  const sigilRow = sigilWinRow(noteSigils());
 
   let art = null;
   if (App.constellationWin) {
@@ -771,7 +1147,7 @@ function winModal(result) {
     title: headline,
     body: el('div', {}, [
       art, stars, score, newBest ? el('p', { class: 'new-best', text: '✦ New best! ✦' }) : null, lines,
-      el('p', { class: 'muted', style: { marginTop: '10px' }, text: 'Rewards' }), rewardChips(reward), streak, chest,
+      el('p', { class: 'muted', style: { marginTop: '10px' }, text: 'Rewards' }), rewardChips(reward), streak, festRow, sigilRow, chest,
       ahead ? el('p', { class: 'teaser', text: ahead }) : null,
     ]),
     actions,
@@ -860,6 +1236,7 @@ function loseModal(result) {
       el('p', { class: 'near-miss', text: left }),
       pct >= 40 ? el('div', { class: 'near-bar', 'aria-label': `${pct}% done` }, [el('div', { class: 'near-fill', style: { width: `${pct}%` } }), el('span', { text: `${pct}% done` })]) : null,
       p.winStreak >= 1 ? el('p', { class: 'streak-warn' }, [flamesEl(Store.streakTier(p)), ` Give up and your ×${p.winStreak} Lucky Streak ends`]) : null,
+      App.fest && result.tokens ? el('p', { class: 'streak-warn', text: `${App.fest.token.glyph} Win to keep the ${result.tokens} ${result.tokens === 1 ? App.fest.token.one : App.fest.token.name} you found` }) : null,
       el('p', { class: 'muted', style: { marginTop: '8px' }, text: `${extra} for ${price} ✨? You have ${U.fmtNum(p.stardust)} ✨.` }),
     ]),
     dismissable: false,
@@ -935,6 +1312,7 @@ function settingsList() {
     row('🔊 Sound effects', 'sound', v => Sound.setEnabled(v)),
     row('🎵 Music', 'music', v => { Sound.unlock(); Sound.setMusic(v); }),
     row('📳 Vibration', 'haptics', v => { Haptics.enabled = v; }),
+    row('❄️ Festival effects', 'festiveFx', v => Sky.setFestive(v ? Seasons.current()?.overlay : null)),
   ]);
 }
 
@@ -1291,14 +1669,30 @@ function openThemes() {
 
 function renderThemes() {
   const p = App.player;
-  $('themeGrid').replaceChildren(...Object.values(THEMES).map(t => {
-    const sw = el('div', { class: 'theme-swatch', style: { background: `linear-gradient(180deg, ${t.sky[0]}, ${t.sky[1]} 60%, ${t.sky[2]})` } },
-      t.orbs.slice(0, 6).map(o => el('i', { style: { background: o.fill }, text: o.glyph })));
+  const fest = Seasons.current();
+  const card = t => {
+    const open = Store.themeAvailable(p, t, fest);
+    let tag = t.tagline;
+    if (t.festival && !p.themesOwned.includes(t.id)) {
+      const f = Seasons.byId(t.festival);
+      tag = open ? `${f.icon} ${f.name} festival · ${fest.daysLeft}d left to earn it` : `${f.icon} Returns for ${f.name} · ${fmtDay(Seasons.upcoming(f).start)}`;
+    } else if (t.festival) tag = `${Seasons.byId(t.festival).icon} Earned at ${Seasons.byId(t.festival).name}`;
     return el('button', {
-      type: 'button', class: 'theme-card', 'aria-pressed': String(p.theme === t.id),
-      onclick: () => { p.theme = t.id; Store.save(); applyPlayerSettings(); Sound.chime(2); renderThemes(); },
-    }, [sw, el('span', { class: 'theme-name', text: t.name }), el('span', { class: 'theme-tag', text: t.tagline })]);
-  }));
+      type: 'button', class: `theme-card${open ? '' : ' locked'}`, 'aria-pressed': String(p.theme === t.id),
+      'aria-disabled': open ? null : 'true',
+      onclick: () => {
+        if (!open) { toast(`${t.name} returns for ${Seasons.byId(t.festival).name} ✦`); return; }
+        useTheme(t.id);
+        renderThemes();
+      },
+    }, [themeSwatch(t), el('span', { class: 'theme-name', text: `${open ? '' : '🔒 '}${t.name}` }), el('span', { class: 'theme-tag', text: tag })]);
+  };
+  $('themeGrid').replaceChildren(
+    ...Object.values(THEMES).filter(t => !t.festival).map(card),
+    el('h3', { class: 'theme-section', text: '☸ Wheel of the Year' }),
+    el('p', { class: 'theme-section-sub', text: 'Each festival’s theme is open while it runs. Finish its track to keep it.' }),
+    ...FESTIVALS.map(f => card(THEMES[f.id])),
+  );
 }
 
 // ---------- Daily fortune ----------
