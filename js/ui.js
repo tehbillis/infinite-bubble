@@ -701,9 +701,42 @@ function openSettings() {
         el('div', { class: 'result-line' }, ['Best combo', el('b', { text: `×${s.bestCombo}` })]),
       ]),
     ]),
-    actions: [{ label: 'How to play', onClick: howToPlay }, { label: 'Done', primary: true }],
+    actions: [
+      { label: 'How to play', onClick: howToPlay },
+      Install.available() ? { label: '📲 Install app', onClick: Install.prompt } : null,
+      { label: 'Done', primary: true },
+    ].filter(Boolean),
   });
 }
+
+// ---------- Install as an app (PWA) ----------
+const Install = (() => {
+  let deferred = null;
+  const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const ios = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; });
+  window.addEventListener('appinstalled', () => { deferred = null; toast('Installed! Find Infinite Bubble on your home screen ✦'); });
+  return {
+    available: () => !standalone() && (!!deferred || ios()),
+    async prompt() {
+      if (deferred) {
+        deferred.prompt();
+        await deferred.userChoice.catch(() => null);
+        deferred = null;
+        return;
+      }
+      openModal({
+        title: 'Install on iPhone or iPad',
+        body: el('div', { class: 'settings-list' }, [
+          el('p', { text: '1. In Safari, tap the Share button (the square with an arrow).' }),
+          el('p', { text: '2. Scroll down and tap “Add to Home Screen”.' }),
+          el('p', { text: '3. Tap “Add”. Infinite Bubble now opens full screen, like an app.' }),
+        ]),
+        actions: [{ label: 'Got it', primary: true }],
+      });
+    },
+  };
+})();
 
 function howToPlay() {
   openModal({
@@ -1034,3 +1067,7 @@ function boot() {
 }
 
 boot();
+
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}

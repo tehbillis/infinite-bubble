@@ -11,6 +11,15 @@ python3 -m http.server 8000
 
 Opening `index.html` directly also works.
 
+## Install it on your phone
+
+Infinite Bubble is a Progressive Web App (PWA), so you can install it from https://tehbillis.github.io/infinite-bubble/ and it opens full screen like a normal app, even offline.
+
+- **Android (Chrome):** tap ⚙️ Settings → 📲 Install app, or use the browser menu → *Install app*.
+- **iPhone / iPad (Safari):** tap Share → *Add to Home Screen*. Settings → 📲 Install app shows the same steps.
+
+Saves stay on the device. On Android the installed app shares progress with Chrome; on iPhone the home-screen app keeps its own save, separate from Safari's.
+
 ## What's in it
 
 - **Endless campaign.** Each 10-level chapter belongs to a zodiac sign and ends with a *Full Moon* boss. After Pisces the zodiac cycles round again (Aries II…), so the levels never run out.
@@ -74,6 +83,8 @@ node tools/sim.js bake 300     # regenerate js/calibration.js (do this after cha
 | `js/constellations.js` | Zodiac constellation star patterns |
 | `js/calibration.js` | Generated calibration table for campaign levels 1-300 |
 | `js/ui.js` | Screens, menus, modals and boot |
+| `sw.js` | Service worker: offline play and app install |
+| `manifest.webmanifest` | App name, icons and colours for installing |
 
 ## License
 
