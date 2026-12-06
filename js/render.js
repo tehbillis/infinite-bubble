@@ -115,6 +115,28 @@ const OVERLAYS = {
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(glyph, R * 0.58, -R * 0.54);
   },
+  // A great collectible: a bigger badge with a glowing golden rim.
+  tokenGreat(g, R, glyph) {
+    const x = R * 0.6, y = -R * 0.6, r = R * 0.56;
+    g.save();
+    g.shadowColor = '#ffd34d';
+    g.shadowBlur = 6;
+    const grad = g.createRadialGradient(x, y, r * 0.2, x, y, r);
+    grad.addColorStop(0, '#5a3600');
+    grad.addColorStop(1, '#241200');
+    g.fillStyle = grad;
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    g.restore();
+    g.strokeStyle = '#ffd34d';
+    g.lineWidth = 3;
+    g.beginPath(); g.arc(x, y, r - 1, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = '#fff6c8';
+    g.lineWidth = 1;
+    g.beginPath(); g.arc(x, y, r - 2.5, -2.6, -0.9); g.stroke();
+    g.font = `${R * 0.66}px ${EMOJI_FONT}`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(glyph, x, y + R * 0.04);
+  },
   // Hourglass badge: casts left (arg '5', or '2u' when urgent). The ring is live.
   timer(g, R, arg) {
     const urgent = arg.endsWith('u');

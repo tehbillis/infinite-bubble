@@ -350,15 +350,21 @@ function renderHome() {
 // ---------- Wheel of the Year ----------
 const fmtDay = d => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
-// What a festival track step pays, in words.
-function trackRewardText(r, fest) {
+// What a festival track step pays, in words (no theme once it is kept).
+function trackRewardText(r, fest, owned = false) {
   const out = [];
   if (r.stardust) out.push(`✨ ${r.stardust}`);
   for (const [id, n] of Object.entries(r.powerups || {})) out.push(`${POWERUPS[id].icon}${n > 1 ? `×${n}` : ''}`);
   if (r.lives) out.push(`💜 ${r.lives}`);
-  if (r.theme) out.push(`🎨 ${THEMES[fest.id].name}`);
+  if (r.theme && !owned) out.push(`🎨 ${THEMES[fest.id].name}`);
   return out.join('  ');
 }
+
+const FEST_LAST = () => FESTIVAL_TRACK[FESTIVAL_TRACK.length - 1].at;
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// How far from one goal on the track to the next, as a bar width.
+const festPct = pr => `${Math.min(100, Math.max(0, ((pr.tokens - pr.from) / (pr.goal - pr.from)) * 100))}%`;
 
 // Home: the festival running now (its track), or the next one coming.
 function renderFestivalBanner() {
@@ -375,18 +381,20 @@ function renderFestivalBanner() {
     b.onclick = () => { Sound.click(); festivalModal(nx); };
     return;
   }
-  const f = Store.festival(p, fest);
-  const step = FESTIVAL_TRACK[f.reached];
-  const last = FESTIVAL_TRACK[FESTIVAL_TRACK.length - 1];
+  const pr = Store.festivalProgress(p, fest);
+  const owned = p.themesOwned.includes(fest.id);
+  const bless = Store.blessings(p, fest);
+  const urgent = fest.daysLeft <= 3 && !owned;
   b.className = 'festival-banner';
   b.replaceChildren(
     el('span', { class: 'fb-icon', 'aria-hidden': 'true', text: fest.icon }),
     el('span', { class: 'fb-main' }, [
       el('b', { text: `${fest.name} festival` }),
-      el('span', { text: step ? `${f.tokens}/${step.at} ${fest.token.glyph} · next: ${trackRewardText(step.reward, fest)}` : `Track complete! ${THEMES[fest.id].name} is yours` }),
-      el('span', { class: 'quest-bar' }, el('span', { class: 'quest-fill', style: { width: `${Math.min(100, (f.tokens / last.at) * 100)}%` } })),
+      el('span', { text: pr.step ? `${pr.tokens}/${pr.goal} ${fest.token.glyph} · next: ${trackRewardText(pr.reward, fest, owned)}` : `${THEMES[fest.id].name} kept · 🎁 ${pr.tokens}/${pr.goal} ${fest.token.glyph}` }),
+      el('span', { class: 'quest-bar' }, el('span', { class: 'quest-fill', style: { width: festPct(pr) } })),
+      bless ? el('span', { class: 'fb-bless', text: `✦ ${plural(bless, 'blessed win', 'blessed wins')}: ${fest.token.glyph} count double` }) : null,
     ]),
-    el('span', { class: 'fb-days', text: `${fest.daysLeft}d left` }),
+    el('span', { class: `fb-days${urgent ? ' urgent' : ''}`, text: fest.daysLeft === 1 ? 'Last day!' : `${fest.daysLeft}d left` }),
   );
   b.onclick = () => { Sound.click(); festivalModal(fest); };
 }
@@ -417,18 +425,25 @@ function festivalModal(fest) {
   const f = live ? Store.festival(p, fest) : null;
   const body = [el('p', { class: 'fest-icon', 'aria-hidden': 'true', text: fest.icon }), el('p', { text: fest.lore })];
   if (live) {
+    const { BLESS_PER_DAY, BLESS_CAP, GREAT_VALUE, GIFT_EVERY } = FESTIVAL_RULES;
+    const bless = Store.blessings(p, fest);
     body.push(el('p', { class: 'muted', style: { marginTop: '8px' }, text: `${fest.quest} Look for ${fest.token.glyph} on orbs: pop or drop them, and win the level to keep them.` }));
+    body.push(el('div', { class: 'fest-rules' }, [
+      el('p', {}, [el('b', { text: '✦ Blessed wins. ' }), `Your first ${BLESS_PER_DAY} wins each day count double, and a missed day saves them, up to ${BLESS_CAP}. `, el('b', { class: 'fest-now', text: bless ? `${bless} waiting now.` : 'More tomorrow.' })]),
+      el('p', {}, [el('b', { text: `🌟 Great ${fest.token.name}. ` }), `Some skies hide one worth ${GREAT_VALUE}. A Full Moon always does.`]),
+    ]));
     body.push(el('div', { class: 'fest-track' }, FESTIVAL_TRACK.map((m, i) => el('div', { class: `fest-step${i < f.reached ? ' done' : ''}${i === f.reached ? ' next' : ''}` }, [
       el('span', { class: 'fest-at', text: `${m.at} ${fest.token.glyph}` }),
-      el('span', { class: 'fest-reward', text: trackRewardText(m.reward, fest) }),
+      el('span', { class: 'fest-reward', text: trackRewardText(m.reward, fest, owned) }),
       el('span', { class: 'fest-check', text: i < f.reached ? '✓' : i === f.reached ? `${f.tokens}/${m.at}` : '' }),
     ]))));
+    body.push(el('p', { class: 'muted', text: f.reached < FESTIVAL_TRACK.length ? `Then a 🎁 gift for every ${GIFT_EVERY} more.` : `🎁 A gift for every ${GIFT_EVERY} more: ${f.tokens}/${Store.festivalProgress(p, fest).goal} ${fest.token.glyph}` }));
   } else {
     body.push(el('p', { class: 'muted', style: { marginTop: '8px' }, text: `The festival runs ${fmtDay(fest.start)} to ${fmtDay(new Date(fest.end - 1))}, with ${fest.name} itself on ${fmtDay(fest.date)}. While it runs, gather ${fest.token.name} ${fest.token.glyph} for rewards and keep its theme.` }));
   }
   body.push(el('div', { class: 'fest-theme' }, [
     themeSwatch(theme),
-    el('p', {}, [el('b', { text: theme.name }), el('span', { class: 'muted', text: owned ? ' · yours to keep' : live ? ` · try it now; ${FESTIVAL_TRACK[FESTIVAL_TRACK.length - 1].at} ${fest.token.glyph} keeps it` : ' · a festival theme' })]),
+    el('p', {}, [el('b', { text: theme.name }), el('span', { class: 'muted', text: owned ? ' · yours to keep' : live ? ` · try it now; ${FEST_LAST()} ${fest.token.glyph} keeps it` : ' · a festival theme' })]),
   ]));
   if (live) body.push(el('p', { class: 'muted', text: `${fest.daysLeft} ${fest.daysLeft === 1 ? 'day' : 'days'} left · ${fest.name} is ${fmtDay(fest.date)}` }));
   const canUse = (live || owned) && p.theme !== fest.id;
@@ -450,7 +465,7 @@ function greetFestival(fest) {
     body: el('div', {}, [
       el('p', { class: 'fest-icon', 'aria-hidden': 'true', text: fest.icon }),
       el('p', { text: fest.lore }),
-      el('p', { class: 'muted', style: { marginTop: '8px' }, text: `For ${fest.daysLeft} days, ${fest.token.name} ${fest.token.glyph} appear on orbs. Collect them for rewards, and the ${theme.name} theme to keep.` }),
+      el('p', { class: 'muted', style: { marginTop: '8px' }, text: `For ${fest.daysLeft} days, ${fest.token.name} ${fest.token.glyph} appear on orbs. Collect them for rewards all the way, and ${FEST_LAST()} to keep the ${theme.name} theme. Your first ${FESTIVAL_RULES.BLESS_PER_DAY} wins each day are blessed: they count double.` }),
       el('div', { class: 'fest-theme' }, [themeSwatch(theme)]),
     ]),
     actions: [{ label: 'Later' }, p.theme !== fest.id ? { label: `Try ${theme.name} ✦`, primary: true, onClick: () => { useTheme(fest.id); renderHome(); } } : null].filter(Boolean),
@@ -458,27 +473,63 @@ function greetFestival(fest) {
   Sound.praise();
 }
 
-// Win screen: the collectibles banked, the track bar, any rewards reached.
-function festivalWinRow(p, fest, gained, reached) {
-  const f = Store.festival(p, fest);
-  const last = FESTIVAL_TRACK[FESTIVAL_TRACK.length - 1].at;
-  const step = FESTIVAL_TRACK[f.reached];
+// Win screen: bank the collectibles, fill the bar towards the next goal, and
+// pay any track rewards and gifts reached.
+function festivalWinRow(p, fest, gained, blessed) {
+  const ownedBefore = p.themesOwned.includes(fest.id);
+  const before = Store.festivalProgress(p, fest);
+  const reached = Store.addTokens(p, fest, gained);
+  const after = Store.festivalProgress(p, fest);
   const pay = { stardust: 0, powerups: {}, lives: 0 };
   for (const m of reached) {
     pay.stardust += m.reward.stardust || 0;
     pay.lives += m.reward.lives || 0;
     for (const [id, n] of Object.entries(m.reward.powerups || {})) pay.powerups[id] = (pay.powerups[id] || 0) + n;
-    if (m.reward.theme) pay.theme = fest.id;
+    if (m.reward.theme && !ownedBefore) pay.theme = fest.id;
   }
   if (reached.length) grant(p, pay);
-  return el('div', { class: 'chest-row fest-row' }, [
+  const fill = el('div', { class: 'quest-fill', style: { width: festPct(before) } });
+  const count = el('span', { class: 'chest-count', text: `${before.tokens}/${before.goal}` });
+  const bless = Store.blessings(p, fest);
+  const row = el('div', { class: 'chest-row fest-row' }, [
     el('span', { class: 'chest-icon', 'aria-hidden': 'true', text: fest.icon }),
     el('div', { class: 'chest-main' }, [
-      el('p', { class: 'chest-title', text: `${fest.name}: +${gained} ${fest.token.name}` }),
-      el('div', { class: 'quest-bar' }, el('div', { class: 'quest-fill', style: { width: `${Math.min(100, (f.tokens / last) * 100)}%` } })),
-      reached.length ? el('div', { class: 'fest-paid' }, [el('p', { class: 'chest-title', text: '✦ Festival reward!' }), rewardChips(pay)]) : null,
+      el('p', { class: 'chest-title' }, [`${fest.name}: +${gained} ${fest.token.name}`, blessed ? el('span', { class: 'fest-x2', text: ' ✦ ×2' }) : null]),
+      el('div', { class: 'quest-bar' }, fill),
+      blessed ? el('p', { class: 'fest-bless-left', text: bless ? `✦ ${plural(bless, 'blessed win', 'blessed wins')} left` : '✦ More blessed wins tomorrow' }) : null,
+      reached.length ? el('div', { class: 'fest-paid' }, [
+        el('p', { class: 'chest-title', text: pay.theme ? `✦ ${THEMES[fest.id].name} is yours to keep!` : reached.some(m => m.at) ? '✦ Festival reward!' : '🎁 Festival gift!' }),
+        rewardChips(pay),
+      ]) : null,
     ]),
-    el('span', { class: 'chest-count', text: step ? `${f.tokens}/${step.at}` : '✓' }),
+    count,
+  ]);
+  // The bar fills to the goal it was on; past one, it starts on the next.
+  setTimeout(() => {
+    if (!row.isConnected) return;
+    fill.style.width = reached.length ? '100%' : festPct(after);
+    count.textContent = `${after.tokens}/${after.goal}`;
+    if (!reached.length) return;
+    Sound.chime(4);
+    setTimeout(() => {
+      if (!row.isConnected) return;
+      fill.style.transition = 'none';
+      fill.style.width = '0%';
+      void fill.offsetWidth;
+      fill.style.transition = '';
+      fill.style.width = festPct(after);
+    }, 1000);
+  }, 900);
+  return row;
+}
+
+// The level intro: what hides in this sky, and whether this win is blessed.
+function introFestival(fest, game) {
+  const t = fest.token;
+  return el('p', { class: 'intro-fest' }, [
+    `${fest.icon} ${plural(game.tokenOrbs, t.one, t.name)} ${t.glyph} ${game.tokenOrbs === 1 ? 'hides' : 'hide'} in this sky`,
+    game.tokenGreat ? el('span', { class: 'intro-great', text: `🌟 One is great: worth ${FESTIVAL_RULES.GREAT_VALUE}` }) : null,
+    game.tokenMult > 1 ? el('span', { class: 'intro-bless', text: '✦ Blessed win: they count double' }) : null,
   ]);
 }
 
@@ -661,11 +712,17 @@ function startLevel(level) {
   const meterStart = CONFIG.STREAK_METER[Store.streakTier(p)];
   App.reported = null;
   lastHud = {}; // the HUD diffs against the previous update: not the last level's
-  // During a festival a few orbs carry its collectible (more on Full Moon levels).
+  // During a festival a few orbs carry its collectible: more in longer levels,
+  // sometimes a great one (always on a Full Moon), double on a blessed win.
   App.fest = Seasons.current();
   const boss = App.current.mode === 'campaign' && App.current.n % 10 === 0;
-  const tokenCount = App.fest ? (boss ? 7 : 3 + Math.floor(Math.random() * 3)) : 0;
-  App.game.start(level, { meterStart, holdIntro: true, token: App.fest?.token, tokenCount });
+  const fest = App.fest ? {
+    token: App.fest.token,
+    tokenCount: Seasons.tokenCount(level.shots, boss),
+    tokenGreat: boss || Math.random() < FESTIVAL_RULES.GREAT_CHANCE,
+    tokenMult: Store.blessings(p, App.fest) > 0 ? 2 : 1,
+  } : {};
+  App.game.start(level, { meterStart, holdIntro: true, ...fest });
   Sky.setConstellation(App.current.mode === 'campaign' ? level.sign.id : null);
   renderPowerbar();
   renderSidePanels(level);
@@ -715,7 +772,7 @@ function showIntro(level) {
     el('p', { text: level.title }),
     el('p', { class: 'intro-goal', text: `${goal} in ${level.shots} casts` }),
   ];
-  if (App.fest && App.game.tokensTotal) children.push(el('p', { class: 'intro-fest', text: `${App.fest.icon} ${App.game.tokensTotal} ${App.fest.token.name} ${App.fest.token.glyph} hide in this sky` }));
+  if (App.fest && App.game.tokensTotal) children.push(introFestival(App.fest, App.game));
   const tier = Store.streakTier(p);
   if (tier) children.push(el('p', { class: 'intro-streak' }, [flamesEl(tier), ` Lucky Streak ×${p.winStreak}: ${['', 'Cosmic Meter ¼ full', 'Cosmic Meter ½ full', 'Cosmic Charge almost ready'][tier]}`]));
   if (tipEntry) {
@@ -837,6 +894,7 @@ function updateHud(s) {
   tk.hidden = !s.tokensTotal;
   if (s.tokensTotal) {
     tk.textContent = `${App.fest.token.glyph} ${s.tokens}/${s.tokensTotal}`;
+    tk.classList.toggle('blessed', App.game.tokenMult > 1);
     if (!fresh && s.tokens > (lastHud.tokens || 0)) bump('hudTokens');
   }
   if (lastHud.loaded !== s.loaded || lastHud.loadedFree !== s.loadedFree || lastHud.banked !== s.banked) renderPowerbar();
@@ -906,7 +964,8 @@ function winModal(result) {
   reward.bonuses = Seasons.skyBonuses(p.sign).map(b => ({ ...b, stardust: Math.max(5, Math.round(base * 0.5)) }));
   grant(p, reward);
   // Festival collectibles are kept on a win.
-  const festRow = App.fest && result.tokens ? festivalWinRow(p, App.fest, result.tokens, Store.addTokens(p, App.fest, result.tokens)) : null;
+  const blessed = App.fest && result.tokens && App.game.tokenMult > 1 && Store.useBlessing(p, App.fest);
+  const festRow = App.fest && result.tokens ? festivalWinRow(p, App.fest, result.tokens, blessed) : null;
 
   let art = null;
   if (App.constellationWin) {

@@ -347,6 +347,7 @@ h1, h2, h3, p { margin: 0; }
 .hud-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .hud-tokens { flex: none; font-family: var(--body); font-weight: 900; font-size: 0.8rem; color: var(--text); padding: 1px 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); }
 .hud-tokens.bump { animation: bump 0.5s; }
+.hud-tokens.blessed { color: #2a1a00; background: linear-gradient(90deg, #ffe27a, #ffc04d); box-shadow: 0 0 10px rgba(255, 210, 90, 0.55); }
 .score-bar { position: relative; height: 10px; border-radius: 6px; background: rgba(0, 0, 0, 0.4); margin-top: 6px; border: 1px solid rgba(255, 255, 255, 0.12); }
 .score-fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 6px; background: linear-gradient(90deg, var(--accent2), var(--accent)); transition: width 0.4s; box-shadow: 0 0 10px var(--accent); }
 .score-star { position: absolute; top: 50%; transform: translate(-50%, -50%); font-size: 15px; color: rgba(255, 255, 255, 0.35); text-shadow: 0 0 4px #000; transition: color 0.3s, transform 0.3s; }
@@ -633,6 +634,9 @@ h1, h2, h3, p { margin: 0; }
 .fb-main .quest-bar { display: block; margin-top: 3px; }
 .fb-main .quest-fill { display: block; }
 .fb-days { flex: none; font-size: 0.75rem; font-weight: 900; padding: 4px 9px; border-radius: 999px; background: rgba(0, 0, 0, 0.3); color: var(--accent); }
+.fb-days.urgent { background: #ff7a59; color: #2a0b14; animation: urgentPulse 1.6s ease-in-out infinite; }
+@keyframes urgentPulse { 50% { box-shadow: 0 0 14px #ff7a59; transform: scale(1.06); } }
+.fb-main > .fb-bless { color: #ffe27a; font-weight: 800; }
 .horo-fest { font-style: italic; font-weight: 800; color: var(--accent2); font-size: 0.95rem; line-height: 1.4; margin-bottom: 6px; }
 .horo-sky { margin-top: 8px; font-size: 0.8rem; color: var(--accent); }
 .fest-icon { font-size: 3rem; line-height: 1.1; margin-bottom: 6px; filter: drop-shadow(0 0 14px var(--accent)); }
@@ -647,6 +651,13 @@ h1, h2, h3, p { margin: 0; }
 .fest-row .chest-icon { font-size: 1.5rem; }
 .fest-paid { margin-top: 8px; text-align: center; }
 .intro-card .intro-fest { margin-top: 10px; font-size: 0.92rem; color: var(--accent2); }
+.intro-fest .intro-great, .intro-fest .intro-bless { display: block; margin-top: 4px; font-weight: 900; color: #ffe27a; }
+.fest-rules { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 2px; text-align: left; font-size: 0.85rem; color: var(--muted); }
+.fest-rules p { padding: 8px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); }
+.fest-rules b { color: var(--text); }
+.fest-rules .fest-now { color: #ffe27a; }
+.fest-x2 { color: #ffe27a; }
+.fest-bless-left { margin-top: 4px; font-size: 0.78rem; font-weight: 800; color: #ffe27a; }
 .theme-section { grid-column: 1 / -1; font-family: var(--serif); color: var(--accent); font-size: 1.15rem; text-align: center; margin-top: 14px; }
 .theme-section-sub { grid-column: 1 / -1; text-align: center; color: var(--muted); font-size: 0.85rem; margin-top: -6px; }
 .theme-card.locked { opacity: 0.55; }

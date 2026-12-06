@@ -62,18 +62,59 @@ test('the sun’s sign changes on the usual dates', () => {
   assert.ok(Seasons.skyBonuses('sagittarius', day(2026, 12, 6)).some(b => b.icon === '☀️'), 'your season');
 });
 
-test('festival collectibles reach track rewards in order, and the last keeps the theme', () => {
+test('festival collectibles reach track rewards in order, the last keeps the theme, then gifts follow', () => {
+  const { Store, Seasons, FESTIVAL_TRACK, FESTIVAL_RULES } = game();
+  const p = Store.newPlayer('Ada', 'leo');
+  const fest = Seasons.current(day(2026, 12, 6));
+  const end = FESTIVAL_TRACK[FESTIVAL_TRACK.length - 1].at;
+  assert.ok(FESTIVAL_TRACK.every((m, i) => !i || m.at > FESTIVAL_TRACK[i - 1].at), 'steps rise');
+  assert.ok(FESTIVAL_TRACK[FESTIVAL_TRACK.length - 1].reward.theme, 'the theme is the last step');
+  assert.equal(Store.addTokens(p, fest, FESTIVAL_TRACK[0].at - 1).length, 0);
+  assert.equal(Store.addTokens(p, fest, 1).length, 1);
+  assert.equal(Store.festivalProgress(p, fest).goal, FESTIVAL_TRACK[1].at);
+  assert.equal(p.themesOwned.includes('yule'), false);
+  const rest = Store.addTokens(p, fest, end - FESTIVAL_TRACK[0].at);
+  assert.equal(rest.length, FESTIVAL_TRACK.length - 1, 'every remaining step, once each');
+  assert.ok(p.themesOwned.includes('yule'));
+  assert.equal(Store.addTokens(p, fest, FESTIVAL_RULES.GIFT_EVERY - 1).length, 0);
+  const gift = Store.addTokens(p, fest, 1);
+  assert.equal(gift.length, 1);
+  assert.equal(gift[0].gift, 1, 'a gift once the track is done');
+  assert.equal(Store.addTokens(p, fest, FESTIVAL_RULES.GIFT_EVERY * 3).length, 3, 'one gift for each lot');
+  assert.equal(Store.festivalProgress(p, fest).goal, end + FESTIVAL_RULES.GIFT_EVERY * 5);
+  const next = Seasons.current(day(2027, 12, 6));
+  assert.equal(Store.festival(p, next).tokens, 0, 'next year’s Yule starts afresh');
+});
+
+test('a save from an older, shorter track follows the collectibles it has', () => {
   const { Store, Seasons, FESTIVAL_TRACK } = game();
   const p = Store.newPlayer('Ada', 'leo');
   const fest = Seasons.current(day(2026, 12, 6));
-  assert.equal(Store.addTokens(p, fest, FESTIVAL_TRACK[0].at - 1).length, 0);
-  assert.equal(Store.addTokens(p, fest, 1).length, 1);
-  const rest = Store.addTokens(p, fest, 1000);
-  assert.equal(rest.length, FESTIVAL_TRACK.length - 1, 'every remaining step, once each');
-  assert.ok(p.themesOwned.includes('yule'));
-  assert.equal(Store.addTokens(p, fest, 50).length, 0, 'nothing past the end of the track');
-  const next = Seasons.current(day(2027, 12, 6));
-  assert.equal(Store.festival(p, next).tokens, 0, 'next year’s Yule starts afresh');
+  p.festivals[fest.key] = { tokens: FESTIVAL_TRACK[1].at, reached: 5, greeted: true };
+  assert.equal(Store.festival(p, fest).reached, 2);
+  assert.equal(Store.festivalProgress(p, fest).goal, FESTIVAL_TRACK[2].at);
+});
+
+test('blessed wins: a few each day, saved up to a cap, used one at a time', () => {
+  const { Store, Seasons, FESTIVAL_RULES } = game();
+  const { BLESS_PER_DAY, BLESS_CAP } = FESTIVAL_RULES;
+  const p = Store.newPlayer('Ada', 'leo');
+  const fest = Seasons.current(day(2026, 12, 6));
+  assert.equal(Store.blessings(p, fest, '2026-12-06'), BLESS_PER_DAY);
+  for (let i = 0; i < BLESS_PER_DAY; i++) assert.equal(Store.useBlessing(p, fest, '2026-12-06'), true);
+  assert.equal(Store.useBlessing(p, fest, '2026-12-06'), false, 'none left today');
+  assert.equal(Store.blessings(p, fest, '2026-12-07'), BLESS_PER_DAY, 'more the next day');
+  assert.equal(Store.blessings(p, fest, '2026-12-07'), BLESS_PER_DAY, 'counted once a day');
+  assert.equal(Store.blessings(p, fest, '2026-12-12'), BLESS_CAP, 'missed days save up, to the cap');
+});
+
+test('collectibles per level grow with its length, and gifts take turns', () => {
+  const { Seasons } = game();
+  assert.equal(Seasons.tokenCount(10), 3);
+  assert.ok(Seasons.tokenCount(40) > Seasons.tokenCount(20));
+  assert.equal(Seasons.tokenCount(500), 8);
+  assert.equal(Seasons.tokenCount(500, true), 10, 'two more on a Full Moon');
+  assert.ok(Seasons.gift(1).stardust && Seasons.gift(2).powerups && Seasons.gift(3).stardust);
 });
 
 test('a festival theme is open while its festival runs, and only kept ones after', () => {

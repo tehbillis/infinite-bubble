@@ -37,9 +37,13 @@ class Game {
     this.orbsTotal = this.board.count();
     // Festival collectibles ride on a few plain orbs (looks only: the level
     // plays exactly as calibrated).
+    // tokenMult: a blessed win counts double; tokenGreat: one is worth GREAT_VALUE.
     this.token = opts.token || null;
     this.tokens = 0;
-    this.tokensTotal = this.token ? this.placeTokens(opts.tokenCount || 4) : 0;
+    this.tokenMult = opts.tokenMult || 1;
+    this.tokenOrbs = 0;
+    this.tokenGreat = false;
+    this.tokensTotal = this.token ? this.placeTokens(opts.tokenCount || 4, opts.tokenGreat) : 0;
     this.freed = 0;
     this.stardust = 0;
     this.popped = 0;
@@ -93,11 +97,15 @@ class Game {
 
   stop() { this.active = false; this.proj = null; }
 
-  placeTokens(n) {
+  // Put collectibles on n plain orbs (one of them great, if asked). o.token is
+  // what the orb is worth; returns what they are all worth together.
+  placeTokens(n, great = false) {
     const pool = this.board.cells().filter(([, , o]) => o.kind === 'n' && o.color >= 0 && !o.lock && !o.crystal && !o.veil && !o.timer && !o.hex && !o.shift && !o.wander);
     const picked = U.shuffle(Math.random, pool).slice(0, n);
-    for (const [, , o] of picked) o.token = true;
-    return picked.length;
+    picked.forEach(([, , o], i) => { o.token = (great && i === 0 ? FESTIVAL_RULES.GREAT_VALUE : 1) * this.tokenMult; });
+    this.tokenOrbs = picked.length;
+    this.tokenGreat = great && picked.length > 0;
+    return picked.reduce((sum, [, , o]) => sum + o.token, 0);
   }
 
   // The intro card was read: start play (after any reveal pan finishes).
@@ -700,17 +708,18 @@ class Game {
       Sound.coin();
     }
     if (o.sun) { o.sun = false; this.sunFreed = true; } // the end-of-cast eclipse check sees it
-    if (o.token) { o.token = false; this.collectToken(x, y); }
+    if (o.token) { const v = o.token; o.token = 0; this.collectToken(x, y, v); }
   }
 
-  collectToken(x, y) {
+  collectToken(x, y, v = 1) {
     const t = this.token;
     if (!t) return;
-    this.tokens++;
-    for (let i = 0; i < 5; i++) this.parts.push({ type: 'dust', x, y, tx: this.W * 0.3, ty: -10, t: -i * 0.05, life: 1, color: t.color });
-    this.parts.push({ type: 'ring', x, y, r0: GRID.R * 0.6, r1: GRID.R * 2.4, life: 0.4, max: 0.4, color: t.color, width: 4 });
-    this.floatText(x, y - 26, `+1 ${t.glyph}`, t.color, 17);
-    Sound.chime(this.tokens);
+    const great = v > this.tokenMult;
+    this.tokens += v;
+    for (let i = 0; i < (great ? 12 : 5); i++) this.parts.push({ type: 'dust', x, y, tx: this.W * 0.3, ty: -10, t: -i * 0.05, life: 1, color: i % 2 && great ? '#fff6c8' : t.color });
+    this.parts.push({ type: 'ring', x, y, r0: GRID.R * 0.6, r1: GRID.R * (great ? 4 : 2.4), life: great ? 0.6 : 0.4, max: great ? 0.6 : 0.4, color: t.color, width: great ? 6 : 4 });
+    this.floatText(x, y - 26, `+${v} ${t.glyph}`, t.color, great ? 24 : 17);
+    if (great) { Sound.starEarned(3); Haptics.buzz(30); } else Sound.chime(this.tokens);
     this.emitHud();
   }
 
@@ -1153,7 +1162,7 @@ class Game {
     if (o.hex) this.drawHex(x, y, s, alpha);
     if (o.timer > 0) this.drawTimer(x, y, s, alpha, o.timer);
     if (o.cursed) this.drawHex(x, y, s * 0.8, alpha * 0.8);
-    if (o.token && this.token) this.drawToken(x, y, s, alpha, o.ph || 0);
+    if (o.token && this.token) this.drawToken(x, y, s, alpha, o.ph || 0, o.token > this.tokenMult);
     if (o.kind === 'star') {
       this.drawSprite('star', x, y, s * (1 + Math.sin(this.t * 5 + o.ph) * 0.05), alpha);
       const g = this.ctx;
@@ -1203,16 +1212,28 @@ class Game {
     }
   }
 
-  // Festival collectible: a glowing ring and a badge with its symbol.
-  drawToken(x, y, s, alpha, ph) {
-    const g = this.ctx;
+  // Festival collectible: a glowing ring and a badge with its symbol. A great
+  // one has a golden badge and twinkling rays turning round it.
+  drawToken(x, y, s, alpha, ph, great) {
+    const g = this.ctx, R = GRID.R * s;
     g.save();
-    g.globalAlpha = alpha * (0.55 + 0.35 * Math.sin(this.t * 4 + ph));
-    g.strokeStyle = this.token.color;
-    g.lineWidth = 2.5 * s;
-    g.beginPath(); g.arc(x, y, GRID.R * s * 1.04, 0, Math.PI * 2); g.stroke();
+    g.globalAlpha = alpha * (great ? 0.8 + 0.2 * Math.sin(this.t * 4 + ph) : 0.55 + 0.35 * Math.sin(this.t * 4 + ph));
+    g.strokeStyle = great ? '#ffd34d' : this.token.color;
+    g.lineWidth = (great ? 3.5 : 2.5) * s;
+    g.beginPath(); g.arc(x, y, R * 1.04, 0, Math.PI * 2); g.stroke();
+    if (great) {
+      g.fillStyle = '#fff3b0';
+      g.shadowColor = '#ffd34d';
+      g.shadowBlur = 8 * s;
+      for (let i = 0; i < 4; i++) {
+        const a = this.t * 1.2 + ph + (i * Math.PI) / 2, rx = x + Math.cos(a) * R * 1.3, ry = y + Math.sin(a) * R * 1.3;
+        const k = R * (0.26 + 0.08 * Math.sin(this.t * 5 + i));
+        g.beginPath(); g.moveTo(rx, ry - k); g.lineTo(rx + k * 0.32, ry); g.lineTo(rx, ry + k); g.lineTo(rx - k * 0.32, ry); g.closePath(); g.fill();
+        g.beginPath(); g.moveTo(rx - k, ry); g.lineTo(rx, ry + k * 0.32); g.lineTo(rx + k, ry); g.lineTo(rx, ry - k * 0.32); g.closePath(); g.fill();
+      }
+    }
     g.restore();
-    this.drawSprite(`token:${this.token.glyph}`, x, y + Math.sin(this.t * 3 + ph) * 1.2, s, alpha);
+    this.drawSprite(`${great ? 'tokenGreat' : 'token'}:${this.token.glyph}`, x, y + Math.sin(this.t * 3 + ph) * 1.2, s, alpha);
   }
 
   // Veiled orb: swirling mist hides its colour.

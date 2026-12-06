@@ -77,14 +77,30 @@ const FESTIVALS = [
 ];
 
 // The festival track: collectibles needed for each reward. The last one keeps
-// the festival theme for good.
+// the festival theme for good. Tuned with a model of players across a 20-day
+// festival: about 5 wins on most days earns the theme in under two weeks;
+// a few wins now and then reaches half the track and leaves the theme a stretch.
 const FESTIVAL_TRACK = [
-  { at: 8, reward: { stardust: 30 } },
-  { at: 20, reward: { powerups: { prism: 1, bomb: 1 } } },
-  { at: 35, reward: { stardust: 60, lives: 1 } },
-  { at: 52, reward: { powerups: { comet: 1, crystal: 1, prism: 1 } } },
-  { at: 70, reward: { stardust: 100, theme: true } },
+  { at: 20, reward: { stardust: 25 } },
+  { at: 50, reward: { powerups: { prism: 1, crystal: 1 } } },
+  { at: 85, reward: { stardust: 50 } },
+  { at: 125, reward: { powerups: { comet: 1, bomb: 1 } } },
+  { at: 170, reward: { stardust: 75, powerups: { prism: 1 } } },
+  { at: 220, reward: { powerups: { crystal: 2, bomb: 1 } } },
+  { at: 275, reward: { stardust: 100 } },
+  { at: 340, reward: { powerups: { comet: 2, prism: 2 } } },
+  { at: 415, reward: { stardust: 125, powerups: { bomb: 1 } } },
+  { at: 500, reward: { stardust: 150, theme: true } },
 ];
+
+// How festival collectibles are earned (see Seasons.tokenCount and Store).
+const FESTIVAL_RULES = {
+  BLESS_PER_DAY: 3, // blessed wins a day: their collectibles count double
+  BLESS_CAP: 6, // unused blessings are saved, up to this many
+  GREAT_CHANCE: 1 / 3, // a level hides a great collectible (Full Moon levels always do)
+  GREAT_VALUE: 5, // what a great one is worth
+  GIFT_EVERY: 50, // after the track, a gift for each this many more
+};
 
 // Traditional names for each month's full moon.
 const MOON_NAMES = ['Wolf', 'Snow', 'Worm', 'Pink', 'Flower', 'Strawberry', 'Buck', 'Sturgeon', 'Harvest', 'Hunter’s', 'Beaver', 'Cold'];
@@ -142,6 +158,19 @@ const Seasons = {
     return w.end > now ? w : this.window(f, now.getFullYear() + 1);
   },
 
+  // Collectibles hidden in a level: more in longer levels (by its casts), so
+  // every minute played earns about the same, and two more on a Full Moon.
+  tokenCount(shots, boss = false) {
+    return Math.min(8, Math.max(3, Math.round(2 + shots / 12))) + (boss ? 2 : 0);
+  },
+
+  // The reward for the nth gift (1, 2, 3…) once the track is complete:
+  // stardust and power-ups by turns.
+  gift(n) {
+    const ids = ['prism', 'bomb', 'crystal', 'comet'];
+    return n % 2 ? { stardust: 40 } : { powerups: { [ids[(n / 2 - 1) % ids.length]]: 1 } };
+  },
+
   // 0 = new moon, 0.5 = full moon (mean lunation: right to within a day).
   moonPhase(now = this.now()) {
     const days = (now.getTime() - NEW_MOON_REF) / DAY_MS;
@@ -172,4 +201,4 @@ const Seasons = {
   },
 };
 
-if (typeof module !== 'undefined') module.exports = { Seasons, FESTIVALS, FESTIVAL_TRACK };
+if (typeof module !== 'undefined') module.exports = { Seasons, FESTIVALS, FESTIVAL_TRACK, FESTIVAL_RULES };

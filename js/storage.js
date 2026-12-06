@@ -168,19 +168,65 @@ const Store = {
 
   // ---- Wheel of the Year festivals (fest: a Seasons.current() result) ----
   festival(p, fest) {
-    return (p.festivals[fest.key] ??= { tokens: 0, reached: 0, greeted: false });
+    const f = (p.festivals[fest.key] ??= { tokens: 0, reached: 0, greeted: false });
+    f.gifts ??= 0;
+    // If the track is retuned, progress follows the collectibles banked (a
+    // step or gift now further away is earned again when reached).
+    const end = FESTIVAL_TRACK[FESTIVAL_TRACK.length - 1].at;
+    f.reached = Math.min(f.reached, FESTIVAL_TRACK.filter(m => f.tokens >= m.at).length);
+    f.gifts = Math.min(f.gifts, Math.max(0, Math.floor((f.tokens - end) / FESTIVAL_RULES.GIFT_EVERY)));
+    return f;
   },
 
-  // Bank collectibles from a won level. Returns the track rewards just reached;
-  // the last one keeps the festival's theme for good.
+  // Blessed wins left: BLESS_PER_DAY more each day of the festival, saved up
+  // to BLESS_CAP, so a missed day is not lost.
+  blessings(p, fest, today = U.todayKey()) {
+    const f = this.festival(p, fest);
+    const { BLESS_PER_DAY, BLESS_CAP } = FESTIVAL_RULES;
+    if (!f.blessDay) f.bless = BLESS_PER_DAY;
+    else {
+      const days = U.daysBetween(f.blessDay, today);
+      if (days > 0) f.bless = Math.min(BLESS_CAP, f.bless + days * BLESS_PER_DAY);
+    }
+    if (f.blessDay !== today) { f.blessDay = today; this.save(); }
+    return f.bless;
+  },
+
+  useBlessing(p, fest, today = U.todayKey()) {
+    if (this.blessings(p, fest, today) <= 0) return false;
+    this.festival(p, fest).bless--;
+    this.save();
+    return true;
+  },
+
+  // Bank collectibles from a won level. Returns what they reached: track steps
+  // ({ at, reward }; the last keeps the festival's theme for good), then gifts
+  // past the end ({ gift: n, reward }).
   addTokens(p, fest, n) {
     const f = this.festival(p, fest);
     f.tokens += n;
     const reached = [];
     while (f.reached < FESTIVAL_TRACK.length && f.tokens >= FESTIVAL_TRACK[f.reached].at) reached.push(FESTIVAL_TRACK[f.reached++]);
+    const end = FESTIVAL_TRACK[FESTIVAL_TRACK.length - 1].at;
+    while (f.tokens >= end + (f.gifts + 1) * FESTIVAL_RULES.GIFT_EVERY) {
+      f.gifts++;
+      reached.push({ gift: f.gifts, reward: Seasons.gift(f.gifts) });
+    }
     if (reached.some(m => m.reward.theme) && !p.themesOwned.includes(fest.id)) p.themesOwned.push(fest.id);
     this.save();
     return reached;
+  },
+
+  // Where the player is on the festival track: the next goal (a step, or the
+  // next gift), and how far along from the last one.
+  festivalProgress(p, fest) {
+    const f = this.festival(p, fest);
+    const end = FESTIVAL_TRACK[FESTIVAL_TRACK.length - 1].at;
+    const step = FESTIVAL_TRACK[f.reached];
+    const from = f.reached ? FESTIVAL_TRACK[f.reached - 1].at : 0;
+    if (step) return { tokens: f.tokens, from, goal: step.at, step, reward: step.reward };
+    const gFrom = end + f.gifts * FESTIVAL_RULES.GIFT_EVERY;
+    return { tokens: f.tokens, from: gFrom, goal: gFrom + FESTIVAL_RULES.GIFT_EVERY, gift: f.gifts + 1, reward: Seasons.gift(f.gifts + 1) };
   },
 
   // Base themes always; a festival theme once kept, or while its festival runs.
