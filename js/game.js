@@ -523,9 +523,9 @@ class Game {
     // Eclipse: every few casts the sky goes dark until the sun orb is freed.
     if (this.level.eclipseEvery) {
       if (this.eclipse && !board.count(o => o.sun)) {
-  // Freed by the player ends it; lost to stone or nightshade moves it.
-  if (this.sunFreed) this.endEclipse(); else if (!this.placeSun()) this.endEclipse();
-}
+        // Freed by the player ends it; lost to stone or nightshade moves it.
+        if (this.sunFreed) this.endEclipse(); else if (!this.placeSun()) this.endEclipse();
+      }
       else if (!this.eclipse && ++this.sinceEclipse >= this.level.eclipseEvery && !this.objectiveMet()) this.startEclipse();
     }
 
@@ -842,7 +842,7 @@ class Game {
   drawHint(off) {
     const h = this.hint;
     if (!h || h.none || this.phase !== 'aim' || this.aim.down) return;
-        const g = this.ctx;
+    const g = this.ctx;
     const pulse = 0.35 + 0.35 * Math.sin(this.t * 5);
     g.save();
     g.strokeStyle = '#ffffff';
@@ -1026,14 +1026,14 @@ class Game {
     for (const p of this.parts) {
       if (p.delay > 0) { p.delay -= dt; continue; }
       if (p.type === 'dust' || p.type === 'shoot') {
-  p.t += dt * (p.type === 'shoot' ? 2.2 : 1.6);
-  if (p.t >= 1) {
-    p.life = 0;
-    // A frenzy star lands: its burst and +100 (in update, so no frame skip can lose it).
-    if (p.type === 'shoot') { this.burst(p.tx, p.ty, this.theme.ui.accent, 10, 200); this.floatText(p.tx, p.ty, '+100', '#fff', 16); }
-  }
-  continue;
-}
+        p.t += dt * (p.type === 'shoot' ? 2.2 : 1.6);
+        if (p.t >= 1) {
+          p.life = 0;
+          // A frenzy star lands: its burst and +100 (in update, so no frame skip can lose it).
+          if (p.type === 'shoot') { this.burst(p.tx, p.ty, this.theme.ui.accent, 10, 200); this.floatText(p.tx, p.ty, '+100', '#fff', 16); }
+        }
+        continue;
+      }
       p.life -= dt;
       if (p.type === 'spark') { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.96; p.vy = p.vy * 0.96 + 240 * dt; }
       if (p.type === 'ghost') { p.y += p.vy * dt; p.x += Math.sin(this.t * 4 + p.ph) * 40 * dt; }
@@ -1626,7 +1626,7 @@ class Game {
         g.globalAlpha = 1;
         g.fillStyle = this.theme.ui.accent;
         this.sparkle(x, y, 9);
-              }
+      }
     }
     g.restore();
     // Freed spirits float up (drawn normally so emoji keep their colour).

@@ -67,6 +67,23 @@ node tools/sim.js forge        # the same for each Star Forge difficulty (N=12 f
 node tools/sim.js bake 300     # regenerate js/calibration.js (do this after changing levels/board/solver)
 ```
 
+`npm test` fails when the table no longer matches what the bot decides, so a stale table can't slip through.
+
+## Checks
+
+The game needs nothing installed. The checks need Node.js 22 or newer:
+
+```sh
+npm install
+npm run lint                     # ESLint: mistakes and indentation (npx eslint . --fix repairs layout)
+npm test                         # unit tests: board, scoring, the bot, levels and saves (a few seconds)
+npx playwright install chromium  # once, for the layout check
+npm run test:layout              # the game in a phone-sized browser: HUD and power bar stay on screen
+npm run check                    # all three
+```
+
+GitHub Actions runs all three on every pull request and every push to `main` (`.github/workflows/checks.yml`).
+
 ## Code map
 
 | File | What it does |
@@ -85,6 +102,10 @@ node tools/sim.js bake 300     # regenerate js/calibration.js (do this after cha
 | `js/ui.js` | Screens, menus, modals and boot |
 | `sw.js` | Service worker: offline play and app install |
 | `manifest.webmanifest` | App name, icons and colours for installing |
+| `tools/sim.js` | Balance simulator and the calibration bake |
+| `tools/load.js` | Runs the logic files in Node, for the simulator and the tests |
+| `tests/unit/` | Unit tests (`npm test`) |
+| `tests/layout/` | Phone and desktop layout check in a real browser (`npm run test:layout`) |
 
 ## License
 

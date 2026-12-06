@@ -8,18 +8,12 @@
 
 const fs = require('fs');
 const path = require('path');
-const vm = require('vm');
+const { load, LOGIC } = require('./load');
 
-const ctx = { console, Math };
-vm.createContext(ctx);
-const exportsFor = {
-  'util.js': 'U,CONFIG', 'board.js': 'GRID,Board', 'solver.js': 'Solver', 'calibration.js': 'CALIBRATION', 'levels.js': 'Levels,DIFFICULTIES',
-};
-for (const [f, names] of Object.entries(exportsFor)) {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8');
-  vm.runInContext(`${src}\n;${names.split(',').map(n => `globalThis.${n}=${n};`).join('')}`, ctx, { filename: f });
-}
-const { Levels, DIFFICULTIES, Solver } = ctx;
+const args = process.argv.slice(2);
+// Baking runs the bot on every level. With the old table loaded, Levels would
+// answer from it instead, and stale numbers would be copied forward unchanged.
+const { Levels, DIFFICULTIES, Solver } = load(args[0] === 'bake' ? LOGIC.filter(f => f !== 'calibration.js') : LOGIC);
 const play = (level, skill, seed) => {
   const r = Solver.play(level, { skill, seed, angles: 40, maxShots: level.shots });
   if (r.won) r.score += (level.shots - r.used) * 100 + (r.left || 0) * 10;
@@ -49,7 +43,6 @@ function evaluate(label, params, runs) {
   return { casual: rate(out.casual), good: rate(out.good) };
 }
 
-const args = process.argv.slice(2);
 if (args[0] === 'bake') {
   // Pre-compute campaign calibration so phones don't have to.
   const to = Number(args[1] || 300);
