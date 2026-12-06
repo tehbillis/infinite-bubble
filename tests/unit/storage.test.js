@@ -47,3 +47,40 @@ test('losing a life at full lives starts the regen clock then', () => {
   const wait = Store.msToNextLife(p);
   assert.ok(wait > CONFIG.LIFE_REGEN_MS - 5000 && wait <= CONFIG.LIFE_REGEN_MS, `${wait}ms`);
 });
+
+test('an older save keeps its stars towards the next Star Chest, without chests piling up', () => {
+  const { Store, CONFIG, mem } = game();
+  const levels = {};
+  for (let n = 1; n <= 12; n++) levels[n] = { stars: 3, score: 1 }; // 36 stars
+  mem.set(CONFIG.STORAGE_KEY, JSON.stringify({ version: 1, players: [{ name: 'Ada', sign: 'leo', levels }] }));
+  const p = Store.load().players[0];
+  const chest = Store.chest(p);
+  assert.equal(chest.have, 36 % CONFIG.STAR_CHEST);
+  assert.equal(chest.ready, false);
+});
+
+test('a Star Chest opens once per full set of stars', () => {
+  const { Store, CONFIG } = game();
+  const p = Store.newPlayer('Ada', 'leo');
+  assert.equal(Store.openChest(p), 0, 'nothing to open yet');
+  for (let n = 1; n <= 5; n++) Store.recordWin(p, n, 3, 100);
+  assert.equal(Store.chest(p).have, CONFIG.STAR_CHEST);
+  assert.equal(Store.openChest(p), 1);
+  assert.equal(Store.chest(p).have, 0);
+  assert.equal(Store.openChest(p), 0, 'the same stars never open a second chest');
+  Store.recordWin(p, 1, 3, 100); // replaying a 3-star level adds no stars
+  assert.equal(Store.chest(p).have, 0);
+});
+
+test('the first-win bonus pays once a day, and the Lucky Streak tops out at tier 3', () => {
+  const { Store } = game();
+  const p = Store.newPlayer('Ada', 'leo');
+  assert.equal(Store.claimFirstWin(p), true);
+  assert.equal(Store.claimFirstWin(p), false);
+  p.firstWinDay = '2000-01-01';
+  assert.equal(Store.firstWinAvailable(p), true, 'a new day brings it back');
+  for (const [wins, tier] of [[0, 0], [1, 1], [2, 2], [3, 3], [9, 3]]) {
+    p.winStreak = wins;
+    assert.equal(Store.streakTier(p), tier);
+  }
+});

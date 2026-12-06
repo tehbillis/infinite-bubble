@@ -50,6 +50,11 @@ const Store = {
     p.tips ??= {};
     p.winStreak ??= 0;
     p.quests ??= null;
+    // Star Chest: stars counted from here. An older save keeps the stars it has
+    // towards its next chest, without a pile of chests at once.
+    p.chestBase ??= Math.floor(this.totalStars(p) / CONFIG.STAR_CHEST) * CONFIG.STAR_CHEST;
+    p.chestsOpened ??= 0;
+    p.firstWinDay ??= null;
     return p;
   },
 
@@ -138,6 +143,34 @@ const Store = {
     p.winStreak++;
     this.save();
     return { first, improved: !prev || stars > prev.stars, newBest: !prev || score > prev.score };
+  },
+
+  // ---- Lucky Streak: tier 0-3 from consecutive wins. ----
+  streakTier(p) { return Math.min(3, p.winStreak); },
+
+  // ---- Star Chest ----
+  chest(p) {
+    const have = this.totalStars(p) - p.chestBase;
+    return { have, goal: CONFIG.STAR_CHEST, ready: have >= CONFIG.STAR_CHEST };
+  },
+
+  // Open a full chest. Returns which chest this is (1, 2, 3…), or 0 if none is full.
+  openChest(p) {
+    if (!this.chest(p).ready) return 0;
+    p.chestBase += CONFIG.STAR_CHEST;
+    p.chestsOpened++;
+    this.save();
+    return p.chestsOpened;
+  },
+
+  // ---- First win of the day ----
+  firstWinAvailable(p) { return p.firstWinDay !== U.todayKey(); },
+
+  claimFirstWin(p) {
+    if (!this.firstWinAvailable(p)) return false;
+    p.firstWinDay = U.todayKey();
+    this.save();
+    return true;
   },
 
   recordLoss(p) {

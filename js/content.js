@@ -73,6 +73,18 @@ function fortuneReward(streak, rng = Math.random) {
   return { stardust, powerups, lives };
 }
 
+// Star Chest: opens every CONFIG.STAR_CHEST campaign stars. Every third is a big one.
+function starChestReward(nth, rng = Math.random) {
+  const big = nth % 3 === 0;
+  const ids = ['prism', 'crystal', 'bomb', 'comet'];
+  const powerups = {};
+  for (let i = 0; i < (big ? 3 : 2); i++) {
+    const id = ids[Math.floor(rng() * ids.length)];
+    powerups[id] = (powerups[id] || 0) + 1;
+  }
+  return { stardust: big ? 80 : 40, powerups, lives: big ? 2 : 0, big };
+}
+
 const TIPS = {
   aim: { title: 'Cast your first orb', text: 'Drag to aim, then let go to cast. Match 3 or more of the same orb to pop them!', at: n => n === 1 },
   swap: { title: 'Change your mind?', text: 'Tap the little orb beside the launcher to swap it with the one you are holding.', at: n => n === 2 },

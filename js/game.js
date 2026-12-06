@@ -34,6 +34,7 @@ class Game {
     this.meter = opts.meterStart || 0;
     this.meterShown = this.meter; // the arc eases toward the meter
     this.spiritsTotal = level.spirits;
+    this.orbsTotal = this.board.count();
     this.freed = 0;
     this.stardust = 0;
     this.popped = 0;
@@ -811,7 +812,8 @@ class Game {
     return {
       popped: this.popped, dropped: this.dropped, freed: this.freed, bestCombo: this.bestCombo,
       maxDrop: this.maxDrop, goldens: this.goldens, powerupsUsed: this.powerupsUsed,
-      spiritsLeft: this.spiritsTotal - this.freed, orbsLeft: this.board.count(),
+      spiritsLeft: this.spiritsTotal - this.freed, spiritsTotal: this.spiritsTotal,
+      orbsLeft: this.board.count(), orbsTotal: this.orbsTotal,
     };
   }
 
