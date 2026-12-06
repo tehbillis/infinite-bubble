@@ -79,19 +79,28 @@ const U = {
   $: id => document.getElementById(id),
 
   // el('button', {class: 'btn', onclick: fn, text: 'Hi'}, [children])
+  // Text (`text` and string children) has its emoji drawn as icons (js/icons.js);
+  // `plain` sets text as it is, for glyphs such as sigils and theme orbs.
   el(tag, attrs = {}, children = []) {
     const node = document.createElement(tag);
     for (const [key, value] of Object.entries(attrs)) {
       if (value == null || value === false) continue;
-      if (key === 'text') node.textContent = value;
+      if (key === 'text') Icons.setText(node, String(value));
+      else if (key === 'plain') node.textContent = value;
       else if (key === 'html') node.innerHTML = value;
-      else if (key === 'style' && typeof value === 'object') Object.assign(node.style, value);
+      else if (key === 'style' && typeof value === 'object') {
+        for (const [k, v] of Object.entries(value)) {
+          if (k.startsWith('--')) node.style.setProperty(k, v); // custom properties
+          else node.style[k] = v;
+        }
+      }
       else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
       else node.setAttribute(key, value === true ? '' : value);
     }
     for (const child of [].concat(children)) {
       if (child == null || child === false) continue;
-      node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+      if (child instanceof Node) node.append(child);
+      else node.append(...Icons.nodes(String(child)));
     }
     return node;
   },

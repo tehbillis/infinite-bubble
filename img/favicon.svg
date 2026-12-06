@@ -1,10 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs>
-    <radialGradient id="a" cx="35%" cy="30%" r="70%"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="#ff7fd1"/><stop offset="1" stop-color="#5b1a8c"/></radialGradient>
-    <radialGradient id="b" cx="35%" cy="30%" r="70%"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="#58b8ff"/><stop offset="1" stop-color="#1a2c8c"/></radialGradient>
-  </defs>
-  <rect width="64" height="64" rx="14" fill="#120a35"/>
-  <circle cx="26" cy="36" r="17" fill="url(#a)"/>
-  <circle cx="46" cy="20" r="11" fill="url(#b)"/>
-  <path d="M48 44l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#f7c86a"/>
+  <!-- The favicon: the app icon's engraved orb alone, to read at 16px. -->
+  <defs><clipPath id="o"><circle cx="32" cy="32" r="25"/></clipPath></defs>
+  <circle cx="32" cy="32" r="31" fill="#07050b"/>
+  <g clip-path="url(#o)">
+    <rect width="64" height="64" fill="#b42a40"/>
+    <g fill="none" stroke="#07050b" stroke-linecap="round">
+      <path d="M47.2 15.2A25.5 25.5 0 0 1 16.2 46.2" stroke-width="0.9"/><path d="M52.1 14.0A30.5 30.5 0 0 1 15.0 51.1" stroke-width="1.3"/><path d="M56.9 12.7A35.5 35.5 0 0 1 13.7 55.9" stroke-width="1.7"/><path d="M61.7 11.5A40.5 40.5 0 0 1 12.5 60.7" stroke-width="2.2"/><path d="M66.6 10.2A45.5 45.5 0 0 1 11.2 65.6" stroke-width="2.6"/><path d="M71.4 9.0A50.5 50.5 0 0 1 10.0 70.4" stroke-width="2.8"/><path d="M76.3 7.8A55.5 55.5 0 0 1 8.8 75.3" stroke-width="2.8"/><path d="M81.1 6.5A60.5 60.5 0 0 1 7.5 80.1" stroke-width="2.8"/>
+    </g>
+  </g>
+  <circle cx="32" cy="32" r="26.5" fill="none" stroke="#d2a64a" stroke-width="2.6"/>
+  <path d="M23.5 15L25.3 21.2L31.5 23L25.3 24.8L23.5 31L21.7 24.8L15.5 23L21.7 21.2z" fill="#d2a64a"/>
 </svg>

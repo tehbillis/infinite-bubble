@@ -2,6 +2,12 @@
 // Visual themes. Each one restyles the UI (CSS variables), the animated sky,
 // the orbs and the words of praise. Orbs differ by colour *and* symbol so the
 // game stays playable for colour-blind players.
+//
+// The interface is a dark tarot deck, and each theme prints its own: ui.card
+// and ui.card2 are the card stock, ui.foil the metal of its rules, frames and
+// buttons, and ui.seal the colour of badges and things ready to tap. text and
+// muted are the silver lettering. The other ui colours tint the sky and the
+// game's canvas.
 
 const TEXT = '︎'; // force text (not emoji) presentation for symbols
 
@@ -10,7 +16,7 @@ const THEMES = {
     id: 'zodiac',
     name: 'Midnight Zodiac',
     tagline: 'Gold-flecked planets on an indigo sky',
-    ui: { bg: '#090620', panel: '#19103c', panel2: '#2e1a62', accent: '#f7c86a', accent2: '#b58cff', text: '#f4eeff', muted: '#a99ad8', danger: '#ff5f7e' },
+    ui: { bg: '#090620', panel: '#19103c', panel2: '#2e1a62', accent: '#f7c86a', accent2: '#b58cff', text: '#ddd8ea', muted: '#9b91b3', danger: '#ff5f7e', card: '#140f1c', card2: '#201829', foil: '#d2a64a', seal: '#b42a40' },
     sky: ['#04031a', '#160c43', '#3b1764'],
     nebula: ['rgba(140, 80, 255, 0.20)', 'rgba(255, 120, 200, 0.12)', 'rgba(80, 160, 255, 0.14)'],
     ambient: 'stars',
@@ -34,7 +40,7 @@ const THEMES = {
     id: 'haunted',
     name: 'Haunted Hollow',
     tagline: 'Pumpkins, potions and a full moon',
-    ui: { bg: '#07100c', panel: '#0f1c16', panel2: '#241736', accent: '#ff9a2e', accent2: '#8ef06a', text: '#f3f7ea', muted: '#9fb3a2', danger: '#ff4d4d' },
+    ui: { bg: '#07100c', panel: '#0f1c16', panel2: '#241736', accent: '#ff9a2e', accent2: '#8ef06a', text: '#dde6d8', muted: '#93a796', danger: '#ff4d4d', card: '#0d1510', card2: '#17221b', foil: '#c8843c', seal: '#3b7d2e' },
     sky: ['#020604', '#0c1f17', '#2b1840'],
     nebula: ['rgba(120, 255, 140, 0.10)', 'rgba(255, 140, 40, 0.10)', 'rgba(150, 80, 255, 0.14)'],
     ambient: 'fog',
@@ -58,7 +64,7 @@ const THEMES = {
     id: 'tarot',
     name: 'Crystal Tarot',
     tagline: 'Soft pastels, crystals and card suits',
-    ui: { bg: '#1b1030', panel: '#341e52', panel2: '#542e6b', accent: '#ffc6e0', accent2: '#8ee8e0', text: '#fff6fb', muted: '#d2b8e2', danger: '#ff6b8b' },
+    ui: { bg: '#1b1030', panel: '#341e52', panel2: '#542e6b', accent: '#ffc6e0', accent2: '#8ee8e0', text: '#eee0ea', muted: '#ad98b5', danger: '#ff6b8b', card: '#170f20', card2: '#25182f', foil: '#d9a29c', seal: '#1d7f7b' },
     sky: ['#1a0f33', '#3c2160', '#7a3d7d'],
     nebula: ['rgba(255, 170, 220, 0.20)', 'rgba(150, 240, 230, 0.14)', 'rgba(200, 160, 255, 0.18)'],
     ambient: 'sparkles',
@@ -82,7 +88,7 @@ const THEMES = {
     id: 'bloodmoon',
     name: 'Blood Moon',
     tagline: 'A crimson eclipse over the outer planets',
-    ui: { bg: '#12030a', panel: '#280713', panel2: '#490d1f', accent: '#ff4060', accent2: '#ffb347', text: '#fff0f0', muted: '#d29aa6', danger: '#ff3355' },
+    ui: { bg: '#12030a', panel: '#280713', panel2: '#490d1f', accent: '#ff4060', accent2: '#ffb347', text: '#ecdcdc', muted: '#b0939a', danger: '#ff3355', card: '#150a0d', card2: '#241116', foil: '#cf9a45', seal: '#a3192f' },
     sky: ['#060004', '#2a0512', '#5a0e1e'],
     nebula: ['rgba(255, 40, 70, 0.18)', 'rgba(255, 140, 60, 0.10)', 'rgba(120, 20, 80, 0.20)'],
     ambient: 'embers',
@@ -111,7 +117,7 @@ const FESTIVAL_THEMES = {
     id: 'yule', festival: 'yule',
     name: 'Yule Night',
     tagline: 'Snow, evergreens and the returning sun',
-    ui: { bg: '#04121a', panel: '#092129', panel2: '#103439', accent: '#ffd166', accent2: '#7fe0b0', text: '#f2fbff', muted: '#9fc4c8', danger: '#ff4d6d' },
+    ui: { bg: '#04121a', panel: '#092129', panel2: '#103439', accent: '#ffd166', accent2: '#7fe0b0', text: '#e3eef2', muted: '#93adb6', danger: '#ff4d6d', card: '#08141a', card2: '#11212a', foil: '#b9cad4', seal: '#a82638' },
     sky: ['#020a14', '#0a2433', '#1d4a52'],
     nebula: ['rgba(80, 255, 180, 0.16)', 'rgba(120, 180, 255, 0.12)', 'rgba(200, 120, 255, 0.10)'],
     ambient: 'snow',
@@ -135,7 +141,7 @@ const FESTIVAL_THEMES = {
     id: 'imbolc', festival: 'imbolc',
     name: 'Brigid’s Flame',
     tagline: 'Candlelight, snowmelt and the first green shoots',
-    ui: { bg: '#100c1c', panel: '#241b39', panel2: '#3e2b53', accent: '#ffc46b', accent2: '#a8e6a1', text: '#fff8f0', muted: '#c9b8d8', danger: '#ff5f6d' },
+    ui: { bg: '#100c1c', panel: '#241b39', panel2: '#3e2b53', accent: '#ffc46b', accent2: '#a8e6a1', text: '#f0e8e2', muted: '#b4a6c2', danger: '#ff5f6d', card: '#120e1a', card2: '#1e1729', foil: '#deae66', seal: '#b5482c' },
     sky: ['#0c0a1e', '#2a2350', '#6a4a72'],
     nebula: ['rgba(255, 170, 90, 0.14)', 'rgba(170, 230, 160, 0.10)', 'rgba(200, 170, 255, 0.14)'],
     ambient: 'embers',
@@ -159,7 +165,7 @@ const FESTIVAL_THEMES = {
     id: 'ostara', festival: 'ostara',
     name: 'Ostara Dawn',
     tagline: 'Pastel skies, blossoms and hidden eggs',
-    ui: { bg: '#120f26', panel: '#29204d', panel2: '#49316b', accent: '#ffd1e8', accent2: '#a8f0c8', text: '#fffaff', muted: '#d0c0e8', danger: '#ff6b8b' },
+    ui: { bg: '#120f26', panel: '#29204d', panel2: '#49316b', accent: '#ffd1e8', accent2: '#a8f0c8', text: '#f1ecf8', muted: '#b9aed4', danger: '#ff6b8b', card: '#141128', card2: '#211c3a', foil: '#d8c4e6', seal: '#2e8a5e' },
     sky: ['#141033', '#3a3170', '#86609c'],
     nebula: ['rgba(255, 190, 230, 0.18)', 'rgba(170, 255, 210, 0.12)', 'rgba(255, 240, 170, 0.12)'],
     ambient: 'leaves', ambientColors: ['#ffd1e8', '#ffffff', '#ffe58a'],
@@ -183,7 +189,7 @@ const FESTIVAL_THEMES = {
     id: 'beltane', festival: 'beltane',
     name: 'Beltane Fire',
     tagline: 'Bonfires, hawthorn and faerie mischief',
-    ui: { bg: '#14060e', panel: '#2f0d1f', panel2: '#51162d', accent: '#ffb35c', accent2: '#ff8fc8', text: '#fff3ee', muted: '#e0a8b8', danger: '#ff4d5a' },
+    ui: { bg: '#14060e', panel: '#2f0d1f', panel2: '#51162d', accent: '#ffb35c', accent2: '#ff8fc8', text: '#f2e4e4', muted: '#c39aa9', danger: '#ff4d5a', card: '#170910', card2: '#26111b', foil: '#e0a050', seal: '#b8336a' },
     sky: ['#0e040c', '#3a0f2a', '#7a2a32'],
     nebula: ['rgba(255, 120, 60, 0.18)', 'rgba(255, 120, 200, 0.14)', 'rgba(255, 200, 80, 0.10)'],
     ambient: 'embers',
@@ -207,7 +213,7 @@ const FESTIVAL_THEMES = {
     id: 'litha', festival: 'litha',
     name: 'Midsummer Sun',
     tagline: 'The longest day and a sky of fireflies',
-    ui: { bg: '#0a0c24', panel: '#151b45', panel2: '#342963', accent: '#ffcf4d', accent2: '#7fd8ff', text: '#fffbea', muted: '#bfc4e8', danger: '#ff5f5f' },
+    ui: { bg: '#0a0c24', panel: '#151b45', panel2: '#342963', accent: '#ffcf4d', accent2: '#7fd8ff', text: '#eef0fa', muted: '#a8aed4', danger: '#ff5f5f', card: '#0c0f24', card2: '#161b38', foil: '#e6b83e', seal: '#2266a8' },
     sky: ['#0a0a2a', '#28307a', '#c8703a'],
     nebula: ['rgba(255, 200, 90, 0.16)', 'rgba(120, 200, 255, 0.12)', 'rgba(255, 130, 90, 0.12)'],
     ambient: 'fireflies',
@@ -231,7 +237,7 @@ const FESTIVAL_THEMES = {
     id: 'lughnasadh', festival: 'lughnasadh',
     name: 'Lammas Harvest',
     tagline: 'Golden fields, fresh bread and late summer dusk',
-    ui: { bg: '#140c05', panel: '#2f1d0d', panel2: '#4c2f14', accent: '#ffcc5c', accent2: '#e8a060', text: '#fff6e6', muted: '#d4b48c', danger: '#ff5a4a' },
+    ui: { bg: '#140c05', panel: '#2f1d0d', panel2: '#4c2f14', accent: '#ffcc5c', accent2: '#e8a060', text: '#ebe5dd', muted: '#b29f86', danger: '#ff5a4a', card: '#150e07', card2: '#23180d', foil: '#d9ad55', seal: '#a4442a' },
     sky: ['#100804', '#3a2210', '#9a5a1e'],
     nebula: ['rgba(255, 200, 90, 0.16)', 'rgba(255, 140, 60, 0.12)', 'rgba(200, 120, 255, 0.08)'],
     ambient: 'leaves', ambientColors: ['#ffd56b', '#e8b04a', '#fff0b0'],
@@ -255,7 +261,7 @@ const FESTIVAL_THEMES = {
     id: 'mabon', festival: 'mabon',
     name: 'Mabon Twilight',
     tagline: 'Falling leaves and the second harvest',
-    ui: { bg: '#0f0710', panel: '#28121f', panel2: '#421e28', accent: '#ffb057', accent2: '#c9a0ff', text: '#fff4ec', muted: '#d0aeb0', danger: '#ff4d5a' },
+    ui: { bg: '#0f0710', panel: '#28121f', panel2: '#421e28', accent: '#ffb057', accent2: '#c9a0ff', text: '#ecdde2', muted: '#b399a5', danger: '#ff4d5a', card: '#140a12', card2: '#22121d', foil: '#cf8e4e', seal: '#8e2346' },
     sky: ['#0d0614', '#2a1430', '#6e3236'],
     nebula: ['rgba(255, 140, 60, 0.16)', 'rgba(200, 120, 255, 0.12)', 'rgba(255, 80, 60, 0.10)'],
     ambient: 'leaves', ambientColors: ['#ff8a3d', '#e2552e', '#ffc04d', '#b8642e'],
@@ -279,7 +285,7 @@ const FESTIVAL_THEMES = {
     id: 'samhain', festival: 'samhain',
     name: 'Samhain Veil',
     tagline: 'Jack-o’-lanterns, ancestors and the thinning veil',
-    ui: { bg: '#07040a', panel: '#170d1d', panel2: '#2d142b', accent: '#ff9a3c', accent2: '#b98cff', text: '#f6efff', muted: '#b4a2c4', danger: '#ff3b5c' },
+    ui: { bg: '#07040a', panel: '#170d1d', panel2: '#2d142b', accent: '#ff9a3c', accent2: '#b98cff', text: '#e8def0', muted: '#a898b8', danger: '#ff3b5c', card: '#100a14', card2: '#1c1222', foil: '#d58a3a', seal: '#6b3fb0' },
     sky: ['#040206', '#1a0a1f', '#44122a'],
     nebula: ['rgba(255, 130, 40, 0.14)', 'rgba(150, 80, 255, 0.16)', 'rgba(120, 255, 160, 0.06)'],
     ambient: 'fog',
@@ -303,9 +309,21 @@ Object.assign(THEMES, FESTIVAL_THEMES);
 
 function getTheme(id) { return THEMES[id] || THEMES.zodiac; }
 
+// The four-pointed foil star on card corners and the title plate, as a CSS
+// image in the given colour.
+const foilStar = color => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path fill='${color}' d='M5 0l1.1 3.9L10 5 6.1 6.1 5 10 3.9 6.1 0 5l3.9-1.1z'/></svg>`)}")`;
+
+// A theme's interface colours as CSS custom properties: for the page, or for
+// one element that previews another theme (with the .palette class).
+function themeVars(theme) {
+  const vars = Object.fromEntries(Object.entries(theme.ui).map(([k, v]) => [`--${k}`, v]));
+  vars['--star'] = foilStar(theme.ui.foil);
+  return vars;
+}
+
 function applyThemeCss(theme) {
   const root = document.documentElement.style;
-  for (const [k, v] of Object.entries(theme.ui)) root.setProperty(`--${k}`, v);
+  for (const [k, v] of Object.entries(themeVars(theme))) root.setProperty(k, v);
   root.setProperty('--sky0', theme.sky[0]);
   root.setProperty('--sky1', theme.sky[1]);
   root.setProperty('--sky2', theme.sky[2]);
@@ -313,4 +331,4 @@ function applyThemeCss(theme) {
   document.body.dataset.theme = theme.id;
 }
 
-if (typeof module !== 'undefined') module.exports = { THEMES, getTheme };
+if (typeof module !== 'undefined') module.exports = { THEMES, getTheme, themeVars };
