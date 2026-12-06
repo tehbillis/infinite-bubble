@@ -36,7 +36,7 @@ function showScreen(id) {
 let toastTimer;
 function toast(msg) {
   const t = $('toast');
-  t.textContent = msg;
+  Icons.setText(t, msg);
   t.hidden = false;
   t.style.animation = 'none';
   void t.offsetWidth;
@@ -52,7 +52,7 @@ const ModalState = { opener: null, dismiss: null };
 function openModal({ title, body, actions = [], dismissable = true, onClose }) {
   const active = document.activeElement;
   if (!$('modal').contains(active)) ModalState.opener = active && active !== document.body ? active : null;
-  $('modalTitle').textContent = title;
+  Icons.setText($('modalTitle'), title);
   const b = $('modalBody');
   b.replaceChildren();
   if (typeof body === 'string') b.append(el('p', { text: body }));
@@ -337,7 +337,7 @@ function renderHome() {
   $('fortuneBadge').hidden = !Store.dailyAvailable(p);
   const bonus = $('playBonus');
   bonus.hidden = !Store.firstWinAvailable(p);
-  bonus.textContent = `🌅 First win +${CONFIG.FIRST_WIN_BONUS} ✨`;
+  Icons.setText(bonus, `🌅 First win +${CONFIG.FIRST_WIN_BONUS} ✨`);
   renderFestivalBanner();
   renderProgressRow();
   renderQuests();
@@ -379,7 +379,7 @@ function renderFestivalBanner() {
     const nx = Seasons.next();
     b.className = 'festival-banner quiet';
     b.replaceChildren(
-      el('span', { class: 'fb-icon', 'aria-hidden': 'true', text: nx.icon }),
+      arcanaEl(nx),
       el('span', { class: 'fb-main' }, [el('b', { text: `${nx.name} is coming` }), el('span', { text: `The Wheel turns in ${nx.daysUntil} ${nx.daysUntil === 1 ? 'day' : 'days'}` })]),
     );
     b.onclick = () => { Sound.click(); festivalModal(nx); };
@@ -391,7 +391,7 @@ function renderFestivalBanner() {
   const urgent = fest.daysLeft <= 3 && !owned;
   b.className = 'festival-banner';
   b.replaceChildren(
-    el('span', { class: 'fb-icon', 'aria-hidden': 'true', text: fest.icon }),
+    arcanaEl(fest),
     el('span', { class: 'fb-main' }, [
       el('b', { text: `${fest.name} festival` }),
       el('span', { text: pr.step ? `${pr.tokens}/${pr.goal} ${fest.token.glyph} · next: ${trackRewardText(pr.reward, fest, owned)}` : `${THEMES[fest.id].name} kept · 🎁 ${pr.tokens}/${pr.goal} ${fest.token.glyph}` }),
@@ -413,10 +413,22 @@ function useTheme(id) {
   Sound.chime(2);
 }
 
-// A swatch of a theme's sky and orbs (Themes screen and festival cards).
+// A swatch of a theme's sky and orbs (Themes screen and festival cards),
+// in that theme's own colours.
 function themeSwatch(t) {
-  return el('div', { class: 'theme-swatch', style: { background: `linear-gradient(180deg, ${t.sky[0]}, ${t.sky[1]} 60%, ${t.sky[2]})` } },
-    t.orbs.slice(0, 6).map(o => el('i', { style: { background: o.fill }, text: o.glyph })));
+  return el('div', { class: 'theme-swatch palette', style: { ...themeVars(t), background: `linear-gradient(180deg, ${t.sky[0]}, ${t.sky[1]} 60%, ${t.sky[2]})` } },
+    t.orbs.slice(0, 6).map(o => el('i', { style: { '--fill': o.fill } }, el('b', { plain: o.glyph }))));
+}
+
+// A sabbat's trump card, printed in its festival theme's colours whatever
+// theme is in use. `big` adds the card's name, for the festival's own screen.
+function arcanaEl(fest, big = false) {
+  const { n, name } = fest.arcana;
+  return el('span', { class: `arcana palette${big ? ' big' : ''}`, style: themeVars(THEMES[fest.id]), role: big ? 'img' : null, 'aria-label': big ? `${fest.name}: ${n}, ${name}` : null, 'aria-hidden': big ? null : 'true' }, [
+    el('span', { class: 'arcana-n', text: n }),
+    el('span', { class: 'arcana-icon', text: fest.icon }),
+    el('span', { class: 'arcana-name', text: name }),
+  ]);
 }
 
 // Details of a festival: its lore, the track, and its theme. `fest` may be
@@ -427,7 +439,7 @@ function festivalModal(fest) {
   const live = Seasons.current()?.key === fest.key;
   const owned = p.themesOwned.includes(fest.id);
   const f = live ? Store.festival(p, fest) : null;
-  const body = [el('p', { class: 'fest-icon', 'aria-hidden': 'true', text: fest.icon }), el('p', { text: fest.lore })];
+  const body = [arcanaEl(fest, true), el('p', { class: 'arcana-meaning', text: fest.arcana.meaning }), el('p', { text: fest.lore })];
   if (live) {
     const { BLESS_PER_DAY, BLESS_CAP, GREAT_VALUE, GIFT_EVERY } = FESTIVAL_RULES;
     const bless = Store.blessings(p, fest);
@@ -467,7 +479,8 @@ function greetFestival(fest) {
   openModal({
     title: `Blessed ${fest.name}!`,
     body: el('div', {}, [
-      el('p', { class: 'fest-icon', 'aria-hidden': 'true', text: fest.icon }),
+      arcanaEl(fest, true),
+      el('p', { class: 'arcana-meaning', text: fest.arcana.meaning }),
       el('p', { text: fest.lore }),
       el('p', { class: 'muted', style: { marginTop: '8px' }, text: `For ${fest.daysLeft} days, ${fest.token.name} ${fest.token.glyph} appear on orbs. Collect them for rewards all the way, and ${FEST_LAST()} to keep the ${theme.name} theme. Your first ${FESTIVAL_RULES.BLESS_PER_DAY} wins each day are blessed: they count double.` }),
       el('div', { class: 'fest-theme' }, [themeSwatch(theme)]),
@@ -540,7 +553,7 @@ function introFestival(fest, game) {
 // ---------- Grimoire ----------
 // A sigil: its glyph on a disc of its tier's metal (0 = not yet inscribed).
 function sigilEl(glyph, tier, size = '56px') {
-  return el('span', { class: `sigil t${tier}`, style: { '--size': size }, 'aria-hidden': 'true', text: `${glyph}\uFE0E` });
+  return el('span', { class: `sigil t${tier}`, style: { '--size': size }, 'aria-hidden': 'true', plain: `${glyph}\uFE0E` });
 }
 
 const tierName = t => SIGIL_TIERS[t - 1].short || SIGIL_TIERS[t - 1].name;
@@ -1033,7 +1046,7 @@ function updateHud(s) {
   const tk = $('hudTokens');
   tk.hidden = !s.tokensTotal;
   if (s.tokensTotal) {
-    tk.textContent = `${App.fest.token.glyph} ${s.tokens}/${s.tokensTotal}`;
+    Icons.setText(tk, `${App.fest.token.glyph} ${s.tokens}/${s.tokensTotal}`);
     tk.classList.toggle('blessed', App.game.tokenMult > 1);
     if (!fresh && s.tokens > (lastHud.tokens || 0)) bump('hudTokens');
   }
@@ -1596,7 +1609,7 @@ function renderForge() {
   };
   radio('forgeDifficulty', Object.values(DIFFICULTIES).map(d => [d.id, `<b>${d.icon}</b>${d.label}`, d.blurb]), 'difficulty');
   radio('forgeLayout', [['any', '✨ Surprise'], ['static', '🌌 Still sky'], ['reveal', '🗼 Tall sky']], 'layout');
-  radio('forgeObjective', [['any', '✨ Surprise'], ['clear', '🧹 Clear all'], ['rescue', `${getTheme(App.player.theme).spirit.glyph} Free familiars`]], 'objective');
+  radio('forgeObjective', [['any', '✨ Surprise'], ['clear', '🧹 Clear all'], ['rescue', '🐾 Free familiars']], 'objective');
   const code = $('forgeCode');
   if (document.activeElement !== code) code.value = f.code;
   // Board now, calibrated casts once the taps and typing settle.
@@ -1636,7 +1649,7 @@ function openShop() {
 
 function renderShop() {
   const p = App.player;
-  $('shopDust').textContent = `✨ ${U.fmtNum(p.stardust)}`;
+  Icons.setText($('shopDust'), `✨ ${U.fmtNum(p.stardust)}`);
   const items = Object.values(POWERUPS).map(pu => el('div', { class: 'shop-item' }, [
     el('span', { class: 'shop-icon', text: pu.icon }),
     el('span', { class: 'shop-name', text: pu.name }),
@@ -1678,7 +1691,7 @@ function renderThemes() {
       tag = open ? `${f.icon} ${f.name} festival · ${fest.daysLeft}d left to earn it` : `${f.icon} Returns for ${f.name} · ${fmtDay(Seasons.upcoming(f).start)}`;
     } else if (t.festival) tag = `${Seasons.byId(t.festival).icon} Earned at ${Seasons.byId(t.festival).name}`;
     return el('button', {
-      type: 'button', class: `theme-card${open ? '' : ' locked'}`, 'aria-pressed': String(p.theme === t.id),
+      type: 'button', class: `theme-card palette${open ? '' : ' locked'}`, style: themeVars(t), 'aria-pressed': String(p.theme === t.id),
       'aria-disabled': open ? null : 'true',
       onclick: () => {
         if (!open) { toast(`${t.name} returns for ${Seasons.byId(t.festival).name} ✦`); return; }
@@ -1689,7 +1702,7 @@ function renderThemes() {
   };
   $('themeGrid').replaceChildren(
     ...Object.values(THEMES).filter(t => !t.festival).map(card),
-    el('h3', { class: 'theme-section', text: '☸ Wheel of the Year' }),
+    el('h3', { class: 'theme-section', text: '☸️ Wheel of the Year' }),
     el('p', { class: 'theme-section-sub', text: 'Each festival’s theme is open while it runs. Finish its track to keep it.' }),
     ...FESTIVALS.map(f => card(THEMES[f.id])),
   );
@@ -1722,7 +1735,7 @@ function openFortune() {
   cards.forEach(card => {
     const node = el('button', { type: 'button', class: 'tarot', 'aria-label': 'Face-down tarot card' }, [
       el('span', { class: 'tarot-face tarot-back', text: '✦' }),
-      el('span', { class: 'tarot-face tarot-front' }, [el('span', { class: 'tg', text: card.glyph + '︎' }), el('span', { class: 'tn', text: card.name })]),
+      el('span', { class: 'tarot-face tarot-front' }, [el('span', { class: 'tg', plain: card.glyph + '︎' }), el('span', { class: 'tn', text: card.name })]),
     ]);
     node.addEventListener('click', () => {
       if (chosen) return;
@@ -1756,6 +1769,7 @@ function openFortune() {
 
 // ---------- Boot ----------
 function boot() {
+  Icons.hydrate(document);
   Store.load();
   Sky.init($('sky'));
   Sky.setTheme(getTheme('zodiac'));

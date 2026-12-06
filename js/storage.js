@@ -4,7 +4,7 @@
 
 const POWERUPS = {
   comet: { id: 'comet', name: 'Comet', icon: '☄️', desc: 'Blazes straight through every orb in its path.' },
-  bomb: { id: 'bomb', name: 'Moon Bomb', icon: '🌕', desc: 'Bursts every orb around where it lands, tombstones too.' },
+  bomb: { id: 'bomb', name: 'Moon Bomb', icon: '💣', desc: 'Bursts every orb around where it lands, tombstones too.' },
   prism: { id: 'prism', name: 'Prism Orb', icon: '🌈', desc: 'Matches any colour it touches.' },
   crystal: { id: 'crystal', name: 'Crystal Ball', icon: '🔮', desc: 'Foresee the full path and landing spot for 5 casts.' },
 };

@@ -2,6 +2,61 @@
 // Drawing helpers: cached orb sprites and the animated sky behind everything.
 
 const EMOJI_FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+const SYMBOL_FONT = '"Segoe UI Symbol","Noto Sans Symbols","Noto Sans Symbols 2","DejaVu Sans",serif';
+
+// Text drawn as a flat print, emoji included: glyphs on orbs and badges are
+// printed like an engraving, whatever the font would draw. With only `color`
+// it is a silhouette in that colour. Given `light`, it is a two-tone woodcut:
+// an outline and the dark parts in `color`, the light parts in `light`, so a
+// ghost keeps its eyes and a pumpkin its face. Drawn at the canvas's own
+// scale so it stays crisp.
+function inkText(g, text, x, y, px, color, { font = EMOJI_FONT, light = null } = {}) {
+  const k = Math.max(1, Math.hypot(g.getTransform().a, g.getTransform().b));
+  const s = Math.ceil(px * 1.7 * k);
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = s;
+  const c = cv.getContext('2d', { willReadFrequently: !!light });
+  c.font = `${font === EMOJI_FONT ? '' : 'bold '}${px * k}px ${font}`;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText(text, s / 2, s / 2);
+  const draw = (img, dx = 0, dy = 0) => g.drawImage(img, x - s / k / 2 + dx, y - s / k / 2 + dy, s / k, s / k);
+  if (light) {
+    const tone = c.getImageData(0, 0, s, s);
+    const ink = hexRgb(color), pale = hexRgb(light), d = tone.data;
+    for (let i = 0; i < d.length; i += 4) {
+      if (!d[i + 3]) continue;
+      const luma = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
+      const t = luma < 0.42 ? ink : pale;
+      d[i] = t[0]; d[i + 1] = t[1]; d[i + 2] = t[2];
+    }
+    // The outline: the silhouette in ink, stamped round the glyph.
+    c.globalCompositeOperation = 'source-in';
+    c.fillStyle = color;
+    c.fillRect(0, 0, s, s);
+    const w = Math.max(0.6, px * 0.05);
+    for (let a = 0; a < 8; a++) draw(cv, Math.cos(a * Math.PI / 4) * w, Math.sin(a * Math.PI / 4) * w);
+    c.globalCompositeOperation = 'source-over';
+    c.putImageData(tone, 0, 0);
+    draw(cv);
+    return;
+  }
+  c.globalCompositeOperation = 'source-in';
+  c.fillStyle = color;
+  c.fillRect(0, 0, s, s);
+  draw(cv);
+}
+
+const hexRgb = hex => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+
+// A colour mixed towards another, as hex: mixHex('#d2a64a', '#140f1c', 0.5).
+function mixHex(a, b, t) {
+  const pa = hexRgb(a), pb = hexRgb(b);
+  return '#' + pa.map((v, i) => Math.round(v * (1 - t) + pb[i] * t).toString(16).padStart(2, '0')).join('');
+}
+
+// The black of the deck: the theme's card stock, darkened.
+const jetOf = theme => mixHex(theme.ui.card, '#000000', 0.65);
 
 // The still parts of special orbs and blockers, painted once into sprites
 // rather than every frame (gradients and text are the costly canvas calls on
@@ -105,47 +160,44 @@ const OVERLAYS = {
       g.stroke();
     }
   },
-  // Festival collectible badge (arg: its emoji), at the orb's upper right.
-  token(g, R, glyph) {
-    g.fillStyle = 'rgba(25,10,45,0.85)';
-    g.strokeStyle = 'rgba(255,240,200,0.9)';
-    g.lineWidth = 1.5;
-    g.beginPath(); g.arc(R * 0.58, -R * 0.58, R * 0.46, 0, Math.PI * 2); g.fill(); g.stroke();
-    g.font = `${R * 0.56}px ${EMOJI_FONT}`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(glyph, R * 0.58, -R * 0.54);
+  // Festival collectible badge (arg: its emoji), at the orb's upper right: a
+  // black disc ringed in foil, the collectible struck in foil.
+  token(g, R, glyph, theme) {
+    const x = R * 0.58, y = -R * 0.58, r = R * 0.46;
+    g.fillStyle = jetOf(theme);
+    g.beginPath(); g.arc(x, y, r + R * 0.06, 0, Math.PI * 2); g.fill();
+    g.fillStyle = theme.ui.card;
+    g.strokeStyle = theme.ui.foil;
+    g.lineWidth = R * 0.07;
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.stroke();
+    inkText(g, glyph, x, y + R * 0.03, R * 0.56, theme.ui.foil);
   },
-  // A great collectible: a bigger badge with a golden rim.
-  tokenGreat(g, R, glyph) {
+  // A great collectible: a bigger badge in the seal colour, ringed twice.
+  tokenGreat(g, R, glyph, theme) {
     const x = R * 0.6, y = -R * 0.6, r = R * 0.56;
-    g.save();
-    const grad = g.createRadialGradient(x, y, r * 0.2, x, y, r);
-    grad.addColorStop(0, '#5a3600');
-    grad.addColorStop(1, '#241200');
-    g.fillStyle = grad;
+    g.fillStyle = jetOf(theme);
+    g.beginPath(); g.arc(x, y, r + R * 0.08, 0, Math.PI * 2); g.fill();
+    g.fillStyle = theme.ui.seal;
     g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
-    g.restore();
-    g.strokeStyle = '#ffd34d';
-    g.lineWidth = 3;
-    g.beginPath(); g.arc(x, y, r - 1, 0, Math.PI * 2); g.stroke();
-    g.strokeStyle = '#fff6c8';
-    g.lineWidth = 1;
-    g.beginPath(); g.arc(x, y, r - 2.5, -2.6, -0.9); g.stroke();
-    g.font = `${R * 0.66}px ${EMOJI_FONT}`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(glyph, x, y + R * 0.04);
+    g.strokeStyle = theme.ui.foil;
+    g.lineWidth = R * 0.1;
+    g.beginPath(); g.arc(x, y, r - R * 0.02, 0, Math.PI * 2); g.stroke();
+    g.lineWidth = R * 0.035;
+    g.beginPath(); g.arc(x, y, r - R * 0.13, 0, Math.PI * 2); g.stroke();
+    inkText(g, glyph, x, y + R * 0.03, R * 0.6, theme.ui.foil);
   },
   // Hourglass badge: casts left (arg '5', or '2u' when urgent). The ring is live.
-  timer(g, R, arg) {
+  timer(g, R, arg, theme) {
     const urgent = arg.endsWith('u');
-    g.fillStyle = 'rgba(25,10,45,0.85)';
-    g.beginPath(); g.arc(R * 0.55, R * 0.55, R * 0.42, 0, Math.PI * 2); g.fill();
-    g.fillStyle = urgent ? '#ff8a8a' : '#ffe9a0';
+    g.fillStyle = theme.ui.card;
+    g.strokeStyle = urgent ? theme.ui.seal : theme.ui.foil;
+    g.lineWidth = R * 0.06;
+    g.beginPath(); g.arc(R * 0.55, R * 0.55, R * 0.42, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.fillStyle = urgent ? '#ff8a8a' : theme.ui.foil;
     g.font = `900 ${R * 0.55}px Nunito, system-ui, sans-serif`;
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(String(parseInt(arg, 10)), R * 0.55, R * 0.58);
-    g.font = `${R * 0.5}px ${EMOJI_FONT}`;
-    g.fillText('⏳', -R * 0.5, -R * 0.55);
+    inkText(g, '⏳', -R * 0.5, -R * 0.55, R * 0.5, theme.ui.foil);
   },
 };
 
@@ -189,135 +241,129 @@ const Sprites = {
     if (OVERLAYS[name]) {
       g.translate(cx, cy);
       g.scale(r / GRID.R, r / GRID.R);
-      OVERLAYS[name](g, GRID.R, arg);
+      OVERLAYS[name](g, GRID.R, arg, theme);
       return { canvas: cv };
     }
 
-    const shade = (hex, amt) => {
-      const n = parseInt(hex.slice(1), 16);
-      let rr = (n >> 16) & 255, gg = (n >> 8) & 255, bb = n & 255;
-      const t = amt < 0 ? 0 : 255, p = Math.abs(amt);
-      rr = Math.round((t - rr) * p + rr); gg = Math.round((t - gg) * p + gg); bb = Math.round((t - bb) * p + bb);
-      return `rgb(${rr},${gg},${bb})`;
+    // Orbs are lacquered spheres lit from the upper left: colour falling into
+    // shadow, a faint bounce of light along the lower edge and a hard white
+    // highlight (a crisp shape, never a glow). The rim is the deck's own: a
+    // black ring and a fine ring of the theme's foil. The glyph is printed in ink.
+    const R = r * 0.9;
+    const jet = jetOf(theme);
+    const lx = cx - R * 0.38, ly = cy - R * 0.42; // where the light falls
+    const rim = (foil = theme.ui.foil) => {
+      g.strokeStyle = jet;
+      g.lineWidth = r * 0.16;
+      g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.stroke();
+      g.strokeStyle = foil;
+      g.lineWidth = r * 0.06;
+      g.beginPath(); g.arc(cx, cy, R * 0.99, 0, Math.PI * 2); g.stroke();
     };
-
-    const sphere = (fill, alpha = 1) => {
+    const highlight = () => {
+      g.fillStyle = 'rgba(255,255,255,0.92)';
+      g.beginPath(); g.ellipse(cx - R * 0.4, cy - R * 0.5, R * 0.24, R * 0.12, -0.7, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(cx - R * 0.1, cy - R * 0.7, R * 0.055, 0, Math.PI * 2); g.fill();
+    };
+    // `fill` is a colour, or a gradient already made (the prism's) with
+    // `base` standing in for it in the bounce light.
+    const lacquer = (fill, foil, base = fill) => {
       g.save();
-      g.globalAlpha = alpha;
-      const grad = g.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r);
-      grad.addColorStop(0, shade(fill, 0.55));
-      grad.addColorStop(0.45, fill);
-      grad.addColorStop(1, shade(fill, -0.45));
-      g.fillStyle = grad;
-      g.beginPath();
-      g.arc(cx, cy, r * 0.97, 0, Math.PI * 2);
-      g.fill();
-      g.restore();
-      // Rim light.
-      g.strokeStyle = 'rgba(255,255,255,0.35)';
-      g.lineWidth = Math.max(1, r * 0.06);
-      g.beginPath();
-      g.arc(cx, cy, r * 0.9, Math.PI * 0.15, Math.PI * 0.85);
-      g.stroke();
-    };
-
-    const gloss = () => {
-      const hg = g.createLinearGradient(cx, cy - r, cx, cy - r * 0.2);
-      hg.addColorStop(0, 'rgba(255,255,255,0.75)');
-      hg.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = hg;
-      g.beginPath();
-      g.ellipse(cx - r * 0.18, cy - r * 0.5, r * 0.5, r * 0.3, -0.35, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = 'rgba(255,255,255,0.9)';
-      g.beginPath();
-      g.arc(cx - r * 0.45, cy - r * 0.5, r * 0.09, 0, Math.PI * 2);
-      g.fill();
-    };
-
-    const glyph = (text, color = 'rgba(255,255,255,0.95)', scale = 1, emoji = theme.emoji) => {
-      g.save();
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      // A hard drop under the glyph, not a soft shadow.
-      g.shadowOffsetY = Math.max(1, r * 0.07);
-      if (emoji) {
-        g.font = `${Math.round(r * 1.0 * scale)}px ${EMOJI_FONT}`;
-        g.shadowColor = 'rgba(0,0,0,0.4)';
-        g.fillText(text, cx, cy + r * 0.06);
+      g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.clip();
+      if (typeof fill === 'string') {
+        const grad = g.createRadialGradient(lx, ly, R * 0.04, cx + R * 0.1, cy + R * 0.1, R * 1.45);
+        grad.addColorStop(0, mixHex(fill, '#ffffff', 0.5));
+        grad.addColorStop(0.3, fill);
+        grad.addColorStop(0.78, mixHex(fill, '#000000', 0.38));
+        grad.addColorStop(1, mixHex(fill, '#000000', 0.62));
+        g.fillStyle = grad;
+        g.fillRect(cx - R, cy - R, R * 2, R * 2);
       } else {
-        g.font = `bold ${Math.round(r * 1.05 * scale)}px "Segoe UI Symbol","Noto Sans Symbols","Noto Sans Symbols 2","DejaVu Sans",serif`;
-        g.shadowColor = 'rgba(0,0,0,0.45)';
-        g.fillStyle = color;
-        g.fillText(text, cx, cy + r * 0.04);
+        g.fillStyle = fill;
+        g.fillRect(cx - R, cy - R, R * 2, R * 2);
+        const shade = g.createRadialGradient(lx, ly, R * 0.04, cx + R * 0.1, cy + R * 0.1, R * 1.45);
+        shade.addColorStop(0, 'rgba(255,255,255,0.45)');
+        shade.addColorStop(0.3, 'rgba(255,255,255,0)');
+        shade.addColorStop(0.78, 'rgba(0,0,0,0.35)');
+        shade.addColorStop(1, 'rgba(0,0,0,0.6)');
+        g.fillStyle = shade;
+        g.fillRect(cx - R, cy - R, R * 2, R * 2);
       }
+      g.globalAlpha = 0.6;
+      g.strokeStyle = mixHex(base, '#ffffff', 0.15);
+      g.lineWidth = r * 0.07;
+      g.beginPath(); g.arc(cx, cy, R * 0.82, 0.35, Math.PI - 0.55); g.stroke();
+      g.globalAlpha = 1;
+      highlight();
       g.restore();
+      rim(foil);
+    };
+    // A glyph in ink: text symbols in the symbol font, emoji as silhouettes.
+    // `fill` is the orb's colour: an emoji's light parts print in a pale tint of it.
+    const glyph = (text, color = jet, scale = 1, emoji = theme.emoji, fill = null) => {
+      if (emoji) inkText(g, text, cx, cy + r * 0.04, r * 0.9 * scale, color, { light: fill && mixHex(fill, '#ffffff', 0.62) });
+      else inkText(g, text, cx, cy + r * 0.05, r * scale, color, { font: SYMBOL_FONT });
+    };
+    // A small four-pointed star; `w` is how thick its waist is.
+    const spark = (x, y, s, color, w = 0.25) => {
+      g.fillStyle = color;
+      g.beginPath();
+      g.moveTo(x, y - s); g.lineTo(x + s * w, y - s * w); g.lineTo(x + s, y); g.lineTo(x + s * w, y + s * w);
+      g.lineTo(x, y + s); g.lineTo(x - s * w, y + s * w); g.lineTo(x - s, y); g.lineTo(x - s * w, y - s * w);
+      g.closePath(); g.fill();
     };
 
     if (/^c\d+$/.test(key)) { // colour orbs: c0..c6 (not 'comet')
       const o = theme.orbs[Number(key.slice(1))];
-      sphere(o.fill);
-      glyph(o.glyph, o.fill === '#e8eefc' || o.fill === '#efe3cf' ? 'rgba(60,40,90,0.85)' : 'rgba(255,255,255,0.95)');
-      gloss();
+      lacquer(o.fill);
+      glyph(o.glyph, jet, 1, theme.emoji, o.fill);
     } else if (key === 'stone') {
-      sphere(theme.stone.fill);
-      // Speckled granite.
-      const rng = U.rng(7);
-      g.fillStyle = 'rgba(0,0,0,0.18)';
-      for (let i = 0; i < 18; i++) {
-        const a = rng() * Math.PI * 2, d = rng() * r * 0.8;
-        g.beginPath();
-        g.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, r * 0.06, 0, Math.PI * 2);
-        g.fill();
-      }
-      glyph(theme.stone.glyph, 'rgba(230,225,240,0.85)', 0.95);
-      gloss();
+      // A blocker: dull stone in a dim ring, its mark struck in foil.
+      lacquer(theme.stone.fill, mixHex(theme.ui.foil, theme.ui.card, 0.5));
+      glyph(theme.stone.glyph, theme.ui.foil, 0.9, theme.emoji || /\p{Extended_Pictographic}/u.test(theme.stone.glyph));
     } else if (key === 'spirit') {
-      const grad = g.createRadialGradient(cx, cy, r * 0.2, cx, cy, r);
-      grad.addColorStop(0, 'rgba(255,255,255,0.95)');
-      grad.addColorStop(0.7, theme.spirit.fill);
-      grad.addColorStop(1, 'rgba(255,255,255,0.15)');
-      g.fillStyle = grad;
-      g.beginPath();
-      g.arc(cx, cy, r * 0.95, 0, Math.PI * 2);
-      g.fill();
-      // A solid white rim marks a familiar where a halo used to.
-      g.strokeStyle = 'rgba(255,255,255,0.9)';
-      g.lineWidth = r * 0.1;
-      g.beginPath();
-      g.arc(cx, cy, r * 0.9, 0, Math.PI * 2);
-      g.stroke();
-      glyph(theme.spirit.glyph, '#fff', 1.05, true);
-      gloss();
+      // A familiar keeps its own colours: the one living thing on the card.
+      lacquer(theme.spirit.fill);
+      g.save();
+      g.font = `${Math.round(r * 1.0)}px ${EMOJI_FONT}`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(theme.spirit.glyph, cx, cy + r * 0.06);
+      g.restore();
     } else if (key === 'prism') {
       g.save();
       const cg = g.createConicGradient ? g.createConicGradient(0, cx, cy) : null;
-      if (cg) {
-        ['#ff4f6d', '#ffb627', '#ffe066', '#3fe0a0', '#58b8ff', '#9a63ff', '#ff7fd1', '#ff4f6d'].forEach((c, i, a) => cg.addColorStop(i / (a.length - 1), c));
-        g.fillStyle = cg;
-      } else g.fillStyle = '#ff7fd1';
-      g.beginPath();
-      g.arc(cx, cy, r * 0.97, 0, Math.PI * 2);
-      g.fill();
+      if (cg) ['#ff4f6d', '#ffb627', '#ffe066', '#3fe0a0', '#58b8ff', '#9a63ff', '#ff7fd1', '#ff4f6d'].forEach((c, i, a) => cg.addColorStop(i / (a.length - 1), c));
+      lacquer(cg || '#ff7fd1', theme.ui.foil, '#ff7fd1');
       g.restore();
-      const wg = g.createRadialGradient(cx, cy, 0, cx, cy, r);
-      wg.addColorStop(0, 'rgba(255,255,255,0.8)');
-      wg.addColorStop(0.5, 'rgba(255,255,255,0.1)');
-      wg.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = wg;
-      g.fill();
-      glyph('✧︎', '#fff', 1.1, false);
-      gloss();
+      glyph('✧︎', jet, 1.1, false);
     } else if (key === 'bomb') {
-      sphere('#f3e7b5');
-      g.fillStyle = 'rgba(150,130,90,0.35)';
-      [[-0.3, -0.1, 0.18], [0.25, 0.25, 0.22], [0.1, -0.4, 0.12], [-0.2, 0.4, 0.1]].forEach(([dx, dy, rr]) => {
-        g.beginPath();
-        g.arc(cx + dx * r, cy + dy * r, rr * r, 0, Math.PI * 2);
-        g.fill();
-      });
-      gloss();
-      glyph('🌕', '#fff', 1, true);
+      // The Moon Bomb: an eclipse. A black moon in a corona of foil spikes,
+      // its outline and colour unlike any orb's, so it is never taken for one.
+      const n = 16;
+      g.fillStyle = theme.ui.foil;
+      g.strokeStyle = jet;
+      g.lineWidth = r * 0.04;
+      g.lineJoin = 'round';
+      g.beginPath();
+      for (let i = 0; i < n * 2; i++) {
+        const a = (i * Math.PI) / n - Math.PI / 2, rad = i % 2 ? R * 0.74 : i % 4 ? R * 1.08 : R * 1.3;
+        g[i ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
+      }
+      g.closePath(); g.fill(); g.stroke();
+      const moon = g.createRadialGradient(cx - R * 0.25, cy - R * 0.28, R * 0.05, cx, cy, R * 0.8);
+      moon.addColorStop(0, '#3a3242');
+      moon.addColorStop(1, '#040306');
+      g.fillStyle = moon;
+      g.beginPath(); g.arc(cx, cy, R * 0.78, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = theme.ui.seal;
+      g.lineWidth = r * 0.06;
+      g.beginPath(); g.arc(cx, cy, R * 0.7, 0, Math.PI * 2); g.stroke();
+      g.strokeStyle = theme.ui.foil;
+      g.lineWidth = r * 0.05;
+      g.beginPath(); g.arc(cx, cy, R * 0.79, 0, Math.PI * 2); g.stroke();
+      // The bead of light at the moon's edge.
+      spark(cx - R * 0.56, cy - R * 0.56, r * 0.34, '#ffffff', 0.18);
     } else if (key === 'comet') {
       const grad = g.createRadialGradient(cx, cy, 0, cx, cy, r);
       grad.addColorStop(0, '#fffbe6');
@@ -329,12 +375,12 @@ const Sprites = {
       g.arc(cx, cy, r, 0, Math.PI * 2);
       g.fill();
     } else if (key === 'star') {
-      // Gold sparkle ring overlay for bonus orbs.
-      g.strokeStyle = '#ffe9a0';
-      g.lineWidth = r * 0.12;
-      g.beginPath();
-      g.arc(cx, cy, r * 0.92, 0, Math.PI * 2);
-      g.stroke();
+      // Gilded orbs: a broad foil ring and a star at the shoulder.
+      g.strokeStyle = theme.ui.foil;
+      g.lineWidth = r * 0.14;
+      g.beginPath(); g.arc(cx, cy, R * 1.02, 0, Math.PI * 2); g.stroke();
+      spark(cx + R * 0.72, cy - R * 0.72, r * 0.36, jet);
+      spark(cx + R * 0.72, cy - R * 0.72, r * 0.28, theme.ui.foil);
     }
     return { canvas: cv };
   },

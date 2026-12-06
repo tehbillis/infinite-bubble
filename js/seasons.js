@@ -9,9 +9,11 @@ const DAY_MS = 86400000;
 
 // month/day: the sabbat itself. The festival runs from `lead` days before it
 // to `tail` days after. overlay: the effect drawn over the sky (see Sky).
+// arcana: the tarot trump that stands for the sabbat on its festival card.
 const FESTIVALS = [
   {
     id: 'yule', name: 'Yule', month: 12, day: 21, lead: 16, tail: 11, icon: '❄️',
+    arcana: { n: 'IX', name: 'The Hermit', meaning: 'A lantern carried through the longest night.' },
     overlay: { type: 'snow', n: 70 },
     token: { glyph: '☀️', name: 'sun sparks', one: 'sun spark', color: '#ffd34d' },
     lore: 'The winter solstice: the longest night of the year, and the moment the sun is reborn. From here the days grow longer.',
@@ -20,6 +22,7 @@ const FESTIVALS = [
   },
   {
     id: 'imbolc', name: 'Imbolc', month: 2, day: 1, lead: 14, tail: 5, icon: '🕯️',
+    arcana: { n: 'XVII', name: 'The Star', meaning: 'Brigid’s well, and hope poured out.' },
     overlay: { type: 'snow', n: 30 },
     token: { glyph: '🕯️', name: 'Brigid’s candles', one: 'Brigid’s candle', color: '#ffc46b' },
     lore: 'Brigid’s festival, halfway from winter to spring. Candles are lit, the first snowdrops push through, and the ewes give milk.',
@@ -28,6 +31,7 @@ const FESTIVALS = [
   },
   {
     id: 'ostara', name: 'Ostara', month: 3, day: 20, lead: 14, tail: 5, icon: '🥚',
+    arcana: { n: '0', name: 'The Fool', meaning: 'A first step out into the spring.' },
     overlay: { type: 'leaves', n: 34, colors: ['#ffd1e8', '#ffffff', '#ffe58a', '#c8f5d8'], slow: true },
     token: { glyph: '🥚', name: 'painted eggs', one: 'painted egg', color: '#ffe58a' },
     lore: 'The spring equinox: day and night stand in balance, and new life bursts out everywhere. Hares run and eggs are painted bright.',
@@ -36,6 +40,7 @@ const FESTIVALS = [
   },
   {
     id: 'beltane', name: 'Beltane', month: 5, day: 1, lead: 14, tail: 5, icon: '🔥',
+    arcana: { n: 'VI', name: 'The Lovers', meaning: 'The maypole’s ribbons, woven together.' },
     overlay: { type: 'leaves', n: 34, colors: ['#ffffff', '#ffc2dc', '#ff8fc8'], slow: true },
     token: { glyph: '🌸', name: 'hawthorn blossoms', one: 'hawthorn blossom', color: '#ff9fcf' },
     lore: 'May Eve’s fire festival. Bonfires blaze, the maypole is danced, hawthorn flowers, and the faerie folk come close.',
@@ -44,6 +49,7 @@ const FESTIVALS = [
   },
   {
     id: 'litha', name: 'Litha', month: 6, day: 21, lead: 14, tail: 5, icon: '🌻',
+    arcana: { n: 'XIX', name: 'The Sun', meaning: 'The sun at the height of its power.' },
     overlay: { type: 'fireflies', n: 32 },
     token: { glyph: '🌻', name: 'sunflowers', one: 'sunflower', color: '#ffcf4d' },
     lore: 'Midsummer: the summer solstice, the longest day. The sun stands at its height and the evening is full of fireflies.',
@@ -52,6 +58,7 @@ const FESTIVALS = [
   },
   {
     id: 'lughnasadh', name: 'Lughnasadh', month: 8, day: 1, lead: 14, tail: 5, icon: '🌾',
+    arcana: { n: 'I', name: 'The Magician', meaning: 'Lugh of the many skills.' },
     overlay: { type: 'leaves', n: 30, colors: ['#ffd56b', '#e8b04a', '#fff0b0'], slow: true },
     token: { glyph: '🌾', name: 'golden sheaves', one: 'golden sheaf', color: '#ffcc5c' },
     lore: 'Lammas, the first harvest, named for the god Lugh. The first grain is cut and baked into bread, and games are played.',
@@ -60,6 +67,7 @@ const FESTIVALS = [
   },
   {
     id: 'mabon', name: 'Mabon', month: 9, day: 22, lead: 14, tail: 5, icon: '🍎',
+    arcana: { n: 'XI', name: 'Justice', meaning: 'The scales of the equinox, level again.' },
     overlay: { type: 'leaves', n: 36, colors: ['#ff8a3d', '#e2552e', '#ffc04d', '#b8642e'] },
     token: { glyph: '🍎', name: 'harvest apples', one: 'harvest apple', color: '#ff6b5a' },
     lore: 'The autumn equinox, the second harvest. Day and night are equal again; apples are gathered and thanks are given.',
@@ -68,6 +76,7 @@ const FESTIVALS = [
   },
   {
     id: 'samhain', name: 'Samhain', month: 10, day: 31, lead: 14, tail: 5, icon: '🎃',
+    arcana: { n: 'XIII', name: 'Death', meaning: 'An ending that opens a door.' },
     overlay: { type: 'leaves', n: 30, colors: ['#ff8a1f', '#7a3cff', '#3a2a30', '#ffb347'] },
     token: { glyph: '🍪', name: 'soul cakes', one: 'soul cake', color: '#e8b86b' },
     lore: 'Summer’s end and the witches’ new year. The veil between worlds is at its thinnest, and the ancestors are honoured with candles and soul cakes.',

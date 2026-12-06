@@ -1,0 +1,173 @@
+'use strict';
+// The drawn icon set: engraved line icons on a 24-unit grid, in place of the
+// emoji the interface used to show. Each icon takes its colours from the
+// theme (see .ic in css/style.css), so it changes with the theme like the
+// rest of the cards:
+//   (no class) a body: card fill, foil line
+//   .l  a line only        .a  the seal colour (a body to notice)
+//   .f  solid foil         .k  a fine black engraving cut
+//   .j  solid black        .c  the text colour (sits in a line of text)
+// Text given to U.el() passes through Icons.nodes(), so writing '✨ +25'
+// shows the stardust icon. Only the emoji in EMOJI are swapped: theme glyphs,
+// zodiac signs and sigils are left alone (use U.el's `plain` for those).
+
+// A four-pointed star at (x, y), outer radius r, waist w.
+const star4 = (x, y, r, w = r * 0.22) =>
+  `M${x} ${y - r}L${x + w} ${y - w}L${x + r} ${y}L${x + w} ${y + w}L${x} ${y + r}L${x - w} ${y + w}L${x - r} ${y}L${x - w} ${y - w}z`;
+const round1 = n => Math.round(n * 100) / 100;
+const polar = (r, deg, cx = 12, cy = 12) => [round1(cx + r * Math.sin(deg * Math.PI / 180)), round1(cy - r * Math.cos(deg * Math.PI / 180))];
+// Lines from radius r0 to r1 at n even angles, starting at `from` degrees.
+const spokes = (n, r0, r1, from = 0) => Array.from({ length: n }, (_, i) => {
+  const a = from + (i * 360) / n;
+  return `M${polar(r0, a).join(' ')}L${polar(r1, a).join(' ')}`;
+}).join('');
+// A many-pointed burst (sunflower petals): n points between radii r0 and r1.
+const burst = (n, r0, r1) => Array.from({ length: n * 2 }, (_, i) => `${i ? 'L' : 'M'}${polar(i % 2 ? r0 : r1, (i * 180) / n).join(' ')}`).join('') + 'z';
+// A five-lobed blossom: arcs bulging out between points on radius r.
+const blossom = (r, lobe) => {
+  const pts = Array.from({ length: 5 }, (_, i) => polar(r, i * 72 - 36));
+  return `M${pts[0].join(' ')}` + pts.map((_, i) => `A${lobe} ${lobe} 0 1 1 ${pts[(i + 1) % 5].join(' ')}`).join('') + 'z';
+};
+// An eclipse's corona: sixteen spikes, long and short by turns.
+const corona = () => Array.from({ length: 32 }, (_, i) => {
+  const r = i % 2 ? 7.4 : i % 4 ? 9.6 : 11.4;
+  return `${i ? 'L' : 'M'}${polar(r, (i * 360) / 32).join(' ')}`;
+}).join('') + 'z';
+// A six-armed snowflake: arms with a chevron near each tip.
+const snowflake = () => Array.from({ length: 6 }, (_, i) => {
+  const a = i * 60, tip = polar(9.5, a), base = polar(6, a);
+  return `M12 12L${tip.join(' ')}M${polar(8.2, a - 28).join(' ')}L${base.join(' ')}L${polar(8.2, a + 28).join(' ')}`;
+}).join('');
+
+const ICON_SET = {
+  // Home tiles and pills
+  map: '<path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5z"/><path class="l" d="M9 4v13.5M15 6.5V20"/><path class="a" d="M17.6 9.2l.7 1.5 1.6.2-1.2 1.1.3 1.6-1.4-.8-1.4.8.3-1.6-1.2-1.1 1.6-.2z"/>',
+  ball: '<path d="M6.5 21h11l-1.6-3.6H8.1z"/><circle cx="12" cy="10.5" r="7"/><path class="l" style="stroke-width:1" d="M8.6 8.2a4 4 0 0 1 3-2.4"/><path class="f" d="' + star4(13.8, 12, 2.6) + '"/>',
+  card: '<rect x="5.5" y="2.5" width="13" height="19" rx="2"/><rect class="l" style="stroke-width:.8" x="7.4" y="4.4" width="9.2" height="15.2" rx="1"/><path class="a" d="M12 7l1.3 3.4 3.4 1.3-3.4 1.3L12 16.4l-1.3-3.4-3.4-1.3 3.4-1.3z"/>',
+  potion: '<path d="M9.5 2.8h5M10 3v5.2L4.8 17.4A2.6 2.6 0 0 0 7.1 21h9.8a2.6 2.6 0 0 0 2.3-3.6L14 8.2V3z"/><path class="a" d="M6.6 15h10.8l1.1 2.1a1.6 1.6 0 0 1-1.5 2.3H7a1.6 1.6 0 0 1-1.5-2.3z"/>',
+  palette: '<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.9 2-1.9 0-1.4-1.3-1.6-1.3-3 0-1.1.9-1.9 2.3-1.9h2.6A3.4 3.4 0 0 0 21 10.8C21 6.4 17 3 12 3z"/><circle class="a" cx="7.5" cy="11" r="1.4"/><circle class="f" cx="10" cy="7" r="1.4"/><circle class="a" cx="14.6" cy="7" r="1.4"/>',
+  gear: '<path d="M10.3 2.5h3.4l.5 2.4 1.9.8 2-1.4 2.4 2.4-1.4 2 .8 1.9 2.4.5v3.4l-2.4.5-.8 1.9 1.4 2-2.4 2.4-2-1.4-1.9.8-.5 2.4h-3.4l-.5-2.4-1.9-.8-2 1.4-2.4-2.4 1.4-2-.8-1.9-2.4-.5v-3.4l2.4-.5.8-1.9-1.4-2 2.4-2.4 2 1.4 1.9-.8z"/><circle class="a" cx="12" cy="12" r="3.2"/>',
+  // Life: a seal-red heart with curved engraving and a star above it.
+  heart: '<path class="a" d="M12 20.5S3.5 15.2 3.5 9.2A4.6 4.6 0 0 1 12 6.6a4.6 4.6 0 0 1 8.5 2.6c0 6-8.5 11.3-8.5 11.3z"/><path class="k" d="M18.6 10.4c-.2 2.2-1.6 4.4-3.8 6.4M16.6 11.6c-.3 1.6-1.3 3.2-2.9 4.7M14.5 12.9c-.3 1.1-.9 2.1-1.9 3.1"/><path class="f star" d="' + star4(12, 3.4, 2.1, 0.6) + '"/>',
+  // Stardust: a compass star with rays and a seal at its heart.
+  dust: '<path class="l" style="stroke-width:1.2" d="M5.6 5.6l2 2M18.4 5.6l-2 2M5.6 18.4l2-2M18.4 18.4l-2-2"/><path d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z"/><path class="l" style="stroke-width:.6" d="M12 5.2v3.6M12 15.2v3.6M5.2 12h3.6M15.2 12h3.6"/><circle class="a" style="stroke:var(--ic-ink);stroke-width:.6" cx="12" cy="12" r="1.7"/>',
+  // The Moon Bomb: an eclipse, as it looks in the launcher.
+  bomb: '<path class="f" style="stroke:var(--ic-ink);stroke-width:.6" d="' + corona() + '"/><circle class="j" style="stroke:var(--ic-line);stroke-width:.8" cx="12" cy="12" r="7"/><circle class="l" style="stroke:var(--ic-acc);stroke-width:1.1" cx="12" cy="12" r="5.9"/><path style="fill:#fff;stroke:none" d="' + star4(7.4, 7.4, 2.8, 0.6) + '"/>',
+  comet: '<path class="l" style="stroke-width:1.6" d="M11.6 11.6L3 3"/><path class="l" style="stroke-width:1" d="M14 10.2L8.2 4.4M10.2 14L4.4 8.2"/><circle class="a" cx="15.5" cy="15.5" r="4.6"/><path class="k" d="M19 14.2a3.7 3.7 0 0 1-4.8 4.8M17.7 15.4a2.3 2.3 0 0 1-2.3 2.3"/>',
+  moon: '<circle cx="12" cy="12" r="8.5"/><circle class="l" style="stroke-width:1" cx="9" cy="10" r="1.8"/><circle class="l" style="stroke-width:1" cx="14.6" cy="14.6" r="2.4"/><circle class="l" style="stroke-width:1" cx="14.2" cy="7.8" r="1.1"/><path class="k" d="M18.4 13.4a6.8 6.8 0 0 1-5 5"/>',
+  prism: '<path d="M12 3l9 16H3z"/><path class="a" d="M12 3l9 16h-9z"/>',
+  gift: '<rect x="3.5" y="9" width="17" height="11.5" rx="1.5"/><rect x="2.5" y="6" width="19" height="4" rx="1.2"/><path class="a" d="M10.4 6h3.2v14.5h-3.2z"/><path class="l" d="M12 6c-1-3-5.5-4-5.5-1.4C6.5 6 9 6 12 6c3 0 5.5 0 5.5-1.4C17.5 2 13 3 12 6z"/>',
+  book: '<path d="M4 4.5h6.5A2.5 2.5 0 0 1 12 6v14a2.2 2.2 0 0 0-2-1.3H4zM20 4.5h-6.5A2.5 2.5 0 0 0 12 6v14a2.2 2.2 0 0 1 2-1.3h6z"/><path class="f" d="' + star4(16.4, 11, 2.4) + '"/>',
+  paw: '<ellipse class="a" cx="12" cy="16" rx="4.6" ry="3.8"/><circle cx="6" cy="10.5" r="1.9"/><circle cx="9.6" cy="6.8" r="1.9"/><circle cx="14.4" cy="6.8" r="1.9"/><circle cx="18" cy="10.5" r="1.9"/>',
+  trophy: '<path d="M7 3.5h10v5a5 5 0 0 1-10 0z"/><path class="l" d="M7 5.5H4v1.5a3 3 0 0 0 3 3M17 5.5h3v1.5a3 3 0 0 1-3 3M12 13.5v4"/><path d="M8 20.5h8l-1-3H9z"/><path class="f" d="' + star4(12, 8, 2.4) + '"/>',
+  flame: '<path d="M12 21.5c-4 0-6.5-2.7-6.5-6.2 0-4.3 4-6.3 4.6-11.3 3.6 2.4 4.1 5 3.9 7 1-.6 1.8-1.7 2-3 1.6 1.8 2.5 4.2 2.5 6.6 0 4-2.6 6.9-6.5 6.9z"/><path class="a" d="M12 21.5c-1.8 0-2.9-1.2-2.9-2.8 0-2 1.8-2.7 2.4-5 1.8 1.4 3.4 2.8 3.4 4.9 0 1.7-1.2 2.9-2.9 2.9z"/>',
+  star: '<path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3-4.6-4.4 6.3-.9z"/>',
+  great: '<path class="a" d="M11 3.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L11 18.2l-5.6 3 1.1-6.3-4.6-4.4 6.3-.9z"/><path class="f" d="' + star4(19.6, 4.4, 3.4, 0.7) + '"/>',
+  bubbles: '<circle cx="9" cy="14" r="6"/><circle cx="17.5" cy="7.5" r="3.5"/><path class="l" style="stroke-width:1" d="M6 12a3 3 0 0 1 2-2"/><circle class="a" cx="18.6" cy="17.2" r="2"/>',
+  shoot: '<path class="l" d="M2.5 13.5l9-6M4 18l9-6.5"/><path class="a" d="M17 4.5l1.4 2.9 3.1.5-2.3 2.2.6 3.1-2.8-1.5-2.8 1.5.6-3.1-2.3-2.2 3.1-.5z"/>',
+  crescent: '<path d="M15.5 3.2A8.8 8.8 0 1 0 20.8 15 7 7 0 0 1 15.5 3.2z"/><path class="f" d="' + star4(17.4, 8.6, 2.2) + '"/>',
+  dice: '<rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><circle class="a" cx="8.3" cy="8.3" r="1.5"/><circle class="a" cx="12" cy="12" r="1.5"/><circle class="a" cx="15.7" cy="15.7" r="1.5"/>',
+  sunrise: '<path class="a" d="M5 17a7 7 0 0 1 14 0z"/><path class="l" d="M2.5 20.5h19M12 3.5v3M4.8 7.8l2.1 2.1M19.2 7.8l-2.1 2.1"/>',
+  candle: '<rect x="8" y="10" width="8" height="11" rx="1.2"/><path class="l" style="stroke-width:1" d="M12 10V8.4"/><path class="f" d="M12 2.6c1.8 2 2.6 3.4 2.6 4.4a2.6 2.6 0 0 1-5.2 0c0-1 .8-2.4 2.6-4.4z"/><path class="k" d="M14.4 12.5v6"/>',
+  spark: '<path class="c" d="' + star4(12, 12, 10, 2.4) + '"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle class="l" cx="12" cy="12" r="5.6"/><circle class="a" cx="12" cy="12" r="2.4"/>',
+  home: '<path d="M5.5 10v10.5h13V10L12 4.3z"/><path class="l" d="M3 11.5l9-7.8 9 7.8"/><path class="a" d="M10 20.5v-5.5h4v5.5z"/>',
+  sound: '<path d="M3.5 9h4l5-4.5v15l-5-4.5h-4z"/><path class="l" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
+  music: '<path class="l" d="M9 17.5V5.2l10-2.2v12.5"/><path class="l" style="stroke-width:2.2" d="M9 7.6l10-2.2"/><ellipse class="a" cx="6.8" cy="17.8" rx="2.8" ry="2.2"/><ellipse class="a" cx="16.8" cy="15.3" rx="2.8" ry="2.2"/>',
+  phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2"/><rect class="j" x="8.6" y="5" width="6.8" height="10.4" rx=".6"/><path class="l" d="M10.6 18.4h2.8M3 8.5l1.5 1.5L3 11.5l1.5 1.5L3 14.5M21 8.5L19.5 10l1.5 1.5-1.5 1.5 1.5 1.5"/><path class="f" d="' + star4(12, 10.2, 2.4) + '"/>',
+  snow: '<path class="l" d="' + snowflake() + '"/><circle class="a" cx="12" cy="12" r="2"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10.5" rx="1.5"/><path class="l" d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><circle class="a" cx="12" cy="15.5" r="1.8"/>',
+  // The Wheel of the Year: eight spokes, one for each sabbat.
+  wheel: '<circle cx="12" cy="12" r="9.5"/><circle class="l" style="stroke-width:1" cx="12" cy="12" r="6.4"/><path class="l" style="stroke-width:1.2" d="' + spokes(8, 2.3, 9.5) + '"/><circle class="a" cx="12" cy="12" r="2.3"/>',
+  hourglass: '<path d="M7 3c0 5 5 6.4 5 9s-5 4-5 9h10c0-5-5-6.4-5-9s5-4 5-9z"/><path class="a" d="M8.6 20.2c.5-2.6 2.6-3.6 3.4-4.8.8 1.2 2.9 2.2 3.4 4.8zM9.6 6.6h4.8L12 9.6z"/><path class="l" style="stroke-width:1.8" d="M5.5 2.8h13M5.5 21.2h13"/>',
+  crystal: '<path d="M6 3.5h12l3.5 5L12 21 2.5 8.5z"/><path class="a" d="M7.5 8.5L12 21l4.5-12.5z"/><path class="l" style="stroke-width:1" d="M2.5 8.5h19M9 3.5L7.5 8.5M15 3.5l1.5 5"/>',
+  thorns: '<path class="l" d="M4 20.5C7 15 11 9.5 20 3.5"/><path d="M8.6 14.6c-2.6-.2-4.4-1.7-5-4 2.6-.1 4.4 1.3 5 4zM12.2 10.3c-.4-2.6.6-4.7 2.6-6 .7 2.4-.3 4.6-2.6 6zM13.3 12.4c2.4-1 4.6-.6 6.4 1-2.1 1.4-4.4 1.2-6.4-1z"/><path class="a" d="M6.4 17.1l-1.9-.1 1-1.6zM10.3 12.2l.2-2 1.6 1z"/>',
+  fog: '<path class="l" d="M3 7.5c2-1.6 4-1.6 6 0s4 1.6 6 0 4-1.6 6 0M3 12c2-1.6 4-1.6 6 0s4 1.6 6 0 4-1.6 6 0M3 16.5c2-1.6 4-1.6 6 0s4 1.6 6 0 4-1.6 6 0"/>',
+  eye: '<path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle class="a" cx="12" cy="12" r="3.8"/><circle class="j" cx="12" cy="12" r="1.6"/>',
+  mirror: '<ellipse cx="12" cy="9.5" rx="6.2" ry="7"/><path d="M10.6 16.4h2.8l.4 5h-3.6z"/><ellipse class="l" style="stroke-width:1" cx="12" cy="9.5" rx="4" ry="4.8"/><path class="f" d="' + star4(10.4, 7.6, 2) + '"/>',
+  mushroom: '<path d="M9.6 12.5h4.8l.9 8H8.7z"/><path class="a" d="M2.8 12.5a9.2 8.2 0 0 1 18.4 0z"/><circle class="f" cx="8" cy="9" r="1.2"/><circle class="f" cx="13" cy="6.6" r="1.1"/><circle class="f" cx="16.4" cy="10" r="1"/>',
+  bat: '<path d="M12 8.2l.9-1.4.5 1.8c1.8-.2 4.6-1.6 6.6-3.6.4 2.6 1.3 4.8 2.5 6.2-1.4-.5-2.9-.3-3.8.5-.6-.9-1.8-1.4-2.9-1.1.1 1.7-1.1 3.6-3.8 5-2.7-1.4-3.9-3.3-3.8-5-1.1-.3-2.3.2-2.9 1.1-.9-.8-2.4-1-3.8-.5 1.2-1.4 2.1-3.6 2.5-6.2 2 2 4.8 3.4 6.6 3.6l.5-1.8z"/><circle class="a" cx="11.1" cy="9.8" r=".7"/><circle class="a" cx="12.9" cy="9.8" r=".7"/>',
+  eclipse: '<path class="l" style="stroke-width:1.2" d="' + spokes(8, 9.4, 11.6) + '"/><circle class="j" style="stroke:var(--ic-line);stroke-width:1.5" cx="12" cy="12" r="7.4"/><path class="f" d="M5.6 9.2a7.4 7.4 0 0 1 4.4-4.3 6.6 6.6 0 0 0-4.4 4.3z"/>',
+  stars: '<path d="' + star4(9.5, 13, 8, 1.8) + '"/><path class="a" d="' + star4(18.5, 5.5, 3.6, 0.9) + '"/><path class="f" d="' + star4(18.8, 17.6, 2.4, 0.6) + '"/>',
+  tower: '<path d="M9.4 21.5L11 8h2l1.6 13.5z"/><path class="l" d="M6.5 21.5h11M10.2 14.6h3.6M12 8V5.6"/><path class="a" d="' + star4(12, 3.6, 2.4, 0.7) + '"/>',
+  broom: '<path class="l" style="stroke-width:1.8" d="M19.5 3L11.8 12"/><path d="M12.8 11.2l-4.8 3.4c-1.6 1.3-2.8 3.3-3.4 6.2 2.9-.6 4.9-1.8 6.2-3.4l3.4-4.8z"/><path class="a" d="M11.4 10.4l3.4 3.4-1.2 1.2-3.4-3.4z"/><path class="k" d="M8.6 16.2l-2.3 2.3M10.4 17.1l-2.2 2.2"/>',
+  // Festival collectibles and sabbats
+  egg: '<path d="M12 2.5c3.9 0 7 5.6 7 10.6a7 7 0 0 1-14 0C5 8.1 8.1 2.5 12 2.5z"/><path class="a" style="stroke-width:1" d="M5.3 11.6l2.2-1.8 2.2 1.8 2.3-1.8 2.2 1.8 2.2-1.8 2.3 1.8.4 2.4-2.7-1.6-2.2 1.8-2.2-1.8-2.3 1.8-2.2-1.8-2.6 1.6z"/><circle class="f" cx="9" cy="17" r=".9"/><circle class="f" cx="12" cy="17.8" r=".9"/><circle class="f" cx="15" cy="17" r=".9"/>',
+  sunflower: '<path d="' + burst(12, 6.4, 10.2) + '"/><circle class="a" cx="12" cy="12" r="4.6"/><path class="k" d="M9.6 10.6l4.8 2.8M9.6 13.4l4.8-2.8M12 9.2v5.6"/>',
+  wheat: '<path class="l" d="M12 21.5V6"/>'
+    + [[12, 4.6, 0], [9.6, 8.4, -35], [14.4, 8.4, 35], [9.6, 12.2, -35], [14.4, 12.2, 35], [9.6, 16, -35], [14.4, 16, 35]]
+      .map(([x, y, a]) => `<ellipse cx="${x}" cy="${y}" rx="1.7" ry="3" transform="rotate(${a} ${x} ${y})"/>`).join(''),
+  apple: '<path class="a" d="M12 7.5c-1.8-1.2-4.2-1.6-6 0-2.6 2.3-2 7.6.6 10.6 1.5 1.8 3.2 2.6 5.4 1.6 2.2 1 3.9.2 5.4-1.6 2.6-3 3.2-8.3.6-10.6-1.8-1.6-4.2-1.2-6 0z"/><path class="l" d="M12 7.5c0-2 .8-3.6 2.2-4.6"/><path d="M12.8 5.6c1.5-1.8 4-2.2 5.4-1.4-1 1.6-3.2 2.4-5.4 1.4z"/><path class="k" d="M17.6 11a5.6 5.6 0 0 1-2.2 6"/>',
+  pumpkin: '<path d="M12 6.8c-2.4-1.5-9-1-9 6.2 0 4.7 3.3 7.5 9 7.5s9-2.8 9-7.5c0-7.2-6.6-7.7-9-6.2z"/><path class="l" d="M12 6.8c0-1.6.6-2.8 1.8-3.6"/><path class="f" d="M7.4 12.4l1.6-2.4 1.6 2.4zM13.4 12.4l1.6-2.4 1.6 2.4zM6.8 14.6l1.7 1.3 1.7-1 1.8 1 1.8-1 1.7 1 1.7-1.3c-.7 2.4-2.6 3.6-5.2 3.6s-4.5-1.2-5.2-3.6z"/>',
+  sun: '<path class="l" style="stroke-width:1.3" d="' + spokes(8, 7.2, 10.4, 22.5) + spokes(4, 7.2, 11, 0) + '"/><circle cx="12" cy="12" r="5"/><circle class="f" cx="12" cy="12" r="2.6"/>',
+  blossom: '<path d="' + blossom(3.4, 3.3) + '"/><circle class="a" cx="12" cy="12" r="2.1"/>',
+  soulcake: '<circle cx="12" cy="12" r="8.8"/><circle class="l" style="stroke-width:.8" cx="12" cy="12" r="6.8"/><path class="a" style="stroke-width:1" d="M10.8 5.6h2.4v5.2h5.2v2.4h-5.2v5.2h-2.4v-5.2H5.6v-2.4h5.2z"/>',
+};
+
+// The emoji the interface writes, and the icon each one becomes.
+const ICON_EMOJI = {
+  '🗺️': 'map', '🗺': 'map', '🔮': 'ball', '🃏': 'card', '🧪': 'potion', '🎨': 'palette', '⚙️': 'gear', '⚙': 'gear',
+  '💜': 'heart', '🖤': 'heart off', '✨': 'dust', '☄️': 'comet', '🌕': 'moon', '🌈': 'prism', '🎁': 'gift',
+  '📖': 'book', '🐾': 'paw', '🏆': 'trophy', '🔥': 'flame', '⭐': 'star', '🌟': 'great', '🫧': 'bubbles',
+  '🌠': 'shoot', '🌙': 'crescent', '🎲': 'dice', '🌅': 'sunrise', '🕯️': 'candle', '🕯': 'candle', '✦': 'spark',
+  '🎯': 'target', '🏠': 'home', '🔊': 'sound', '🎵': 'music', '📳': 'phone', '📲': 'phone', '❄️': 'snow',
+  '🔒': 'lock', '☸️': 'wheel', '⏳': 'hourglass', '💎': 'crystal', '🌿': 'thorns', '🌫️': 'fog', '🌫': 'fog',
+  '🧿': 'eye', '🪞': 'mirror', '🍄': 'mushroom', '🦇': 'bat', '🌑': 'eclipse', '🌌': 'stars', '🗼': 'tower',
+  '🧹': 'broom', '🥚': 'egg', '🌻': 'sunflower', '🌾': 'wheat', '🍎': 'apple', '🎃': 'pumpkin', '☀️': 'sun',
+  '🌸': 'blossom', '🍪': 'soulcake', '💣': 'bomb',
+};
+const ICON_RE = new RegExp(`(${Object.keys(ICON_EMOJI).sort((a, b) => b.length - a.length).map(k => k.replace(/[*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\uFE0F?`, 'u');
+
+const Icons = {
+  SET: ICON_SET,
+  EMOJI: ICON_EMOJI,
+
+  // name may carry a modifier: 'heart off' is the heart, emptied.
+  svg(name) {
+    const [base, ...mods] = name.split(' ');
+    return `<svg class="${['ic', `ic-${base}`, ...mods].join(' ')}" viewBox="0 0 24 24" aria-hidden="true">${ICON_SET[base]}</svg>`;
+  },
+
+  // A string as text pieces and icon names: 'Win ✨' -> ['Win ', { icon: 'dust' }].
+  split(text) {
+    const out = [];
+    let rest = String(text);
+    for (let m = ICON_RE.exec(rest); m; m = ICON_RE.exec(rest)) {
+      if (m.index) out.push(rest.slice(0, m.index));
+      out.push({ icon: ICON_EMOJI[m[1]] });
+      rest = rest.slice(m.index + m[0].length);
+    }
+    if (rest) out.push(rest);
+    return out;
+  },
+
+  has: text => ICON_RE.test(String(text)),
+
+  node(name) {
+    const t = document.createElement('template');
+    t.innerHTML = this.svg(name);
+    return t.content.firstChild;
+  },
+
+  // DOM nodes for a string, its emoji drawn as icons.
+  nodes(text) {
+    return this.split(text).map(p => (typeof p === 'string' ? document.createTextNode(p) : this.node(p.icon)));
+  },
+
+  // Set an element's text, drawing its emoji.
+  setText(node, text) {
+    if (Icons.has(text)) node.replaceChildren(...Icons.nodes(text));
+    else node.textContent = text;
+  },
+
+  // Static markup: <span data-icon="map"></span> and text with emoji.
+  hydrate(root = document) {
+    for (const n of root.querySelectorAll('[data-icon]')) n.replaceChildren(this.node(n.dataset.icon));
+    const walker = document.createTreeWalker(root.body || root, NodeFilter.SHOW_TEXT);
+    const hits = [];
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) if (Icons.has(t.data)) hits.push(t);
+    for (const t of hits) t.replaceWith(...this.nodes(t.data));
+  },
+};
+
+if (typeof module !== 'undefined') module.exports = { Icons };
