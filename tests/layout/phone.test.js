@@ -7,6 +7,9 @@
 // or the power bar (fixed in fe968dd). The first case recreates that phone by
 // serving the stylesheet with 100dvh 48px taller than the window.
 //
+// The last case checks the launcher: banking a powerup must bring up the orb
+// pictured in the "next" slot, not the one the powerup had covered.
+//
 // The game is served from disk through Playwright, with no web server.
 // GAME_ROOT=<folder> checks another copy of the game.
 const test = require('node:test');
@@ -96,3 +99,29 @@ test('phone whose 100dvh includes the navigation bar', () => playThrough({ width
 test('phone', () => playThrough({ width: 393, height: 851, phone: true }));
 test('small phone', () => playThrough({ width: 360, height: 640, phone: true }));
 test('desktop', () => playThrough({ width: 1280, height: 800, phone: false }));
+
+test('banking a powerup brings up the orb pictured in the next slot', async () => {
+  const { page, context, errors } = await openGame({ width: 393, height: 851, phone: true });
+  try {
+    await page.click('.btn-play', { force: true });
+    await toScreen(page, 'gameScreen');
+    await page.evaluate(() => App.game.dismissIntro());
+    await page.waitForFunction(() => App.game.phase === 'aim');
+    const seen = await page.evaluate(() => {
+      const g = App.game;
+      // Make the hidden orb and the pictured one different colours.
+      g.current = { kind: 'n', color: 0 };
+      g.next = { kind: 'n', color: 1 };
+      g.loadPowerup('bomb');
+      g.swap(); // bank the bomb
+      const banked = { launcher: g.current.color, banked: g.banked && g.banked.id, loaded: g.loaded };
+      g.swap(); // bring it back: the launcher's orb returns to the next slot
+      return { banked, back: { loaded: g.loaded, next: g.next.color, banked: g.banked } };
+    });
+    assert.deepEqual(seen.banked, { launcher: 1, banked: 'bomb', loaded: null }, 'after banking');
+    assert.deepEqual(seen.back, { loaded: 'bomb', next: 1, banked: null }, 'after bringing the bomb back');
+    assert.deepEqual(errors, [], 'script errors on the page');
+  } finally {
+    await context.close();
+  }
+});
