@@ -1,0 +1,19 @@
+{
+  "name": "infinite-bubble",
+  "private": true,
+  "description": "Development checks for Infinite Bubble. The game itself has no dependencies or build step.",
+  "license": "CC-BY-NC-4.0",
+  "scripts": {
+    "lint": "eslint .",
+    "test": "node --test tests/unit/",
+    "test:layout": "node --test tests/layout/",
+    "check": "npm run lint && npm test && npm run test:layout"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@stylistic/eslint-plugin": "6.0.1",
+    "eslint": "10.15.0",
+    "globals": "17.14.0",
+    "playwright": "1.65.1"
+  }
+}

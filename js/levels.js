@@ -237,7 +237,7 @@ const Levels = {
     // Tombstones: can't be matched, only dropped or blasted.
     if (p.stones && h > 0.12) {
       const nStones = Math.round(U.lerp(2, 10, U.clamp((h - 0.12) / 0.9, 0, 1)) * (reveal ? 1.6 : 1));
-      for (const [r, c, orb] of U.shuffle(rng, lowerCells).slice(0, nStones)) {
+      for (const [, , orb] of U.shuffle(rng, lowerCells).slice(0, nStones)) {
         orb.color = -1; orb.kind = 'stone';
       }
     }
@@ -313,7 +313,7 @@ const Levels = {
   // every random layout instead of guessing from the orb count.
   key(level) { return `${level.seed}|${level.layout}|${level.objective}|${level.descend ? 1 : 0}|${level.count}${level.castMult && level.castMult !== 1 ? '|' + level.castMult : ''}${level.obstacles && Object.keys(level.obstacles).length ? '|' + Object.entries(level.obstacles).map(([k, v]) => k + v).join('') : ''}`; },
 
-    // Quick guess used for previews before the bot has played the level.
+  // Quick guess used for previews before the bot has played the level.
   estimate(level, h) {
     const hit = this.calibrated.get(this.key(level));
     if (hit) { Object.assign(level, hit); return; }
