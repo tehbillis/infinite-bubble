@@ -4,6 +4,14 @@
 // casts and the star thresholds are set from how it did. tools/sim.js also
 // uses it to check the balance across hundreds of levels.
 
+// Points, shared by the game and the bot so the two can never drift apart.
+const Scoring = {
+  // One cast before bonuses: dropped orbs count double, big drops more.
+  cast: (popped, dropped) => popped * 10 + dropped * 20 + (dropped >= 5 ? dropped * 10 : 0),
+  combo: n => 1 + 0.25 * Math.max(0, n - 1), // multiplier for consecutive popping casts
+  SPIRIT: 100, // per familiar freed
+};
+
 const Solver = {
   // Reference phone layout (board units).
   H: 760,
@@ -29,7 +37,10 @@ const Solver = {
     return U.pick(rng, [...new Set(pool.map(([, , o]) => o.color))]);
   },
 
-  // Score a placement without changing the board (place, test, undo).
+  // How good a move looks (used by the bot and by the game's hints).
+moveValue: res => res.popped + res.dropped * 1.6 + res.spirits * 8 + res.same * 0.35,
+
+// Score a placement without changing the board (place, test, undo).
   evaluate(board, cell, color) {
     const [r, c] = cell;
     board.set(r, c, { color, kind: 'n' });
@@ -105,7 +116,7 @@ const Solver = {
         if (swap && next === cur) continue;
         for (const cell of cells.values()) {
           const res = this.evaluate(board, cell, color);
-          options.push({ swap, cell, value: res.popped + res.dropped * 1.6 + res.spirits * 8 + res.same * 0.35 + res.row * 0.02 + rng() * 0.05 });
+          options.push({ swap, cell, value: this.moveValue(res) + res.row * 0.02 + rng() * 0.05 });
         }
       }
       if (!options.length) break;
@@ -117,7 +128,7 @@ const Solver = {
       used++;
       credit += res.bonus * HOURGLASS_BONUS;
       combo = res.popped ? combo + 1 : 0;
-      score += Math.round((res.popped * 10 + res.dropped * 20 + (res.dropped >= 5 ? res.dropped * 10 : 0)) * (1 + 0.25 * Math.max(0, combo - 1)) + res.spirits * 100);
+      score += Math.round(Scoring.cast(res.popped, res.dropped) * Scoring.combo(combo) + res.spirits * Scoring.SPIRIT);
       cur = next;
       const present = new Set(board.cells().filter(([, , o]) => o.color >= 0).map(([, , o]) => o.color));
       board.endOfCast(rng, level.palette.filter(k => present.has(k)));
@@ -139,4 +150,4 @@ const Solver = {
   },
 };
 
-if (typeof module !== 'undefined') module.exports = { Solver };
+if (typeof module !== 'undefined') module.exports = { Solver, Scoring };

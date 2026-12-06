@@ -11,8 +11,9 @@ const GRID = (() => {
 
 // Fixed blockers: no colour, never match; removed by their own rule, by a
 // Bomb or Comet, or by falling. Mirrors bounce shots, nightshade spreads and
-// withers when popped beside, cauldrons fill from pops beside them.
-const BLOCKER_KINDS = new Set(['stone', 'mirror', 'shade', 'cauldron']);
+// withers when popped beside, cauldrons fill from pops beside them. The level
+// generator places them first and the game draws them by hand.
+const FIXED_BLOCKERS = new Set(['mirror', 'shade', 'cauldron']);
 const SHADE_EVERY = 3; // casts between nightshade spreading
 const CAULDRON_FULL = 3; // pops beside a cauldron before it overflows
 const HOURGLASS_BONUS = 3; // casts won for freeing an hourglass orb in time
@@ -45,7 +46,12 @@ class Board {
     };
   }
 
-  // Can this orb join a match right now? (Thorns and crystal shells block it.)
+  // Turn an orb into a colourless blocker (stone, nightshade), clearing every special.
+static become(o, kind) {
+  return Object.assign(o, { kind, color: -1, lock: 0, shift: false, crystal: 0, veil: false, hex: false, timer: 0, wander: false, sun: false });
+}
+
+// Can this orb join a match right now? (Thorns and crystal shells block it.)
   static matchable(o) { return !!o && o.color >= 0 && !o.lock && !o.crystal; }
 
   isShifted(r) { return ((r + this.parity) & 1) === 1; }
@@ -216,7 +222,7 @@ class Board {
     const out = { petrified: [], spread: [], hops: [], shifted: 0 };
     this.eachCell((r, c, o) => {
       if (o.timer > 0 && --o.timer === 0) {
-        Object.assign(o, { kind: 'stone', color: -1, lock: 0, shift: false, crystal: 0, veil: false, hex: false, wander: false, sun: false });
+        Board.become(o, 'stone');
         out.petrified.push([r, c]);
       }
     });
@@ -234,7 +240,7 @@ class Board {
       });
       if (targets.length) {
         const [tr, tc] = targets[Math.floor(rng() * targets.length)];
-        Object.assign(this.get(tr, tc), { kind: 'shade', color: -1, lock: 0, shift: false, crystal: 0, veil: false, hex: false, timer: 0, wander: false, sun: false });
+        Board.become(this.get(tr, tc), 'shade');
         out.spread.push([tr, tc]);
       }
     }
@@ -426,4 +432,4 @@ class Board {
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { GRID, Board, BLOCKER_KINDS, HOURGLASS_BONUS };
+if (typeof module !== 'undefined') module.exports = { GRID, Board, FIXED_BLOCKERS, HOURGLASS_BONUS };

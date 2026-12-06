@@ -135,36 +135,20 @@ class Game {
   }
 
   // ---------- Shot colours ----------
-  presentColors(visibleOnly) {
-    const off = this.offsetY();
-    const set = new Map();
-    for (const [r, , o] of this.board.cells()) {
-      if (o.color < 0) continue;
-      if (visibleOnly && this.board.y(r) + off < -GRID.R) continue;
-      set.set(o.color, (set.get(o.color) || 0) + 1);
-    }
+  // Colours still on the board.
+  presentColors() {
+    const set = new Set();
+    this.board.eachCell((r, c, o) => { if (o.color >= 0) set.add(o.color); });
     return set;
   }
 
-  pickColor() {
-    const off = this.offsetY();
-    let pool = this.board.cells().filter(([r, , o]) => o.color >= 0 && this.board.y(r) + off > -GRID.R);
-    if (!pool.length) pool = this.board.cells().filter(([, , o]) => o.color >= 0);
-    if (!pool.length) return U.pick(Math.random, this.level.palette);
-    if (Math.random() < this.level.helpfulness) {
-      // Favour colours near the bottom, where the player can actually reach.
-      const low = Math.max(...pool.map(([r]) => r));
-      const near = pool.filter(([r]) => r >= low - 2);
-      return U.pick(Math.random, near)[2].color;
-    }
-    const colors = [...new Set(pool.map(([, , o]) => o.color))];
-    return U.pick(Math.random, colors);
-  }
+  // Same rule as the bot that calibrated the level, so its cast counts hold.
+  pickColor() { return Solver.pickColor(this.board, this.level, Math.random, this.offsetY()); }
 
   makeShot() { return { kind: 'n', color: this.pickColor() }; }
 
   refreshShotColors() {
-    const present = this.presentColors(false);
+    const present = this.presentColors();
     if (!present.size) return;
     if (!present.has(this.current.color)) this.current = this.makeShot();
     if (!present.has(this.next.color)) this.next = this.makeShot();
@@ -466,10 +450,10 @@ class Game {
     const success = poppedCount > 0;
     if (success) this.combo++; else this.combo = 0;
     this.bestCombo = Math.max(this.bestCombo, this.combo);
-    const mult = 1 + 0.25 * Math.max(0, this.combo - 1);
+    const mult = Scoring.combo(this.combo);
     const freedNow = this.freed - before.freed;
     const skill = p.slipped && p.kind !== 'comet' ? p.slipped : 0;
-    const pts = Math.round((poppedCount * 10 + droppedCount * 20 + (droppedCount >= 5 ? droppedCount * 10 : 0)) * mult * (skill ? 1.5 : 1) + freedNow * 100 + (this.stardust - before.stardust) * 15 + skill * 150);
+    const pts = Math.round(Scoring.cast(poppedCount, droppedCount) * mult * (skill ? 1.5 : 1) + freedNow * Scoring.SPIRIT + (this.stardust - before.stardust) * 15 + skill * 150);
     this.popped += poppedCount;
     this.dropped += droppedCount;
     this.maxDrop = Math.max(this.maxDrop, droppedCount);
@@ -509,7 +493,7 @@ class Game {
 
     // End of the cast: hourglasses tick, nightshade spreads, shifting orbs
     // recolour and wandering orbs hop.
-    const inPlay = this.presentColors(false);
+    const inPlay = this.presentColors();
     const eoc = board.endOfCast(Math.random, this.level.palette.filter(k => inPlay.has(k)));
     if (eoc.shifted) board.eachCell((r, c, o) => { if (o.shift) o.s = 0.8; });
     for (const [r, c] of eoc.petrified) {
@@ -614,7 +598,7 @@ class Game {
   descend() {
     this.aim.trace = null;
     const rng = Math.random;
-    const palette = [...this.presentColors(false).keys()];
+    const palette = [...this.presentColors()];
     const colors = palette.length ? palette : this.level.palette;
     let prev = null;
     this.board.pushRowTop(() => {
@@ -632,7 +616,7 @@ class Game {
   // A hex orb was touched without a pop: the orb now in the launcher turns
   // into a random colour (often not the one you wanted).
   curse() {
-    const colors = [...this.presentColors(false).keys()];
+    const colors = [...this.presentColors()];
     const pool = colors.length ? colors : this.level.palette;
     const others = pool.filter(k => k !== this.current.color);
     this.current = { kind: 'n', color: U.pick(Math.random, others.length ? others : pool), cursed: true };
@@ -845,20 +829,19 @@ class Game {
       let value = 0;
       if (color !== null) {
         const r = Solver.evaluate(this.board, tr.cell, color);
-        value = r.popped + r.dropped * 1.6 + r.spirits * 8 + r.same * 0.35;
+        value = Solver.moveValue(r);
       }
       // Prefer the straighter of equally good shots.
       value -= (tr.points.length - 2) * 0.05;
       if (!best || value > best.value) best = { value, angle: a, trace: tr };
     }
-    this.hint = best && best.value > 0.5 ? { ...best, t: 0 } : { none: true };
+    this.hint = best && best.value > 0.5 ? best : { none: true };
   }
 
   drawHint(off) {
     const h = this.hint;
     if (!h || h.none || this.phase !== 'aim' || this.aim.down) return;
-    h.t += 1 / 60;
-    const g = this.ctx;
+        const g = this.ctx;
     const pulse = 0.35 + 0.35 * Math.sin(this.t * 5);
     g.save();
     g.strokeStyle = '#ffffff';
@@ -1084,7 +1067,7 @@ if (o.flash > 0) o.flash = Math.max(0, o.flash - dt * 3); // mirror glint after 
   drawOrb(o, x, y, scale = 1, alpha = 1, rot = 0) {
     let s = scale;
     if (o.kind === 'spirit') { y += Math.sin(this.t * 3 + o.ph) * 1.5; s *= 1 + Math.sin(this.t * 4 + o.ph) * 0.03; }
-    if (o.kind === 'mirror' || o.kind === 'shade' || o.kind === 'cauldron') { this.drawBlocker(o, x, y, s, alpha); return; }
+    if (FIXED_BLOCKERS.has(o.kind)) { this.drawBlocker(o, x, y, s, alpha); return; }
     if (o.wander) this.drawWings(x, y, s, alpha, o.ph || 0);
     if (o.veil) this.drawVeil(x, y, s, alpha, o.ph || 0);
     else this.drawSprite(Sprites.orbKey(o), x, y, s, alpha, rot);

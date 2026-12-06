@@ -160,7 +160,7 @@ const Sprites = {
       g.translate(cx, cy);
       g.scale(r / GRID.R, r / GRID.R);
       OVERLAYS[name](g, GRID.R, arg);
-      return { canvas: cv, half: size / 2 };
+      return { canvas: cv };
     }
 
     const shade = (hex, amt) => {
@@ -312,7 +312,7 @@ const Sprites = {
       g.arc(cx, cy, r * 0.92, 0, Math.PI * 2);
       g.stroke();
     }
-    return { canvas: cv, half: size / 2 };
+    return { canvas: cv };
   },
 };
 

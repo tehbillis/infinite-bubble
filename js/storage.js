@@ -9,6 +9,8 @@ const POWERUPS = {
   crystal: { id: 'crystal', name: 'Crystal Ball', icon: '🔮', desc: 'Foresee the full path and landing spot for 5 casts.' },
 };
 
+const POWERUP_IDS = Object.keys(POWERUPS);
+
 const Store = {
   data: null,
 

@@ -248,13 +248,12 @@ const Levels = {
     // Small boards get proportionally fewer, so no kind is crowded out:
     // at most ~40% of the plain orbs become special.
     const wanted = Object.entries(obs).filter(([id]) => id !== 'eclipse')
-      .reduce((n, [id, v]) => n + v * (reveal && !['mirror', 'shade', 'cauldron'].includes(id) ? 1.5 : 1), 0);
+      .reduce((n, [id, v]) => n + v * (reveal && !FIXED_BLOCKERS.has(id) ? 1.5 : 1), 0);
     const room = board.count(plain) * 0.4;
     const fit = wanted > room ? room / wanted : 1;
     const place = (id, filter, apply) => {
       if (!obs[id]) return;
-      const fixed = ['mirror', 'shade', 'cauldron'].includes(id);
-      const want = Math.max(1, Math.round(obs[id] * (reveal && !fixed ? 1.5 : 1) * fit));
+      const want = Math.max(1, Math.round(obs[id] * (reveal && !FIXED_BLOCKERS.has(id) ? 1.5 : 1) * fit));
       const pool = board.cells().filter(([r, c, o]) => plain(o) && filter(r, c));
       for (const [, , orb] of U.shuffle(rng, pool).slice(0, want)) apply(orb);
     };
@@ -314,9 +313,7 @@ const Levels = {
   // every random layout instead of guessing from the orb count.
   key(level) { return `${level.seed}|${level.layout}|${level.objective}|${level.descend ? 1 : 0}|${level.count}${level.castMult && level.castMult !== 1 ? '|' + level.castMult : ''}${level.obstacles && Object.keys(level.obstacles).length ? '|' + Object.entries(level.obstacles).map(([k, v]) => k + v).join('') : ''}`; },
 
-  isCalibrated(level) { return this.calibrated.has(this.key(level)); },
-
-  // Quick guess used for previews before the bot has played the level.
+    // Quick guess used for previews before the bot has played the level.
   estimate(level, h) {
     const hit = this.calibrated.get(this.key(level));
     if (hit) { Object.assign(level, hit); return; }

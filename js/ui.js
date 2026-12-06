@@ -83,6 +83,28 @@ const Calibration = (() => {
   };
 })();
 
+// The level's goal in words. Short form for previews and the Forge.
+function goalText(level, theme, short = false) {
+  if (level.objective !== 'rescue') return short ? 'Clear the sky' : 'Clear every orb from the sky';
+  return `Free ${short ? '' : 'all '}${level.spirits} ${theme.spirit.name} ${theme.spirit.glyph}`;
+}
+
+function livesRow(p) {
+  return el('p', { style: { fontSize: '1.35rem', letterSpacing: '2px' }, text: '💜'.repeat(p.lives) + '🖤'.repeat(CONFIG.MAX_LIVES - p.lives) });
+}
+
+// Play the current level again (campaign or Star Forge).
+function replayCurrent() {
+  const cur = App.current;
+  if (cur.mode === 'campaign') startCampaign(cur.n); else startForge(cur.opts);
+}
+
+// Leaving a level after casting costs a life, like losing it.
+function forfeitLevel(p) {
+  Store.loseLife(p);
+  Store.recordLoss(p);
+}
+
 function rewardChips(r) {
   const out = [];
   if (r.stardust) out.push(el('span', { class: 'reward-chip', text: `✨ +${r.stardust}` }));
@@ -269,7 +291,7 @@ function maybeQuestBonus() {
   const qs = Store.quests(p);
   if (qs.bonusClaimed || !qs.list.every(q => q.claimed)) return;
   qs.bonusClaimed = true;
-  const id = U.pick(Math.random, ['comet', 'bomb', 'prism', 'crystal']);
+  const id = U.pick(Math.random, POWERUP_IDS);
   const reward = { stardust: 25, powerups: { [id]: 1 } };
   grant(p, reward);
   setTimeout(() => openModal({
@@ -313,7 +335,7 @@ function livesModal() {
   openModal({
     title: 'Lives',
     body: el('div', {}, [
-      el('p', { style: { fontSize: '1.35rem', letterSpacing: '2px' }, text: '💜'.repeat(p.lives) + '🖤'.repeat(CONFIG.MAX_LIVES - p.lives) }),
+      livesRow(p),
       el('p', { text: `A new life arrives every ${CONFIG.LIFE_REGEN_MS / 60000} minutes, up to ${CONFIG.MAX_LIVES}. You only lose one when a level gets the better of you.` }),
       timer,
     ]),
@@ -394,7 +416,7 @@ function renderSidePanels(level) {
     el('p', { class: 'side-kicker', text: App.current.mode === 'campaign' ? `Chapter of ${sign.name}` : 'Star Forge' }),
     constellationSvg(sign.id, 'side-art'),
     el('h3', { class: 'side-title', text: level.title }),
-    el('p', { class: 'side-text', text: level.objective === 'rescue' ? `Free all ${level.spirits} ${theme.spirit.name} ${theme.spirit.glyph}` : 'Clear every orb from the sky' }),
+    el('p', { class: 'side-text', text: goalText(level, theme) }),
     el('p', { class: 'side-text muted', text: [level.layout === 'reveal' ? 'Tall sky: more hides above' : 'Still sky', level.descendEvery ? `veil descends every ${level.descendEvery} casts` : null].filter(Boolean).join(' · ') }),
     el('p', { class: 'side-text muted', text: 'Tip: Space swaps orbs · Esc pauses' }),
   );
@@ -419,9 +441,7 @@ function showIntro(level) {
   const p = App.player;
   const theme = getTheme(p.theme);
   const card = $('introCard');
-  const goal = level.objective === 'rescue'
-    ? `Free all ${level.spirits} ${theme.spirit.name} ${theme.spirit.glyph}`
-    : 'Clear every orb from the sky';
+  const goal = goalText(level, theme);
   const n = App.current.mode === 'campaign' ? App.current.n : 0;
   const tipEntry = Object.entries(TIPS).find(([id, t]) => !p.tips[id] && t.at(n, level));
   const children = [
@@ -556,7 +576,7 @@ function winModal(result) {
         headline = 'Full Moon conquered!';
         App.constellationWin = Levels.campaign(cur.n).sign;
         reward.stardust += 40;
-        for (let i = 0; i < 2; i++) { const id = U.pick(Math.random, ['comet', 'bomb', 'prism', 'crystal']); reward.powerups[id] = (reward.powerups[id] || 0) + 1; }
+        for (let i = 0; i < 2; i++) { const id = U.pick(Math.random, POWERUP_IDS); reward.powerups[id] = (reward.powerups[id] || 0) + 1; }
       } else if (cur.n % 5 === 0) {
         const id = U.pick(Math.random, ['bomb', 'prism', 'crystal']);
         reward.powerups[id] = 1;
@@ -644,19 +664,18 @@ function loseModal(result) {
 
 function failLevel() {
   const p = App.player;
-  Store.loseLife(p);
-  Store.recordLoss(p);
+  forfeitLevel(p);
   const cur = App.current;
   openModal({
     title: 'The stars will wait',
     body: el('div', {}, [
-      el('p', { style: { fontSize: '1.35rem', letterSpacing: '2px' }, text: '💜'.repeat(p.lives) + '🖤'.repeat(CONFIG.MAX_LIVES - p.lives) }),
+      livesRow(p),
       el('p', { text: p.lives ? `You have ${p.lives} ${p.lives === 1 ? 'life' : 'lives'} left. Try again?` : 'You’re out of lives for now.' }),
     ]),
     dismissable: false,
     actions: [
       { label: cur.mode === 'campaign' ? 'Star Map' : 'Home', onClick: cur.mode === 'campaign' ? openMap : goHome },
-      { label: 'Try again', primary: true, onClick: () => (cur.mode === 'campaign' ? startCampaign(cur.n) : startForge(cur.opts)) },
+      { label: 'Try again', primary: true, onClick: replayCurrent },
     ],
   });
 }
@@ -673,8 +692,8 @@ function pauseGame() {
     title: 'Paused',
     body: el('div', {}, [settings, costs ? el('p', { class: 'muted', style: { marginTop: '12px' }, text: 'Leaving or restarting now will cost a life.' }) : null]),
     actions: [
-      { label: 'Quit', onClick: () => { if (costs) { Store.loseLife(p); Store.recordLoss(p); } g.stop(); App.current.mode === 'campaign' ? openMap() : goHome(); } },
-      { label: 'Restart', onClick: () => { if (costs) { Store.loseLife(p); Store.recordLoss(p); } App.current.mode === 'campaign' ? startCampaign(App.current.n) : startForge(App.current.opts); } },
+      { label: 'Quit', onClick: () => { if (costs) forfeitLevel(p); g.stop(); if (App.current.mode === 'campaign') openMap(); else goHome(); } },
+      { label: 'Restart', onClick: () => { if (costs) forfeitLevel(p); replayCurrent(); } },
       { label: 'Resume', primary: true, onClick: () => { g.paused = false; } },
     ],
     onClose: () => { g.paused = false; },
@@ -900,8 +919,7 @@ function levelPreview(n) {
   const goalLine = el('p'), factsLine = el('p', { class: 'muted' });
   const show = lvl => {
     drawPreview(preview, lvl, theme);
-    const goal = lvl.objective === 'rescue' ? `Free ${lvl.spirits} ${theme.spirit.name} ${theme.spirit.glyph}` : 'Clear the sky';
-    goalLine.textContent = `${goal} · ${lvl.estimated ? '…' : lvl.shots} casts`;
+    goalLine.textContent = `${goalText(lvl, theme, true)} · ${lvl.estimated ? '…' : lvl.shots} casts`;
     factsLine.textContent = [lvl.layout === 'reveal' ? 'Tall sky' : null, lvl.descendEvery ? 'Descending veil' : null, `${lvl.palette.length} colours`].filter(Boolean).join(' · ');
   };
   const quick = Levels.generate(params, { calibrate: false });
@@ -987,7 +1005,7 @@ function showForgeLevel(lvl) {
   drawPreview($('forgePreview'), lvl, theme);
   const best = App.player.forge[`${f.difficulty}|${f.code}`];
   $('forgeFacts').replaceChildren(
-    el('span', { html: `<b>${lvl.objective === 'rescue' ? `Free ${lvl.spirits} ${theme.spirit.name}` : 'Clear the sky'}</b>` }),
+    el('b', { text: goalText(lvl, theme, true) }),
     el('span', { text: `${lvl.estimated ? '…' : lvl.shots} casts · ${lvl.palette.length} colours` }),
     el('span', { text: lvl.layout === 'reveal' ? `Tall sky · ${lvl.board.rows.length} rows` : `Still sky${lvl.descendEvery ? ' · descending veil' : ''}` }),
     Object.keys(lvl.obstacles || {}).length ? el('span', { text: Object.keys(lvl.obstacles).map(id => OBSTACLE_NAMES[id]).join(' · ') }) : null,
