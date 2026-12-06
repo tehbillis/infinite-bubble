@@ -53,10 +53,17 @@ Installed copies update themselves: when a new version is live, a "New version r
 - **Daily Moon Tasks.** Three small goals each day (pop 180 orbs, free 8 familiars, reach a ×4 combo…). Each pays stardust, and finishing all three earns a bonus gift.
 - **Helpful hints.** Pause for a few seconds and a suggested shot glows. On the first levels a hand shows how to drag. The lose screen shows how close you came ("Only 2 familiars left!", and a progress bar once you're 40% of the way), and the win screen hints at what's ahead (a new kind of orb, the Full Moon, a gift level).
 - **Game feel.** Big clears hold for a beat (hit-stop), cast orbs stretch in flight, pops flash, and the score counts up. A combo badge by the launcher heats up with the streak. When the sky is a row from the danger line, a heartbeat sounds and the edges throb red.
+- **Wheel of the Year.** The eight pagan sabbats each run as a festival for about three weeks around the day itself (Northern Hemisphere dates): Yule (Dec 21), Imbolc (Feb 1), Ostara (Mar 20), Beltane (May 1), Litha (Jun 21), Lughnasadh (Aug 1), Mabon (Sep 22) and Samhain (Oct 31). During a festival:
+  - snow, petals, leaves or fireflies drift over the sky (Settings → Festival effects turns them off);
+  - a greeting tells its story, a banner on the home screen shows its track, and the horoscope adds a festival reading;
+  - a few orbs carry its collectible (sun sparks, Brigid's candles, painted eggs…). Pop or drop them and win the level to keep them. Seven appear on Full Moon levels. Collectibles are only decoration: levels play exactly as calibrated;
+  - collectibles fill a five-step track of stardust, powerups and lives. Its last step keeps the festival's theme for good. Anyone can try the theme while the festival runs; afterwards it locks until the festival comes round again.
+
+  The real sky counts too. The moon in the background is drawn at tonight's phase. On the day either side of a full moon (an *esbat*, named Wolf Moon, Snow Moon…), and all month while the sun is in your own sign, wins pay +50% stardust each. To preview another day, add `?date=YYYY-MM-DD` to the address (e.g. `?date=2026-10-31` for Samhain).
 - **Daily Fortune & horoscope.** Draw one tarot card a day for rewards that grow with your streak. A daily horoscope for your sign appears on the home screen.
 - **Constellations.** Each chapter's zodiac constellation is drawn into the sky while you play, sits behind that chapter on the Star Map, and draws itself in when you beat the Full Moon.
 - **Big screens.** On desktops and landscape tablets, side panels beside the game show the level goal, the constellation, today's reading and your Moon Tasks.
-- **Themes.** Midnight Zodiac, Haunted Hollow, Crystal Tarot and Blood Moon. Each theme restyles the orbs, the animated sky, the UI and the words of praise. Orbs differ by symbol as well as colour, so the game stays playable for colour-blind players.
+- **Themes.** Midnight Zodiac, Haunted Hollow, Crystal Tarot and Blood Moon, plus a theme for each festival (Yule Night, Brigid's Flame, Samhain Veil…). Each theme restyles the orbs, the animated sky, the UI and the words of praise. Orbs differ by symbol as well as colour, so the game stays playable for colour-blind players.
 - **Players.** Like Memory Snap 2: pick who's playing, or create a player with a name and a zodiac sign. Progress is saved in the browser (`localStorage`).
 
 ## How levels are balanced
@@ -97,7 +104,8 @@ GitHub Actions runs all three on every pull request and every push to `main` (`.
 | `js/solver.js` | The bot used for calibration and `tools/sim.js` |
 | `js/game.js` | Aiming, flight, scoring, powerups and all in-game animation |
 | `js/render.js` | Cached orb sprites and the animated sky |
-| `js/themes.js` | Theme definitions |
+| `js/themes.js` | Theme definitions, including the festival themes |
+| `js/seasons.js` | Wheel of the Year festivals, moon phase, full moons and sun signs |
 | `js/storage.js` | Players, lives, stardust, powerups and daily rewards |
 | `js/audio.js` | Synthesised sound effects and music (Web Audio, no files) |
 | `js/content.js` | Horoscopes, tarot fortunes, Moon Tasks and tutorial tips |

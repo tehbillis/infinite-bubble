@@ -35,6 +35,11 @@ class Game {
     this.meterShown = this.meter; // the arc eases toward the meter
     this.spiritsTotal = level.spirits;
     this.orbsTotal = this.board.count();
+    // Festival collectibles ride on a few plain orbs (looks only: the level
+    // plays exactly as calibrated).
+    this.token = opts.token || null;
+    this.tokens = 0;
+    this.tokensTotal = this.token ? this.placeTokens(opts.tokenCount || 4) : 0;
     this.freed = 0;
     this.stardust = 0;
     this.popped = 0;
@@ -87,6 +92,13 @@ class Game {
   }
 
   stop() { this.active = false; this.proj = null; }
+
+  placeTokens(n) {
+    const pool = this.board.cells().filter(([, , o]) => o.kind === 'n' && o.color >= 0 && !o.lock && !o.crystal && !o.veil && !o.timer && !o.hex && !o.shift && !o.wander);
+    const picked = U.shuffle(Math.random, pool).slice(0, n);
+    for (const [, , o] of picked) o.token = true;
+    return picked.length;
+  }
 
   // The intro card was read: start play (after any reveal pan finishes).
   dismissIntro() {
@@ -688,6 +700,18 @@ class Game {
       Sound.coin();
     }
     if (o.sun) { o.sun = false; this.sunFreed = true; } // the end-of-cast eclipse check sees it
+    if (o.token) { o.token = false; this.collectToken(x, y); }
+  }
+
+  collectToken(x, y) {
+    const t = this.token;
+    if (!t) return;
+    this.tokens++;
+    for (let i = 0; i < 5; i++) this.parts.push({ type: 'dust', x, y, tx: this.W * 0.3, ty: -10, t: -i * 0.05, life: 1, color: t.color });
+    this.parts.push({ type: 'ring', x, y, r0: GRID.R * 0.6, r1: GRID.R * 2.4, life: 0.4, max: 0.4, color: t.color, width: 4 });
+    this.floatText(x, y - 26, `+1 ${t.glyph}`, t.color, 17);
+    Sound.chime(this.tokens);
+    this.emitHud();
   }
 
   // Jiggle orbs near an impact.
@@ -813,7 +837,7 @@ class Game {
       popped: this.popped, dropped: this.dropped, freed: this.freed, bestCombo: this.bestCombo,
       maxDrop: this.maxDrop, goldens: this.goldens, powerupsUsed: this.powerupsUsed,
       spiritsLeft: this.spiritsTotal - this.freed, spiritsTotal: this.spiritsTotal,
-      orbsLeft: this.board.count(), orbsTotal: this.orbsTotal,
+      orbsLeft: this.board.count(), orbsTotal: this.orbsTotal, tokens: this.tokens,
     };
   }
 
@@ -935,7 +959,7 @@ class Game {
       orbsLeft: this.board.count(),
       starScores: this.level.starScores,
       meter: this.meter, loaded: this.loaded, loadedFree: this.loadedFree, banked: this.banked ? this.banked.id + (this.banked.free ? '*' : '') : null,
-      foresight: this.foresight, descendIn,
+      foresight: this.foresight, descendIn, tokens: this.tokens, tokensTotal: this.tokensTotal,
     });
   }
 
@@ -1129,6 +1153,7 @@ class Game {
     if (o.hex) this.drawHex(x, y, s, alpha);
     if (o.timer > 0) this.drawTimer(x, y, s, alpha, o.timer);
     if (o.cursed) this.drawHex(x, y, s * 0.8, alpha * 0.8);
+    if (o.token && this.token) this.drawToken(x, y, s, alpha, o.ph || 0);
     if (o.kind === 'star') {
       this.drawSprite('star', x, y, s * (1 + Math.sin(this.t * 5 + o.ph) * 0.05), alpha);
       const g = this.ctx;
@@ -1176,6 +1201,18 @@ class Game {
       }
       g.globalAlpha = 1;
     }
+  }
+
+  // Festival collectible: a glowing ring and a badge with its symbol.
+  drawToken(x, y, s, alpha, ph) {
+    const g = this.ctx;
+    g.save();
+    g.globalAlpha = alpha * (0.55 + 0.35 * Math.sin(this.t * 4 + ph));
+    g.strokeStyle = this.token.color;
+    g.lineWidth = 2.5 * s;
+    g.beginPath(); g.arc(x, y, GRID.R * s * 1.04, 0, Math.PI * 2); g.stroke();
+    g.restore();
+    this.drawSprite(`token:${this.token.glyph}`, x, y + Math.sin(this.t * 3 + ph) * 1.2, s, alpha);
   }
 
   // Veiled orb: swirling mist hides its colour.

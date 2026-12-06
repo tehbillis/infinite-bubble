@@ -76,6 +76,8 @@
         <span class="play-bonus" id="playBonus" hidden></span>
       </button>
 
+      <button type="button" class="festival-banner" id="festivalBanner" hidden></button>
+
       <section class="progress-row" id="progressRow" aria-label="Lucky Streak and Star Chest"></section>
 
       <section class="quests" id="quests" aria-label="Moon Tasks"></section>
@@ -154,7 +156,7 @@
         <header class="hud">
           <button type="button" class="hud-btn" id="pauseButton" aria-label="Pause">❚❚</button>
           <div class="hud-mid">
-            <p class="hud-title" id="hudTitle"></p>
+            <p class="hud-title"><span class="hud-name" id="hudTitle"></span><span class="hud-tokens" id="hudTokens" hidden></span></p>
             <div class="score-bar" aria-hidden="true"><div class="score-fill" id="scoreFill"></div><span class="score-star s2">★</span><span class="score-star s3">★</span></div>
           </div>
           <div class="hud-right">
@@ -191,6 +193,7 @@
   <script src="js/levels.js"></script>
   <script src="js/themes.js"></script>
   <script src="js/content.js"></script>
+  <script src="js/seasons.js"></script>
   <script src="js/storage.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/constellations.js"></script>

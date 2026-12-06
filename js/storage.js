@@ -55,6 +55,9 @@ const Store = {
     p.chestBase ??= Math.floor(this.totalStars(p) / CONFIG.STAR_CHEST) * CONFIG.STAR_CHEST;
     p.chestsOpened ??= 0;
     p.firstWinDay ??= null;
+    p.festivals ??= {}; // per festival and year, e.g. 'yule-2026': { tokens, reached, greeted }
+    p.themesOwned ??= []; // festival themes kept for good
+    p.settings.festiveFx ??= true;
     return p;
   },
 
@@ -161,6 +164,28 @@ const Store = {
     p.chestsOpened++;
     this.save();
     return p.chestsOpened;
+  },
+
+  // ---- Wheel of the Year festivals (fest: a Seasons.current() result) ----
+  festival(p, fest) {
+    return (p.festivals[fest.key] ??= { tokens: 0, reached: 0, greeted: false });
+  },
+
+  // Bank collectibles from a won level. Returns the track rewards just reached;
+  // the last one keeps the festival's theme for good.
+  addTokens(p, fest, n) {
+    const f = this.festival(p, fest);
+    f.tokens += n;
+    const reached = [];
+    while (f.reached < FESTIVAL_TRACK.length && f.tokens >= FESTIVAL_TRACK[f.reached].at) reached.push(FESTIVAL_TRACK[f.reached++]);
+    if (reached.some(m => m.reward.theme) && !p.themesOwned.includes(fest.id)) p.themesOwned.push(fest.id);
+    this.save();
+    return reached;
+  },
+
+  // Base themes always; a festival theme once kept, or while its festival runs.
+  themeAvailable(p, theme, fest) {
+    return !theme.festival || p.themesOwned.includes(theme.id) || fest?.id === theme.festival;
   },
 
   // ---- First win of the day ----

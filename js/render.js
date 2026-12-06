@@ -105,6 +105,16 @@ const OVERLAYS = {
       g.stroke();
     }
   },
+  // Festival collectible badge (arg: its emoji), at the orb's upper right.
+  token(g, R, glyph) {
+    g.fillStyle = 'rgba(25,10,45,0.85)';
+    g.strokeStyle = 'rgba(255,240,200,0.9)';
+    g.lineWidth = 1.5;
+    g.beginPath(); g.arc(R * 0.58, -R * 0.58, R * 0.46, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.font = `${R * 0.56}px ${EMOJI_FONT}`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(glyph, R * 0.58, -R * 0.54);
+  },
   // Hourglass badge: casts left (arg '5', or '2u' when urgent). The ring is live.
   timer(g, R, arg) {
     const urgent = arg.endsWith('u');
@@ -317,6 +327,9 @@ const Sprites = {
 };
 
 // ---------- The sky: full-screen animated background canvas ----------
+// Ambient kinds that drift down from the top (the rest rise from the bottom).
+const FALLING = new Set(['snow', 'leaves']);
+
 const Sky = {
   canvas: null, ctx: null, w: 0, h: 0, dpr: 1,
   stars: [], motes: [], shooting: [],
@@ -337,6 +350,14 @@ const Sky = {
   },
 
   setTheme(theme) { this.theme = theme; this.seed(); this.buildLayers(); },
+
+  // A festival's effect over the sky, on top of the theme's own (null: none).
+  festive: null,
+  setFestive(overlay) {
+    if (!overlay) { this.festive = null; return; }
+    if (this.festive?.src === overlay) return;
+    this.festive = { src: overlay, motes: Array.from({ length: overlay.n }, () => this.newMote(Math.random, true, overlay.type)) };
+  },
 
   // Faint zodiac constellation drawn into the sky (null to hide).
   constellation: null,
@@ -430,21 +451,39 @@ const Sky = {
     const ms = Math.ceil(mr * 8);
     const moon = mk(ms, ms), m = moon.getContext('2d');
     const mx = ms / 2, my = ms / 2;
+    // Tonight's real phase: 0 new, 0.5 full. The glow follows how much is lit.
+    const phase = Seasons.moonPhase();
+    const lit = (1 - Math.cos(phase * Math.PI * 2)) / 2;
     const mg = m.createRadialGradient(mx, my, mr * 0.5, mx, my, mr * 3.2);
     mg.addColorStop(0, th.moon.glow);
     mg.addColorStop(1, 'rgba(0,0,0,0)');
+    m.globalAlpha = 0.25 + 0.75 * lit;
     m.fillStyle = mg;
     m.fillRect(0, 0, ms, ms);
+    // The dark side, faintly lit by earthshine.
+    m.globalAlpha = 0.12;
     m.fillStyle = th.moon.color;
     m.beginPath();
     m.arc(mx, my, mr, 0, Math.PI * 2);
     m.fill();
+    m.globalAlpha = 1;
+    // The lit part: the limb on the sunward side (right while waxing), closed
+    // by the terminator, a half-ellipse that bulges sunward for a crescent.
+    const k = Math.cos(phase * Math.PI * 2), right = phase < 0.5;
+    m.beginPath();
+    m.arc(mx, my, mr, -Math.PI / 2, Math.PI / 2, !right);
+    m.ellipse(mx, my, mr * Math.abs(k), mr, 0, Math.PI / 2, -Math.PI / 2, k > 0 ? right : !right);
+    m.closePath();
+    m.fill();
+    m.save();
+    m.clip();
     m.fillStyle = 'rgba(0,0,0,0.08)';
     [[-0.3, -0.2, 0.22], [0.25, 0.15, 0.3], [0.05, -0.45, 0.12], [-0.2, 0.4, 0.15]].forEach(([dx, dy, r]) => {
       m.beginPath();
       m.arc(mx + dx * mr, my + dy * mr, r * mr, 0, Math.PI * 2);
       m.fill();
     });
+    m.restore();
     this.layers = {
       base, mix, moon,
       moonX: w * (portrait ? 0.86 : 0.82) - ms / 2, moonY: h * (portrait ? 0.05 : 0.13) - ms / 2,
@@ -464,11 +503,12 @@ const Sky = {
     this.motes = Array.from({ length: 36 }, () => this.newMote(rng, true));
   },
 
-  newMote(rng = Math.random, anywhere = false) {
+  newMote(rng = Math.random, anywhere = false, type = this.theme?.ambient) {
+    const fall = FALLING.has(type);
     return {
-      x: rng() * this.w, y: anywhere ? rng() * this.h : this.h + 20,
-      r: 8 + rng() * 60, vx: (rng() - 0.5) * 12, vy: -(6 + rng() * 22),
-      a: 0.05 + rng() * 0.12, rot: rng() * 6, life: 0, phase: rng() * 6,
+      x: rng() * this.w, y: anywhere ? rng() * this.h : fall ? -20 : this.h + 20,
+      r: 8 + rng() * 60, vx: (rng() - 0.5) * 12, vy: fall ? 16 + rng() * 34 : -(6 + rng() * 22),
+      a: 0.05 + rng() * 0.12, rot: rng() * 6, life: 0, phase: rng() * 6, c: Math.floor(rng() * 12),
     };
   },
 
@@ -536,22 +576,33 @@ const Sky = {
       g.stroke();
     }
 
-    // Theme ambience.
-    for (const m of this.motes) {
+    // Theme ambience, then the festival's effect over it.
+    this.drawMotes(g, this.motes, th.ambient, th.ambientColors, dt);
+    const f = this.festive;
+    if (f && !U.reducedMotion()) this.drawMotes(g, f.motes, f.src.type, f.src.colors, dt, f.src.slow);
+    g.globalAlpha = 1;
+  },
+
+  // Move and draw one set of ambient particles of the given kind.
+  drawMotes(g, motes, type, colors, dt, slow = false) {
+    const w = this.w, h = this.h;
+    const fall = FALLING.has(type);
+    const speed = (type === 'fog' ? 0.25 : type === 'fireflies' ? 0.3 : 1) * (slow ? 0.6 : 1);
+    for (const m of motes) {
       m.life += dt;
       m.x += m.vx * dt;
-      m.y += m.vy * dt * (th.ambient === 'fog' ? 0.25 : 1);
-      if (m.y < -80 || m.x < -100 || m.x > w + 100) Object.assign(m, this.newMote());
-      if (th.ambient === 'fog') {
+      m.y += m.vy * dt * speed;
+      if ((fall ? m.y > h + 40 : m.y < -80) || m.x < -100 || m.x > w + 100) Object.assign(m, this.newMote(Math.random, false, type));
+      if (type === 'fog') {
         g.globalAlpha = m.a * 0.6;
         g.drawImage(this.layers.fog, m.x - m.r * 3, m.y + h * 0.35 - m.r * 3, m.r * 6, m.r * 6);
         g.globalAlpha = 1;
-      } else if (th.ambient === 'embers') {
+      } else if (type === 'embers') {
         g.fillStyle = `rgba(255,${120 + Math.round(80 * Math.sin(m.life * 3 + m.phase))},60,${0.5 + 0.4 * Math.sin(m.life * 4 + m.phase)})`;
         g.beginPath();
         g.arc(m.x + Math.sin(m.life + m.phase) * 10, m.y, 1 + m.r / 40, 0, Math.PI * 2);
         g.fill();
-      } else if (th.ambient === 'sparkles') {
+      } else if (type === 'sparkles') {
         const a = 0.4 + 0.6 * Math.abs(Math.sin(m.life * 2 + m.phase));
         g.fillStyle = `rgba(255,220,240,${a})`;
         const s = 1.5 + m.r / 30;
@@ -561,6 +612,35 @@ const Sky = {
         g.fillRect(-s * 2, -0.6, s * 4, 1.2);
         g.fillRect(-0.6, -s * 2, 1.2, s * 4);
         g.restore();
+      } else if (type === 'snow') {
+        g.globalAlpha = 0.5 + 0.4 * Math.abs(Math.sin(m.life * 0.7 + m.phase));
+        g.fillStyle = '#ffffff';
+        g.beginPath();
+        g.arc(m.x + Math.sin(m.life * 0.9 + m.phase) * 14, m.y, 0.8 + m.r / 26, 0, Math.PI * 2);
+        g.fill();
+      } else if (type === 'leaves') {
+        // Leaves and petals tumble: spin, sway and a flutter that flattens them.
+        const size = 2.5 + m.r / 22;
+        g.save();
+        g.translate(m.x + Math.sin(m.life * 1.1 + m.phase) * 22, m.y);
+        g.rotate(m.rot + m.life * (1 + (m.c % 3) * 0.4));
+        g.scale(1, 0.3 + 0.7 * Math.abs(Math.sin(m.life * 2 + m.phase)));
+        g.globalAlpha = 0.8;
+        g.fillStyle = colors?.[m.c % colors.length] || '#ffb057';
+        g.beginPath();
+        g.ellipse(0, 0, size * 1.7, size, 0, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+      } else if (type === 'fireflies') {
+        const blink = Math.max(0, Math.sin(m.life * 1.6 + m.phase * 3));
+        const x = m.x + Math.sin(m.life * 0.7 + m.phase) * 26, y = m.y + Math.cos(m.life * 0.5 + m.phase) * 14;
+        g.globalAlpha = blink * 0.55;
+        g.drawImage(this.layers.glow, x - 9, y - 9, 18, 18);
+        g.globalAlpha = 0.25 + blink * 0.75;
+        g.fillStyle = '#eaff8a';
+        g.beginPath();
+        g.arc(x, y, 1.5, 0, Math.PI * 2);
+        g.fill();
       } else {
         g.fillStyle = `rgba(255,240,200,${0.25 + 0.35 * Math.abs(Math.sin(m.life + m.phase))})`;
         g.beginPath();
@@ -568,5 +648,6 @@ const Sky = {
         g.fill();
       }
     }
+    g.globalAlpha = 1;
   },
 };
