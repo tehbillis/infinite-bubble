@@ -69,6 +69,20 @@ function bump(id) {
   n.classList.add('bump');
 }
 
+// The calibration bot (Levels.generate) can take a noticeable moment on a
+// phone, so previews draw the board at once from the cheap generator and run
+// the bot after input settles. One pending job at a time: newer requests win.
+const Calibration = (() => {
+  let timer = null;
+  return {
+    later(params, done, delay = 150) {
+      clearTimeout(timer);
+      timer = setTimeout(() => { timer = null; done(Levels.generate(params)); }, delay);
+    },
+    cancel() { clearTimeout(timer); timer = null; },
+  };
+})();
+
 function rewardChips(r) {
   const out = [];
   if (r.stardust) out.push(el('span', { class: 'reward-chip', text: `✨ +${r.stardust}` }));
@@ -215,6 +229,8 @@ function renderHome() {
   );
   const lp = Levels.campaign(p.unlocked);
   $('playSub').textContent = `Level ${p.unlocked} · ${lp.title}`;
+  // Levels past the pre-baked table calibrate on the device: do it now, idle, so Play is instant.
+  if (Levels.generate(lp, { calibrate: false }).estimated) Calibration.later(lp, () => {}, 400);
   $('fortuneBadge').hidden = !Store.dailyAvailable(p);
   renderQuests();
   Sky.setConstellation(sign.id);
@@ -350,6 +366,7 @@ function startForge(opts = App.forge) {
 }
 
 function startLevel(level) {
+  Calibration.cancel();
   closeModal();
   const p = App.player;
   showScreen('gameScreen');
@@ -872,19 +889,26 @@ function openMap() {
 function levelPreview(n) {
   const p = App.player;
   const params = Levels.campaign(n);
-  const lvl = Levels.generate(params);
   const theme = getTheme(p.theme);
   const rec = p.levels[n];
-  const goal = lvl.objective === 'rescue' ? `Free ${lvl.spirits} ${theme.spirit.name} ${theme.spirit.glyph}` : 'Clear the sky';
   const preview = el('canvas', { width: 220, height: 200, style: { width: '60%', borderRadius: '14px', background: 'rgba(0,0,0,0.3)', margin: '4px auto 10px', display: 'block' } });
-  drawPreview(preview, lvl, theme);
+  const goalLine = el('p'), factsLine = el('p', { class: 'muted' });
+  const show = lvl => {
+    drawPreview(preview, lvl, theme);
+    const goal = lvl.objective === 'rescue' ? `Free ${lvl.spirits} ${theme.spirit.name} ${theme.spirit.glyph}` : 'Clear the sky';
+    goalLine.textContent = `${goal} · ${lvl.estimated ? '…' : lvl.shots} casts`;
+    factsLine.textContent = [lvl.layout === 'reveal' ? 'Tall sky' : null, lvl.descendEvery ? 'Descending veil' : null, `${lvl.palette.length} colours`].filter(Boolean).join(' · ');
+  };
+  const quick = Levels.generate(params, { calibrate: false });
+  show(quick);
+  if (quick.estimated) Calibration.later(params, lvl => { if (preview.isConnected) show(lvl); });
   openModal({
     title: `Level ${n}`,
     body: el('div', {}, [
       el('p', { text: params.title }),
       preview,
-      el('p', { text: `${goal} · ${lvl.shots} casts` }),
-      el('p', { class: 'muted', text: [lvl.layout === 'reveal' ? 'Tall sky' : null, lvl.descendEvery ? 'Descending veil' : null, `${lvl.palette.length} colours`].filter(Boolean).join(' · ') }),
+      goalLine,
+      factsLine,
       rec ? el('p', { class: 'muted', text: `Best: ${'★'.repeat(rec.stars)} · ${U.fmtNum(rec.score)}` }) : null,
     ]),
     actions: [{ label: 'Back' }, { label: 'Play ✦', primary: true, onClick: () => startCampaign(n) }],
@@ -945,13 +969,21 @@ function renderForge() {
   radio('forgeObjective', [['any', '✨ Surprise'], ['clear', '🧹 Clear all'], ['rescue', `${getTheme(App.player.theme).spirit.glyph} Free familiars`]], 'objective');
   const code = $('forgeCode');
   if (document.activeElement !== code) code.value = f.code;
-  const lvl = Levels.generate(Levels.forge(f));
+  // Board now, calibrated casts once the taps and typing settle.
+  const params = Levels.forge(f);
+  const quick = Levels.generate(params, { calibrate: false });
+  showForgeLevel(quick);
+  if (quick.estimated) Calibration.later(params, lvl => { if (App.screen === 'forgeScreen') showForgeLevel(lvl); });
+}
+
+function showForgeLevel(lvl) {
+  const f = App.forge;
   const theme = getTheme(App.player.theme);
   drawPreview($('forgePreview'), lvl, theme);
   const best = App.player.forge[`${f.difficulty}|${f.code}`];
   $('forgeFacts').replaceChildren(
     el('span', { html: `<b>${lvl.objective === 'rescue' ? `Free ${lvl.spirits} ${theme.spirit.name}` : 'Clear the sky'}</b>` }),
-    el('span', { text: `${lvl.shots} casts · ${lvl.palette.length} colours` }),
+    el('span', { text: `${lvl.estimated ? '…' : lvl.shots} casts · ${lvl.palette.length} colours` }),
     el('span', { text: lvl.layout === 'reveal' ? `Tall sky · ${lvl.board.rows.length} rows` : `Still sky${lvl.descendEvery ? ' · descending veil' : ''}` }),
     Object.keys(lvl.obstacles || {}).length ? el('span', { text: Object.keys(lvl.obstacles).map(id => OBSTACLE_NAMES[id]).join(' · ') }) : null,
     best ? el('span', { text: `Your best: ${U.fmtNum(best)}` }) : el('span', { text: 'Costs a life only if you lose.' }),

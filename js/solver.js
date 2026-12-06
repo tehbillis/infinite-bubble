@@ -90,6 +90,7 @@ const Solver = {
     const done = won => ({ won, used: Math.max(1, used - credit), score, left: board.count() });
     const list = [];
     for (let i = 0; i < angles; i++) list.push(0.14 + (Math.PI - 0.28) * (i / (angles - 1)));
+    const memo = new Map(); // free-flight paths, shared by every trace this game (see Board.trace)
 
     while (used < maxShots + credit) {
       if (goal()) return done(true);
@@ -97,7 +98,7 @@ const Solver = {
       const options = [];
       const cells = new Map();
       for (const a of list) {
-        const tr = board.trace(this.shooterX, this.shooterY, a, off, { step: GRID.R / 2 });
+        const tr = board.trace(this.shooterX, this.shooterY, a, off, { step: GRID.R / 2, memo });
         if (tr.cell) cells.set(tr.cell[0] * 64 + tr.cell[1], tr.cell);
       }
       for (const [color, swap] of [[cur, false], [next, true]]) {

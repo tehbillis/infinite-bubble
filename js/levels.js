@@ -96,7 +96,8 @@ const REVEAL_PATTERNS = ['full', 'waves', 'columns', 'checker', 'full', 'hourgla
 const Levels = {
   // Pre-baked results for the first campaign levels (js/calibration.js), plus
   // anything calibrated this session.
-  calibrated: new Map(typeof CALIBRATION !== 'undefined' ? Object.entries(CALIBRATION).map(([k, v]) => [k, { shots: v[0], botUsed: v[1], starScores: [0, v[2], v[3]], descendEvery: v[4], botWon: true }]) : []),
+  // A sixth value of 0 marks an attempt the bot failed (the level re-rolls).
+  calibrated: new Map(typeof CALIBRATION !== 'undefined' ? Object.entries(CALIBRATION).map(([k, v]) => [k, { shots: v[0], botUsed: v[1], starScores: [0, v[2], v[3]], descendEvery: v[4], botWon: v[5] !== 0 }]) : []),
 
   // Parameters for campaign level n (1-based). Each 10-level chapter belongs to
   // a zodiac sign; difficulty rises through the chapter, peaks at the full-moon
