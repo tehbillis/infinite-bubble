@@ -5,8 +5,8 @@
   "license": "CC-BY-NC-4.0",
   "scripts": {
     "lint": "eslint .",
-    "test": "node --test tests/unit/",
-    "test:layout": "node --test tests/layout/",
+    "test": "node --test \"tests/unit/*.test.js\"",
+    "test:layout": "node --test \"tests/layout/*.test.js\"",
     "check": "npm run lint && npm test && npm run test:layout"
   },
   "devDependencies": {
