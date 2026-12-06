@@ -116,7 +116,7 @@ const QUESTS = [
   { id: 'combo', icon: '🔥', text: n => `Reach a ×${n} combo`, goals: [3, 4, 5], stat: 'combo', max: true },
   { id: 'drop', icon: '🌠', text: n => `Drop ${n} orbs in one cast`, goals: [8, 12, 18], stat: 'bigDrop', max: true },
   { id: 'stars', icon: '⭐', text: n => `Earn ${n} stars`, goals: [4, 6, 9], stat: 'stars' },
-  { id: 'power', icon: '🧪', text: n => `Use ${n} powerups`, goals: [1, 2, 3], stat: 'powerups' },
+  { id: 'power', icon: '🧪', text: n => `Use ${n} powerup${n === 1 ? '' : 's'}`, goals: [1, 2, 3], stat: 'powerups' },
   { id: 'gold', icon: '✨', text: n => `Pop ${n} golden orbs`, goals: [2, 4, 6], stat: 'golden' },
 ];
 const QUEST_REWARDS = [20, 30, 45];

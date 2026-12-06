@@ -94,6 +94,28 @@ function bump(id) {
   n.classList.add('bump');
 }
 
+// Little icons fly from `from` into a counter (the stardust pill), which bumps
+// as they land. Positions are read now, so the source may re-render at once.
+function flyRewards(from, toId, icon = '✨', count = 7) {
+  const to = $(toId);
+  if (!from?.isConnected || !to || to.closest('[hidden]') || U.reducedMotion() || !from.animate) return;
+  const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+  const x0 = a.left + a.width / 2, y0 = a.top + a.height / 2, x1 = b.left + 20, y1 = b.top + b.height / 2;
+  for (let i = 0; i < count; i++) {
+    const s = el('span', { class: 'fly', 'aria-hidden': 'true', text: icon });
+    document.body.append(s);
+    const mx = x0 + (Math.random() - 0.5) * 120, my = y0 - 30 - Math.random() * 70;
+    s.animate([
+      { transform: `translate(${x0}px, ${y0}px) scale(0.4)`, opacity: 0 },
+      { transform: `translate(${mx}px, ${my}px) scale(1.25)`, opacity: 1, offset: 0.35 },
+      { transform: `translate(${x1}px, ${y1}px) scale(0.6)`, opacity: 0.9 },
+    ], { duration: 650 + i * 45, delay: i * 35, easing: 'cubic-bezier(.45, 0, .65, 1)', fill: 'backwards' }).onfinish = () => {
+      s.remove();
+      if (i === count - 1) { bump(toId); Sound.coin(); }
+    };
+  }
+}
+
 // The calibration bot (Levels.generate) can take a noticeable moment on a
 // phone, so previews draw the board at once from the cheap generator and run
 // the bot after input settles. One pending job at a time: newer requests win.
@@ -293,7 +315,7 @@ function renderHome() {
   $('horoscope').replaceChildren(
     el('div', { class: 'horo-head' }, [avatarEl(p.sign), el('div', {}, [el('p', { class: 'horo-title', text: `${sign.name} · Today's reading` }), el('p', { class: 'horo-date', text: date })])]),
     el('p', { class: 'horo-text', text: h.text }),
-    el('div', { class: 'horo-facts' }, [el('span', { text: `Mood: ${h.mood}` }), el('span', { text: `Lucky orb: ${h.lucky}` }), el('span', { text: `Lucky number: ${h.number}` })]),
+    el('div', { class: 'horo-facts' }, [el('span', { text: `🌙 ${h.mood}` }), el('span', { text: `🔮 ${h.lucky} orb` }), el('span', { text: `🎲 lucky ${h.number}` })]),
   );
   const lp = Levels.campaign(p.unlocked);
   $('playSub').textContent = `Level ${p.unlocked} · ${lp.title}`;
@@ -329,10 +351,11 @@ function renderProgressRow() {
   $('progressRow').replaceChildren(streakCard, chestCard);
 }
 
-function homeChest() {
+function homeChest(e) {
   const p = App.player;
   const reward = openStarChest(p);
   if (!reward) return;
+  flyRewards(e.currentTarget, 'dustPill', '✨', 10);
   openModal({
     title: reward.big ? 'Grand Star Chest!' : 'Star Chest',
     body: el('div', {}, [
@@ -362,7 +385,7 @@ function renderQuests() {
         ? el('span', { class: 'quest-done', text: '✓' })
         : el('button', {
           type: 'button', class: `btn btn-small ${complete ? 'btn-primary' : 'btn-ghost'}`, disabled: !complete,
-          onclick: () => { q.claimed = true; grant(p, { stardust: reward }); Sound.coin(); Sound.powerup(); toast(`✨ +${reward} stardust`); maybeQuestBonus(); renderHome(); },
+          onclick: e => { q.claimed = true; grant(p, { stardust: reward }); Sound.powerup(); flyRewards(e.currentTarget, 'dustPill'); toast(`✨ +${reward} stardust`); maybeQuestBonus(); renderHome(); },
         }, complete ? `Claim ${reward}✨` : `${q.progress}/${q.goal}`),
     ]);
   });
@@ -734,6 +757,7 @@ function winModal(result) {
     result.skillShots ? stat(`🎯 ${result.skillShots}`, 'skill shots') : null,
   ]);
   const chest = cur.mode === 'campaign' ? winChestRow(p, chestBefore) : null;
+  const ahead = cur.mode === 'campaign' && cur.n + 1 >= p.unlocked ? teaser(cur.n + 1) : null; // not on replays
   const streak = p.winStreak >= 1 ? el('p', { class: 'win-streak' }, [flamesEl(Store.streakTier(p)), ` Lucky Streak ×${p.winStreak}`]) : null;
   const actions = cur.mode === 'campaign'
     ? [{ label: 'Star Map', onClick: openMap }, { label: `Level ${cur.n + 1} ▶`, primary: true, onClick: () => startCampaign(cur.n + 1) }]
@@ -748,6 +772,7 @@ function winModal(result) {
     body: el('div', {}, [
       art, stars, score, newBest ? el('p', { class: 'new-best', text: '✦ New best! ✦' }) : null, lines,
       el('p', { class: 'muted', style: { marginTop: '10px' }, text: 'Rewards' }), rewardChips(reward), streak, chest,
+      ahead ? el('p', { class: 'teaser', text: ahead }) : null,
     ]),
     actions,
     dismissable: false,
@@ -764,6 +789,17 @@ function winModal(result) {
   };
   requestAnimationFrame(count);
   Sky.excitement = 2;
+}
+
+// A line on the win screen about what is coming, to pull towards the next level.
+function teaser(next) {
+  const soon = OBSTACLES.find(o => o.from >= next && o.from < next + 5);
+  if (soon) return soon.from === next ? '✨ Something new appears in the next level…' : `✨ Something new appears at level ${soon.from}…`;
+  const away = Math.ceil(next / 10) * 10 - (next - 1); // levels until the boss, counting it
+  if (away === 1) return '🌕 Next up: the Full Moon!';
+  if (away <= 3) return `🌕 The Full Moon rises in ${away} levels`;
+  if (next % 5 === 0) return '🎁 A gift waits at the next level';
+  return null;
 }
 
 // The Star Chest bar on the win screen: it fills with the stars just won, and
@@ -1305,6 +1341,7 @@ function openFortune() {
       $('fortuneBadge').hidden = true;
       setTimeout(() => {
         Sound.powerup();
+        flyRewards(node, 'dustPill');
         result.replaceChildren(
           el('p', { style: { fontFamily: 'var(--serif)', color: 'var(--accent)', fontSize: '1.15rem' }, text: card.name }),
           el('p', { class: 'muted', text: card.meaning }),
