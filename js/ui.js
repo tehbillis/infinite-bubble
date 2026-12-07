@@ -223,8 +223,8 @@ function applyPlayerSettings() {
   applyThemeCss(theme);
   Sky.setTheme(theme);
   App.game?.setTheme(theme);
-  Sound.setEnabled(p.settings.sound);
-  Sound.setMusic(p.settings.music);
+  Sound.setVolume('sound', p.settings.soundVol);
+  Sound.setVolume('music', p.settings.musicVol);
   Haptics.enabled = p.settings.haptics;
 }
 
@@ -1406,9 +1406,25 @@ function settingsList() {
     el('span', { text: label }),
     el('input', { type: 'checkbox', checked: p.settings[key], onchange: e => { p.settings[key] = e.target.checked; Store.save(); apply(e.target.checked); } }),
   ]);
+  // A volume slider (0 is off). It changes the sound as it moves, and a
+  // little chime plays at the new effects volume once it's let go.
+  const volume = (label, kind) => {
+    const key = `${kind}Vol`, shown = el('span', { class: 'volume-value' });
+    const show = v => { shown.textContent = v > 0 ? `${Math.round(v * 100)}%` : 'Off'; };
+    show(p.settings[key]);
+    return el('div', { class: 'toggle volume' }, [
+      el('span', { text: label }),
+      el('input', {
+        type: 'range', min: 0, max: 100, step: 5, value: Math.round(p.settings[key] * 100), 'aria-label': `${label.replace(/^\S+\s/, '')} volume`,
+        oninput: e => { const v = e.target.value / 100; p.settings[key] = v; p.settings[kind] = v > 0; show(v); Sound.unlock(); Sound.setVolume(kind, v); },
+        onchange: () => { Store.save(); if (kind === 'sound') Sound.coin(); },
+      }),
+      shown,
+    ]);
+  };
   return el('div', { class: 'settings-list' }, [
-    row('🔊 Sound effects', 'sound', v => Sound.setEnabled(v)),
-    row('🎵 Music', 'music', v => { Sound.unlock(); Sound.setMusic(v); }),
+    volume('🔊 Sounds', 'sound'),
+    volume('🎵 Music', 'music'),
     row('📳 Vibration', 'haptics', v => { Haptics.enabled = v; }),
     Store.opens(p, 'festivals') ? row('❄️ Festival effects', 'festiveFx', v => Sky.setFestive(v ? festNow(p)?.overlay : null)) : null,
   ]);

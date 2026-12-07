@@ -56,6 +56,9 @@ const Store = {
     p.stats ??= { popped: 0, dropped: 0, wins: 0, losses: 0, bestCombo: 0, spirits: 0 };
     p.forge ??= {}; // best score per "difficulty|code"
     p.settings ??= { sound: true, music: true, haptics: true };
+    // Volumes, 0 (off) to 1. Saves from before the sliders had only on and off.
+    p.settings.soundVol ??= p.settings.sound === false ? 0 : 0.7;
+    p.settings.musicVol ??= p.settings.music === false ? 0 : 0.7;
     p.tips ??= {};
     p.winStreak ??= 0;
     p.quests ??= null;
