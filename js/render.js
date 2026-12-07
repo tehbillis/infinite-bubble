@@ -335,12 +335,24 @@ const Sprites = {
       g.fillText(theme.spirit.glyph, cx, cy + r * 0.06);
       g.restore();
     } else if (key === 'prism') {
+      // The Prism Orb, as its icon: a rainbow orb carrying a foil prism, its
+      // far face in the seal colour.
       g.save();
       const cg = g.createConicGradient ? g.createConicGradient(0, cx, cy) : null;
       if (cg) ['#ff4f6d', '#ffb627', '#ffe066', '#3fe0a0', '#58b8ff', '#9a63ff', '#ff7fd1', '#ff4f6d'].forEach((c, i, a) => cg.addColorStop(i / (a.length - 1), c));
       lacquer(cg || '#ff7fd1', null, '#ff7fd1');
       g.restore();
-      glyph('✧︎', jet, 1.1, false);
+      const tri = (half) => {
+        g.beginPath();
+        g.moveTo(cx, cy - R * 0.52);
+        g.lineTo(cx + R * 0.52, cy + R * 0.38);
+        g.lineTo(half ? cx : cx - R * 0.52, cy + R * 0.38);
+        g.closePath();
+      };
+      g.lineJoin = 'round';
+      tri(false); g.fillStyle = theme.ui.foil; g.fill();
+      tri(true); g.fillStyle = theme.ui.seal; g.fill();
+      tri(false); g.strokeStyle = jet; g.lineWidth = R * 0.09; g.stroke();
     } else if (key === 'bomb') {
       // The Moon Bomb: an eclipse. A black moon in a corona of foil spikes,
       // its outline and colour unlike any orb's, so it is never taken for one.
@@ -369,15 +381,15 @@ const Sprites = {
       // The bead of light at the moon's edge.
       spark(cx - R * 0.56, cy - R * 0.56, r * 0.34, '#ffffff', 0.18);
     } else if (key === 'comet') {
-      const grad = g.createRadialGradient(cx, cy, 0, cx, cy, r);
-      grad.addColorStop(0, '#fffbe6');
-      grad.addColorStop(0.35, '#ffd34d');
-      grad.addColorStop(0.75, '#ff6a2b');
-      grad.addColorStop(1, 'rgba(255,60,40,0.2)');
-      g.fillStyle = grad;
-      g.beginPath();
-      g.arc(cx, cy, r, 0, Math.PI * 2);
-      g.fill();
+      // The Comet's ball, as its icon: the seal colour, lit from within. The
+      // game draws its streaks and the cuts on its leading edge as it flies
+      // (Game.drawComet), since they turn with it.
+      lacquer(theme.ui.seal);
+      const core = g.createRadialGradient(cx, cy, 0, cx, cy, R * 0.85);
+      core.addColorStop(0, 'rgba(255,233,176,0.85)');
+      core.addColorStop(1, rgba(theme.ui.foil, 0));
+      g.fillStyle = core;
+      g.beginPath(); g.arc(cx, cy, R * 0.85, 0, Math.PI * 2); g.fill();
     } else if (key === 'star') {
       // Gilded orbs: a broad foil ring and a star at the shoulder.
       g.strokeStyle = theme.ui.foil;

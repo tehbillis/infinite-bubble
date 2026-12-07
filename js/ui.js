@@ -183,6 +183,7 @@ function rewardChips(r) {
 
 // why: where the reward came from, for the tuning counts (see Store.earn).
 function grant(p, r, why) {
+  Store.fitReward(p, r);
   if (r.stardust) Store.earn(p, r.stardust, why);
   if (r.firstWin) Store.earn(p, r.firstWin, 'first_win');
   for (const b of r.bonuses || []) Store.earn(p, b.stardust, 'sky_bonus');
@@ -209,9 +210,12 @@ function flamesEl(tier) {
   return el('span', { class: 'flames', 'aria-hidden': 'true' }, [1, 2, 3].map(i => el('i', { class: i <= tier ? 'lit' : '', text: '🔥' })));
 }
 
+// The festival running now, once festivals have opened for this player.
+const festNow = (p = App.player, now) => (Store.opens(p, 'festivals') ? Seasons.current(now) : null);
+
 function applyPlayerSettings() {
   const p = App.player;
-  const fest = Seasons.current();
+  const fest = festNow(p);
   // A festival theme being tried goes back when its festival is over.
   if (!Store.themeAvailable(p, getTheme(p.theme), fest)) { p.theme = THEMES[p.themeBefore] && !THEMES[p.themeBefore].festival ? p.themeBefore : 'zodiac'; Store.save(); }
   Sky.setFestive(p.settings.festiveFx && fest ? fest.overlay : null);
@@ -322,6 +326,7 @@ function selectPlayer(p) {
   Tuning.use(p, 'session');
   Tuning.use(p, `site:${Race.site() || 'other'}`);
   Tuning.snapshot(p);
+  Lessons.migrate(p);
   applyPlayerSettings();
   goHome();
   maybeInvite();
@@ -343,7 +348,7 @@ function renderHome() {
   const h = Horoscope.forDay(sign);
   const now = Seasons.now();
   const date = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
-  const fest = Seasons.current(now);
+  const fest = festNow(p, now);
   const sky = Seasons.skyBonuses(p.sign, now);
   $('horoscope').replaceChildren(...[
     el('div', { class: 'horo-head' }, [avatarEl(p.sign), el('div', {}, [el('p', { class: 'horo-title', text: `${sign.name} · Today's reading` }), el('p', { class: 'horo-date', text: `${date} · ☉ ${findSign(Seasons.sunSign(now)).name} season` })])]),
@@ -361,6 +366,7 @@ function renderHome() {
   bonus.hidden = !Store.firstWinAvailable(p);
   Icons.setText(bonus, `🌅 First win +${CONFIG.FIRST_WIN_BONUS} ✨`);
   renderFestivalBanner();
+  renderForgeTile(p);
   renderProgressRow();
   renderRaceCard();
   renderQuests();
@@ -368,10 +374,33 @@ function renderHome() {
   renderGrimoireStrip();
   if (sigils.length && sigils[0].first) whenHomeFree(p, () => grimoireAwakens(sigils), 1500);
   else if (sigils.length) sigilToast(sigils);
-  if (fest && !Store.festival(p, fest).greeted) {
+  const lesson = Lessons.dueHome(p);
+  if (lesson) whenHomeFree(p, () => homeLesson(lesson), 900);
+  else if (fest && !Store.festival(p, fest).greeted) {
     setTimeout(() => { if (App.player === p && App.screen === 'homeScreen' && !modalOpen()) greetFestival(fest); }, 700);
   }
   Sky.setConstellation(sign.id);
+}
+
+// ---------- Lessons (js/lessons.js) ----------
+// A lesson's picture: the game's own orbs at work, in the player's theme.
+function lessonDemo(lesson) {
+  return Lessons.demo(lesson.id, { theme: getTheme(App.player.theme), token: (Seasons.current() || Seasons.next())?.token });
+}
+
+// Something new has opened (festivals, the Star Forge): a little welcome.
+function homeLesson(lesson) {
+  const p = App.player;
+  if (p.tips[lesson.id]) return;
+  Lessons.learn(p, lesson);
+  Tuning.use(p, `lesson:${lesson.id}`);
+  Sound.powerup();
+  openModal({
+    title: lesson.title,
+    body: el('div', { class: 'lesson' }, [lessonDemo(lesson), el('p', { text: lesson.text })]),
+    actions: [{ label: lesson.id === 'forge' ? 'Visit the Forge ✦' : 'Lovely ✦', primary: true, onClick: () => { if (lesson.id === 'forge') openForge(); else renderHome(); } }],
+    onClose: () => renderHome(),
+  });
 }
 
 // ---------- Wheel of the Year ----------
@@ -396,8 +425,9 @@ const festPct = pr => `${Math.min(100, Math.max(0, ((pr.tokens - pr.from) / (pr.
 // Home: the festival running now (its track), or the next one coming.
 function renderFestivalBanner() {
   const p = App.player, b = $('festivalBanner');
-  const fest = Seasons.current();
-  b.hidden = false;
+  const fest = festNow(p);
+  b.hidden = !Store.opens(p, 'festivals');
+  if (b.hidden) return;
   if (!fest) {
     const nx = Seasons.next();
     b.className = 'festival-banner quiet';
@@ -727,7 +757,8 @@ function renderProgressRow() {
         el('span', { class: 'prog-sub', text: `${chest.have}/${chest.goal} ★` }),
       ]),
   ]);
-  $('progressRow').replaceChildren(streakCard, chestCard);
+  // A streak only charges the Cosmic Meter: no streak before the meter opens.
+  $('progressRow').replaceChildren(...(Store.opens(p, 'meter') ? [streakCard, chestCard] : [chestCard]));
 }
 
 function homeChest(e) {
@@ -889,7 +920,7 @@ function startLevel(level) {
   const p = App.player;
   showScreen('gameScreen');
   $('hudTitle').textContent = App.current.mode === 'campaign' ? `${App.current.n} · ${level.title}` : `Forge · ${level.title}`;
-  const meterStart = CONFIG.STREAK_METER[Store.streakTier(p)];
+  const meterStart = Store.opens(p, 'meter') ? CONFIG.STREAK_METER[Store.streakTier(p)] : 0;
   App.reported = null;
   // This attempt, for its level record (js/race.js): a replay is a campaign level already beaten.
   App.attempt = { key: Tuning.attemptKey(), replay: App.current.mode === 'campaign' && !!p.levels[App.current.n]?.stars };
@@ -897,7 +928,7 @@ function startLevel(level) {
   lastHud = {}; // the HUD diffs against the previous update: not the last level's
   // During a festival a few orbs carry its collectible: more in longer levels,
   // sometimes a great one (always on a Full Moon), double on a blessed win.
-  App.fest = Seasons.current();
+  App.fest = festNow(p);
   const boss = App.current.mode === 'campaign' && App.current.n % 10 === 0;
   const fest = App.fest ? {
     token: App.fest.token,
@@ -905,7 +936,7 @@ function startLevel(level) {
     tokenGreat: boss || Math.random() < FESTIVAL_RULES.GREAT_CHANCE,
     tokenMult: Store.blessings(p, App.fest) > 0 ? 2 : 1,
   } : {};
-  App.game.start(level, { meterStart, holdIntro: true, ...fest });
+  App.game.start(level, { meterStart, holdIntro: true, powerups: Store.openPowerups(p), meter: Store.opens(p, 'meter'), ...fest });
   Sky.setConstellation(App.current.mode === 'campaign' ? level.sign.id : null);
   renderPowerbar();
   renderSidePanels(level);
@@ -949,20 +980,26 @@ function showIntro(level) {
   const card = $('introCard');
   const goal = goalText(level, theme);
   const n = App.current.mode === 'campaign' ? App.current.n : 0;
-  const tipEntry = Object.entries(TIPS).find(([id, t]) => !p.tips[id] && t.at(n, level));
+  const lesson = Lessons.due(p, n, level);
   const children = [
     el('h3', { text: App.current.mode === 'campaign' ? `Level ${n}` : 'Star Forge' }),
     el('p', { text: level.title }),
     el('p', { class: 'intro-goal', text: `${goal} in ${level.shots} casts` }),
   ];
   if (App.fest && App.game.tokensTotal) children.push(introFestival(App.fest, App.game));
-  const tier = Store.streakTier(p);
+  const tier = Store.opens(p, 'meter') ? Store.streakTier(p) : 0;
   if (tier) children.push(el('p', { class: 'intro-streak' }, [flamesEl(tier), ` Lucky Streak ×${p.winStreak}: ${['', 'Cosmic Meter ¼ full', 'Cosmic Meter ½ full', 'Cosmic Charge almost ready'][tier]}`]));
-  if (tipEntry) {
-    const [id, tip] = tipEntry;
-    p.tips[id] = true;
-    Store.save();
-    children.push(el('p', { class: 'intro-tip' }, [el('b', { text: tip.title }), tip.text]));
+  card.classList.toggle('has-lesson', !!lesson);
+  if (lesson) {
+    Lessons.learn(p, lesson);
+    Tuning.use(p, `lesson:${lesson.id}`);
+    if (lesson.gift) renderPowerbar();
+    children.push(el('div', { class: 'intro-tip lesson' }, [
+      lessonDemo(lesson),
+      el('b', { text: lesson.title }),
+      el('span', { text: lesson.text }),
+      lesson.gift ? el('span', { class: 'lesson-gift', text: Lessons.giftText(lesson) }) : null,
+    ]));
   }
   // The card stays up until the player is ready.
   children.push(el('button', { type: 'button', class: 'btn btn-primary intro-ok', onclick: () => { Sound.click(); App.game.dismissIntro(); } }, 'Got it ✦'));
@@ -978,7 +1015,9 @@ function showIntro(level) {
 function renderPowerbar() {
   const p = App.player;
   const bar = $('powerbar');
-  bar.replaceChildren(...Object.values(POWERUPS).map(pu => {
+  const open = Store.openPowerups(p);
+  bar.hidden = !open.length;
+  bar.replaceChildren(...open.map(id => POWERUPS[id]).map(pu => {
     const count = p.powerups[pu.id] || 0;
     const g = App.game;
     const active = (g.loaded === pu.id && !g.loadedFree) || (g.banked && g.banked.id === pu.id && !g.banked.free);
@@ -1188,7 +1227,7 @@ function winModal(result) {
   ]);
   const chest = cur.mode === 'campaign' ? winChestRow(p, chestBefore) : null;
   const ahead = cur.mode === 'campaign' && cur.n + 1 >= p.unlocked ? teaser(cur.n + 1) : null; // not on replays
-  const streak = p.winStreak >= 1 ? el('p', { class: 'win-streak' }, [flamesEl(Store.streakTier(p)), ` Lucky Streak ×${p.winStreak}`]) : null;
+  const streak = p.winStreak >= 1 && Store.opens(p, 'meter') ? el('p', { class: 'win-streak' }, [flamesEl(Store.streakTier(p)), ` Lucky Streak ×${p.winStreak}`]) : null;
   const actions = cur.mode === 'campaign'
     ? [{ label: 'Star Map', onClick: openMap }, { label: `Level ${cur.n + 1} ▶`, primary: true, onClick: () => startCampaign(cur.n + 1) }]
     : Race.isSky(cur.opts) && Race.available() ? [
@@ -1294,7 +1333,7 @@ function loseModal(result) {
       el('p', { text: why }),
       el('p', { class: 'near-miss', text: left }),
       pct >= 40 ? el('div', { class: 'near-bar', 'aria-label': `${pct}% done` }, [el('div', { class: 'near-fill', style: { width: `${pct}%` } }), el('span', { text: `${pct}% done` })]) : null,
-      p.winStreak >= 1 ? el('p', { class: 'streak-warn' }, [flamesEl(Store.streakTier(p)), ` Give up and your ×${p.winStreak} Lucky Streak ends`]) : null,
+      p.winStreak >= 1 && Store.opens(p, 'meter') ? el('p', { class: 'streak-warn' }, [flamesEl(Store.streakTier(p)), ` Give up and your ×${p.winStreak} Lucky Streak ends`]) : null,
       App.fest && result.tokens ? el('p', { class: 'streak-warn', text: `${App.fest.token.glyph} Win to keep the ${result.tokens} ${result.tokens === 1 ? App.fest.token.one : App.fest.token.name} you found` }) : null,
       el('p', { class: 'muted', style: { marginTop: '8px' }, text: `${extra} for ${price} ✨? You have ${U.fmtNum(p.stardust)} ✨.` }),
     ]),
@@ -1371,7 +1410,7 @@ function settingsList() {
     row('🔊 Sound effects', 'sound', v => Sound.setEnabled(v)),
     row('🎵 Music', 'music', v => { Sound.unlock(); Sound.setMusic(v); }),
     row('📳 Vibration', 'haptics', v => { Haptics.enabled = v; }),
-    row('❄️ Festival effects', 'festiveFx', v => Sky.setFestive(v ? Seasons.current()?.overlay : null)),
+    Store.opens(p, 'festivals') ? row('❄️ Festival effects', 'festiveFx', v => Sky.setFestive(v ? festNow(p)?.overlay : null)) : null,
   ]);
 }
 
@@ -1471,18 +1510,31 @@ const Install = (() => {
   };
 })();
 
+// How to Play: everything the player has met so far, each with its picture
+// (only those on screen move). The rest stays a surprise.
 function howToPlay() {
-  Tuning.use(App.player, 'how_to_play');
+  const p = App.player;
+  Tuning.use(p, 'how_to_play');
+  const known = Lessons.known(p);
+  const sections = Lessons.groups.map(gr => {
+    const list = known.filter(l => l.group === gr.id);
+    if (!list.length) return null;
+    return el('section', { class: 'howto-group' }, [
+      el('h4', { text: gr.title }),
+      ...list.map(l => el('div', { class: 'howto-item' }, [lessonDemo(l), el('div', {}, [el('b', { text: l.title }), el('p', { text: l.text })])])),
+    ]);
+  });
+  const more = Lessons.list.some(l => !p.tips[l.id]);
   openModal({
     title: 'How to play',
-    body: el('div', { class: 'settings-list' }, [
-      el('p', { text: '✦ Drag (or move your mouse) to aim, release (or click) to cast.' }),
-      el('p', { text: '✦ Match 3+ orbs of the same kind to pop them. Anything left hanging falls for double points.' }),
-      el('p', { text: '✦ Bounce off the walls to reach tricky spots.' }),
-      el('p', { text: '✦ Tap the small orb (or press Space) to swap.' }),
-      el('p', { text: '✦ Fill the Cosmic Meter around the launcher for a free powerup.' }),
-      el('p', { text: '✦ Win streaks pre-charge your meter. Daily Fortunes give free goodies.' }),
-      el('p', { text: `✦ Lose a level and you lose a life. Lives come back one every ${CONFIG.LIFE_REGEN_MS / 60000} minutes.` }),
+    body: el('div', { class: 'howto' }, [
+      known.length ? null : el('p', { text: '✦ Drag (or move your mouse) to aim, release (or click) to cast. Three or more orbs of a kind pop!' }),
+      ...sections,
+      el('section', { class: 'howto-group' }, [
+        el('h4', { text: 'Lives' }),
+        el('p', { text: `Lose a level and you lose a life. Lives come back one every ${CONFIG.LIFE_REGEN_MS / 60000} minutes, and the Daily Fortune has goodies too.` }),
+      ]),
+      more ? el('p', { class: 'howto-more', text: '✦ More to discover as you play…' }) : null,
     ]),
     actions: [{ label: 'Got it', primary: true }],
   });
@@ -1649,7 +1701,22 @@ const OBSTACLE_NAMES = {
   crystal: '💎 Crystal', lock: '🌿 Thorns', veil: '🌫️ Veiled', shift: '🌈 Shifting', timer: '⏳ Hourglass',
   hex: '🧿 Hex', cauldron: '🧪 Cauldron', mirror: '🪞 Mirrors', shade: '🍄 Nightshade', wander: '🦇 Wandering', eclipse: '🌑 Eclipse',
 };
+// The Star Forge opens at level OPENS.forge; before that its tile says when.
+function forgeOpen() {
+  if (Store.opens(App.player, 'forge')) return true;
+  toast(`🔮 The Star Forge opens at level ${OPENS.forge}`);
+  return false;
+}
+
+function renderForgeTile(p) {
+  const tile = $('forgeButton'), open = Store.opens(p, 'forge');
+  tile.classList.toggle('locked', !open);
+  tile.querySelector('.tile-lock')?.remove();
+  if (!open) tile.append(el('span', { class: 'tile-lock', text: `Opens at level ${OPENS.forge}` }));
+}
+
 function openForge() {
+  if (!forgeOpen()) return;
   renderForge();
   showScreen('forgeScreen');
 }
@@ -1705,7 +1772,8 @@ function openShop() {
 function renderShop() {
   const p = App.player;
   Icons.setText($('shopDust'), `✨ ${U.fmtNum(p.stardust)}`);
-  const items = Object.values(POWERUPS).map(pu => el('div', { class: 'shop-item' }, [
+  const open = Store.openPowerups(p);
+  const items = open.map(id => POWERUPS[id]).map(pu => el('div', { class: 'shop-item' }, [
     el('span', { class: 'shop-icon', text: pu.icon }),
     el('span', { class: 'shop-name', text: pu.name }),
     el('span', { class: 'shop-desc', text: pu.desc }),
@@ -1726,6 +1794,8 @@ function renderShop() {
       onclick: () => { if (Store.spend(p, CONFIG.PRICES.lives, 'lives')) { Store.refillLives(p); Sound.powerup(); toast('Lives refilled! 💜'); renderShop(); } },
     }, `${CONFIG.PRICES.lives} ✨`),
   ]));
+  const next = POWERUP_IDS.map(id => POWERUPS[id]).filter(pu => !open.includes(pu.id)).sort((a, b) => a.from - b.from)[0];
+  if (next) items.push(el('p', { class: 'shop-next', text: open.length ? `More powerups arrive as you play: the next at level ${next.from}.` : `Powerups arrive as you play: the first at level ${next.from}.` }));
   $('shopGrid').replaceChildren(...items);
 }
 
@@ -1737,7 +1807,7 @@ function openThemes() {
 
 function renderThemes() {
   const p = App.player;
-  const fest = Seasons.current();
+  const fest = festNow(p);
   const card = t => {
     const open = Store.themeAvailable(p, t, fest);
     let tag = t.tagline;
@@ -1928,7 +1998,9 @@ function raceSkyPanel(p, week) {
       el('p', { class: 'race-sky-line', text: `${DIFFICULTIES[opts.difficulty].label} · ${opts.code} · the same level for everyone` }),
       el('p', { class: 'race-sky-best', text: best ? `Your best this week: ${U.fmtNum(best)}` : 'Best score by Sunday wins.' }),
     ]),
-    el('button', { type: 'button', class: 'btn btn-primary btn-small', onclick: () => { Sound.click(); startForge(opts); } }, 'Play ▶'),
+    Store.opens(App.player, 'forge')
+      ? el('button', { type: 'button', class: 'btn btn-primary btn-small', onclick: () => { Sound.click(); startForge(opts); } }, 'Play ▶')
+      : el('span', { class: 'race-sky-lock', text: `Opens with the Star Forge, at level ${OPENS.forge}` }),
   ]);
 }
 

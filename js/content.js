@@ -85,29 +85,6 @@ function starChestReward(nth, rng = Math.random) {
   return { stardust: big ? 80 : 40, powerups, lives: big ? 2 : 0, big };
 }
 
-const TIPS = {
-  aim: { title: 'Cast your first orb', text: 'Drag to aim, then let go to cast. Match 3 or more of the same orb to pop them!', at: n => n === 1 },
-  swap: { title: 'Change your mind?', text: 'Tap the little orb beside the launcher to swap it with the one you are holding.', at: n => n === 2 },
-  rescue: { title: 'Free the familiars', text: 'Familiars are trapped in the sky. Pop the orbs holding them up so they fall free!', at: (n, l) => l.objective === 'rescue' },
-  reveal: { title: 'The sky goes on…', text: 'This sky is taller than it looks. Clear the lower orbs to reveal what is hiding above.', at: (n, l) => l.layout === 'reveal' },
-  stones: { title: 'Tombstones', text: 'Tombstones can’t be matched. Knock out the orbs above them and they’ll drop.', at: (n, l) => l.board.count(o => o.kind === 'stone') > 0 },
-  descend: { title: 'The veil descends', text: 'Every few casts the whole sky creeps closer. Don’t let it reach the dotted line!', at: (n, l) => l.descendEvery > 0 },
-  crystal: { title: 'Crystal orbs', text: 'An icy shell stops the orb inside from matching. Land a cast right beside it to crack the shell; some take two hits.', at: (n, l) => l.board.count(o => o.crystal) > 0 },
-  locks: { title: 'Thorn-locked orbs', text: 'Thorns stop an orb from matching. Pop orbs right next to it to break the thorns, or drop it.', at: (n, l) => l.board.count(o => o.lock) > 0 },
-  veil: { title: 'Veiled orbs', text: 'Mist hides these orbs’ colours. Pop something right next to one to lift its veil.', at: (n, l) => l.board.count(o => o.veil) > 0 },
-  timer: { title: 'Hourglass orbs', text: 'Pop or drop an hourglass orb before its sand runs out for +3 casts. Wait too long and it turns to stone!', at: (n, l) => l.board.count(o => o.timer) > 0 },
-  hex: { title: 'Hex orbs', text: 'Orbs with a watching eye are cursed. Land beside one without popping anything and your next orb changes colour.', at: (n, l) => l.board.count(o => o.hex) > 0 },
-  cauldron: { title: 'Cauldrons', text: 'Each pop beside a cauldron fills it. After three, it boils over and gives you a free Prism Orb.', at: (n, l) => l.board.count(o => o.kind === 'cauldron') > 0 },
-  mirror: { title: 'Lunar mirrors', text: 'Your casts glance off silver mirrors. Use them to reach orbs you can’t hit directly. The aim guide shows the bounce.', at: (n, l) => l.board.count(o => o.kind === 'mirror') > 0 },
-  shade: { title: 'Nightshade', text: 'Nightshade creeps into a neighbouring orb every few casts. Pop orbs right next to it to make it wither.', at: (n, l) => l.board.count(o => o.kind === 'shade') > 0 },
-  wander: { title: 'Wandering orbs', text: 'Orbs with bat wings hop to a new spot after every cast. Aim where they’ll be, not where they were!', at: (n, l) => l.board.count(o => o.wander) > 0 },
-  eclipse: { title: 'Eclipse', text: 'Every few casts the sky goes dark and your aim guide shrinks. Pop or drop the glowing sun orb to bring the light back.', at: (n, l) => l.eclipseEvery > 0 },
-  shift: { title: 'Shifting orbs', text: 'Orbs with a rainbow halo change colour after every cast. Time your shot, or drop them.', at: (n, l) => l.board.count(o => o.shift) > 0 },
-  meter: { title: 'Cosmic Meter', text: 'Every orb you clear fills the glowing arc around the launcher. Fill it for a free powerup!', at: n => n === 4 },
-  powerups: { title: 'Powerups', text: 'Tap a powerup below to load it. Powerups don’t use up a cast. Tap the little orb beside the launcher to bank a powerup for later.', at: n => n === 5 },
-  skill: { title: 'Skill shots', text: 'Line a shot up dead centre between two touching orbs and it slips through to the gap behind them, for bonus points.', at: n => n === 8 },
-};
-
 // Daily Moon Tasks: three a day, picked per player and date.
 const QUESTS = [
   { id: 'pop', icon: '🫧', text: n => `Pop or drop ${n} orbs`, goals: [120, 180, 260], stat: 'orbs' },

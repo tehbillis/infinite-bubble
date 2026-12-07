@@ -33,18 +33,22 @@ const DIFFICULTIES = {
 // is the level where each first appears (with its intro tip); `count` is how
 // many a level gets, from [first appearance, ~160 levels later]. Eclipse is a
 // whole-sky effect rather than an orb.
+// Special orbs, one new kind with each constellation (ten levels) once the
+// powerups have all arrived (js/storage.js). `from` is the first level of
+// its constellation.
+const CONSTELLATION = 10;
 const OBSTACLES = [
-  { id: 'crystal', from: 31, count: [3, 8] }, // shell cracks when a shot lands beside it
-  { id: 'lock', from: 41, count: [3, 7] }, // thorns break when a pop lands beside it
+  { id: 'crystal', from: 41, count: [3, 8] }, // shell cracks when a shot lands beside it
+  { id: 'lock', from: 51, count: [3, 7] }, // thorns break when a pop lands beside it
   { id: 'veil', from: 61, count: [4, 10] }, // colour hidden until a pop beside it
-  { id: 'shift', from: 81, count: [1, 3] }, // changes colour every cast
-  { id: 'timer', from: 101, count: [1, 3] }, // hourglass: free it in time for +casts
-  { id: 'hex', from: 121, count: [2, 4] }, // touch it without popping: next orb cursed
-  { id: 'cauldron', from: 141, count: [1, 2] }, // fills from pops beside it, spills a Prism
-  { id: 'mirror', from: 161, count: [2, 4] }, // bounces shots
-  { id: 'shade', from: 181, count: [1, 3] }, // nightshade: spreads, withers when popped beside
-  { id: 'wander', from: 201, count: [1, 3] }, // hops to a new spot every cast
-  { id: 'eclipse', from: 221, count: [1, 1] }, // the sky darkens until the sun orb is freed
+  { id: 'shift', from: 71, count: [1, 3] }, // changes colour every cast
+  { id: 'timer', from: 81, count: [1, 3] }, // hourglass: free it in time for +casts
+  { id: 'hex', from: 91, count: [2, 4] }, // touch it without popping: next orb cursed
+  { id: 'cauldron', from: 101, count: [1, 2] }, // fills from pops beside it, spills a Prism
+  { id: 'mirror', from: 111, count: [2, 4] }, // bounces shots
+  { id: 'shade', from: 121, count: [1, 3] }, // nightshade: spreads, withers when popped beside
+  { id: 'wander', from: 131, count: [1, 3] }, // hops to a new spot every cast
+  { id: 'eclipse', from: 141, count: [1, 1] }, // the sky darkens until the sun orb is freed
 ];
 const HOURGLASS_CASTS = 8;
 const obstacleCount = (id, t) => {
@@ -125,24 +129,26 @@ const Levels = {
       }
     }
     const boss = pos === 10;
-    // Special orbs: each new one is introduced alone on its first level (where
-    // its tip shows), then mixed into later levels: one kind at a time to
-    // level 150, two to 300, three after that, with some plain levels for
+    // Special orbs: a new kind is in every level of the constellation it
+    // arrives with. Its first level has it alone, not even tombstones (its
+    // lesson shows there); the other nine may have one older kind with it.
+    // After that it is mixed at random into later levels: one kind at a time
+    // to level 150, two to 300, three after that, with some plain levels for
     // breathing room. Own RNG, so levels before the first one don't change.
     const obstacles = {};
     const orng = U.rng(U.hash('campaign-obstacles-' + n));
-    const intro = OBSTACLES.find(o => o.from === n);
-    if (intro) obstacles[intro.id] = obstacleCount(intro.id, 0);
-    else {
-      const open = OBSTACLES.filter(o => o.from < n);
-      const kinds = open.length && orng() < 0.8 ? Math.min(open.length, (n < 150 ? 1 : n < 300 ? 2 : 3) + (boss && n >= 150 ? 1 : 0)) : 0;
-      for (const o of U.shuffle(orng, open).slice(0, kinds)) obstacles[o.id] = obstacleCount(o.id, (n - o.from) / 160);
-    }
+    const fresh = OBSTACLES.find(o => n >= o.from && n < o.from + CONSTELLATION);
+    const known = OBSTACLES.filter(o => n >= o.from + CONSTELLATION);
+    const kinds = (n < 150 ? 1 : n < 300 ? 2 : 3) + (boss && n >= 150 ? 1 : 0);
+    if (fresh) obstacles[fresh.id] = obstacleCount(fresh.id, (n - fresh.from) / 160);
+    const first = !!fresh && n === fresh.from;
+    const extra = first ? 0 : known.length && orng() < (fresh ? 0.5 : 0.8) ? kinds : 0;
+    for (const o of U.shuffle(orng, known).slice(0, Math.min(known.length, extra))) obstacles[o.id] = obstacleCount(o.id, (n - o.from) / 160);
     const signLabel = cycle > 1 ? `${sign.name} ${U.roman(cycle)}` : sign.name;
     return {
       seed: U.hash('campaign-' + n),
       heat, layout, objective, descend, boss,
-      stones: n >= 14, obstacles,
+      stones: n >= 14 && !first, obstacles,
       pattern: boss && layout === 'static' ? U.pick(rng, BOSS_PATTERNS) : null,
       title: boss ? `Full Moon in ${sign.name}` : `${signLabel} · ${pos}`,
       sign, n, chapter, pos, cycle,
@@ -351,8 +357,10 @@ const Levels = {
     // Keep the bot's opinion within sane bounds for the board size.
     const [lo, hi] = level.layout === 'reveal' ? [8, 2.2] : level.objective === 'rescue' ? [7, 1.3] : [5, tight ? 1 : 1.5];
     used = U.clamp(used, Math.max(3, level.count / lo), level.count / hi);
-    const mult = U.lerp(1.6, 1.32, Math.min(1, h));
-    level.shots = Math.min(90, Math.max(8, Math.ceil(used * mult * (level.castMult || 1)) + Math.round(U.lerp(4, 2, Math.min(1, h)))));
+    // Casts allowed: what the bot needed, with room to spare that shrinks as
+    // levels heat up (1.4x plus 2 at the start, 1.2x plus 2 at the hottest).
+    const mult = U.lerp(1.4, 1.2, Math.min(1, h));
+    level.shots = Math.min(90, Math.max(8, Math.ceil(used * mult * (level.castMult || 1)) + 2));
     level.botUsed = Math.round(used);
     // Score = play points + 100 per unused cast + 10 per orb left on rescue levels.
     const s2 = base * 0.9 + left * 8 + 100 * Math.max(0, level.shots - used * 1.15);
@@ -382,4 +390,4 @@ const Levels = {
   },
 };
 
-if (typeof module !== 'undefined') module.exports = { Levels, SIGNS, DIFFICULTIES, OBSTACLES };
+if (typeof module !== 'undefined') module.exports = { Levels, SIGNS, DIFFICULTIES, OBSTACLES, CONSTELLATION };

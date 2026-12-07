@@ -83,3 +83,50 @@ test('a cloned board shares no orbs with the original', () => {
   copy.get(0, 0).color = 4;
   assert.equal(b.get(0, 0).color, 1);
 });
+
+// ---- Shots: skill shots and the comet's one bounce ----
+const { GRID } = load(['util.js', 'board.js']);
+
+test('a skill shot squeezes between two orbs that don\'t touch, through a gap narrower than an orb', () => {
+  const b = new Board(0);
+  b.set(2, 2, orb(1)); b.set(3, 3, orb(2)); // √3 orbs apart: their two shared neighbours are empty
+  const [ax, ay, bx, by] = [b.x(2, 2), b.y(2), b.x(3, 3), b.y(3)];
+  assert.ok(Math.abs(Math.hypot(bx - ax, by - ay) - Math.sqrt(3) * GRID.D) < 1e-9);
+  // Cast square across the gap, through its middle, from below.
+  const mx = (ax + bx) / 2, my = (ay + by) / 2, a = Math.PI / 3; // the gap runs at -30°
+  const res = b.trace(mx - Math.cos(a) * 150, my + Math.sin(a) * 150, a, 0);
+  assert.equal(res.slips.length, 1, 'one gap squeezed through');
+  assert.equal(res.cell[0], 0, 'and on to the ceiling');
+});
+
+test('two orbs that touch always stop a shot, however dead centre it is', () => {
+  const b = new Board(0);
+  b.set(2, 2, orb(1)); b.set(2, 3, orb(1));
+  const x = (b.x(2, 2) + b.x(2, 3)) / 2;
+  const res = b.trace(x, 600, Math.PI / 2, 0);
+  assert.equal(res.slips.length, 0);
+  assert.ok(res.cell[0] >= 3, `it lands below them (row ${res.cell[0]})`);
+});
+
+test('a gap a whole orb wide is no skill shot', () => {
+  const b = new Board(0);
+  b.set(2, 1, orb(1)); b.set(2, 3, orb(1)); // the cell between them is empty
+  const res = b.trace(b.x(2, 2), 600, Math.PI / 2, 0);
+  assert.equal(res.slips.length, 0);
+  assert.equal(res.cell[0], 0);
+});
+
+test('a comet bounces off one wall and burns out at the next', () => {
+  const b = new Board(0);
+  b.set(0, 0, orb(1));
+  const low = 0.35; // cast low to the right
+  const once = b.trace(GRID.W / 2, 600, low, 0, { pierce: true, walls: 1 });
+  assert.equal(once.burnout, true);
+  assert.equal(once.cell, null);
+  const end = once.points[once.points.length - 1];
+  assert.equal(end.x, GRID.R, 'it ends against the left wall, after bouncing off the right');
+  assert.ok(end.y > GRID.D * 4, 'well below the top');
+  assert.equal(once.points.filter(p => p.x === GRID.W - GRID.R).length, 1, 'one bounce');
+  const free = b.trace(GRID.W / 2, 600, low, 0, { pierce: true });
+  assert.ok(!free.burnout && free.points.length > 4, 'without the cap it zigzags up to the top');
+});

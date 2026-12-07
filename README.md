@@ -22,29 +22,43 @@ Installed copies update themselves: when a new version is live, a "New version r
 
 ## What's in it
 
+- **A gentle pace.** Things arrive one at a time, each with a little looping picture drawn by the game's own orb code (js/lessons.js), and How to Play shows only what a player has met so far:
+
+  | Level | What arrives |
+  | --- | --- |
+  | 1–10 | One lesson a level: casting, swapping, familiars, the Moon Bomb (4), the Cosmic Meter (5), falling orbs, tall skies, golden orbs, skill shots, combos |
+  | 11–12 | ☄️ Comet, then the Lucky Streak (on the first level that starts with one) |
+  | 16 | Festivals and their themes (a welcome on the home screen) |
+  | 21 | 🌈 Prism Orb |
+  | 31 | 🔮 Crystal Ball |
+  | 41+ | A new special orb with each constellation (below) |
+  | 51 | The Star Forge and the Weekly Sky (a welcome on the home screen) |
+
+  Each powerup comes with two to try. Until it opens it is not in the bar, the Apothecary or the Cosmic Meter, and a reward that would give it gives an open one instead (stardust before any is open).
 - **Endless campaign.** Each 10-level chapter belongs to a zodiac sign and ends with a *Full Moon* boss. After Pisces the zodiac cycles round again (Aries II…), so the levels never run out.
 - **Two kinds of sky.** *Still skies* fit on one screen. *Tall skies* reveal more of the board as you clear the lower orbs.
 - **Goals.** Either clear every orb, or free the trapped familiars (owls, black cats, butterflies or bats, depending on the theme) by dropping them.
-- **Obstacles.** Tombstones can't be matched and have to be dropped. On some levels a *veil* pushes the whole sky down every few casts. Then the campaign introduces a new special orb every 10–20 levels, each on its own first level with a tip, and mixes them into later levels (one kind at a time until level 150, two until 300, then three):
+- **Obstacles.** Tombstones can't be matched and have to be dropped. On some levels a *veil* pushes the whole sky down every few casts. Then each constellation from level 41 brings a new special orb. It is alone on the constellation's first level (no tombstones either), where its lesson shows, and in all ten of its levels, sometimes with an older one. After that the kinds mix at random into later levels (one at a time until level 150, two until 300, then three):
 
   | From | Obstacle | How it works |
   | --- | --- | --- |
-  | 31 | 💎 Crystal | An icy shell stops the orb matching. Land a cast beside it to crack it (some take two hits). |
-  | 41 | 🌿 Thorns | Can't match until a pop right beside it breaks the thorns. |
+  | 41 | 💎 Crystal | An icy shell stops the orb matching. Land a cast beside it to crack it (some take two hits). |
+  | 51 | 🌿 Thorns | Can't match until a pop right beside it breaks the thorns. |
   | 61 | 🌫️ Veiled | Its colour is hidden until a pop beside it lifts the veil. |
-  | 81 | 🌈 Shifting | Changes to the next colour after every cast. |
-  | 101 | ⏳ Hourglass | Pop or drop it within 8 casts for +3 casts, or it turns to stone. |
-  | 121 | 🧿 Hex | Land beside it without popping anything and your next orb changes colour. |
-  | 141 | 🧪 Cauldron | Fills from pops beside it; after three it boils over into a free Prism Orb. |
-  | 161 | 🪞 Lunar mirror | Shots glance off it. The aim guide shows the bounce. |
-  | 181 | 🍄 Nightshade | Spreads into a neighbouring orb every 3 casts; pops beside it make it wither. |
-  | 201 | 🦇 Wandering | Hops to a new spot after every cast. |
-  | 221 | 🌑 Eclipse | Every 7 casts the sky goes dark and the aim guide shrinks until you free the sun orb. |
+  | 71 | 🌈 Shifting | Changes to the next colour after every cast. |
+  | 81 | ⏳ Hourglass | Pop or drop it within 8 casts for +3 casts, or it turns to stone. |
+  | 91 | 🧿 Hex | Land beside it without popping anything and your next orb changes colour. |
+  | 101 | 🧪 Cauldron | Fills from pops beside it; after three it boils over into a free Prism Orb. |
+  | 111 | 🪞 Lunar mirror | Shots glance off it. The aim guide shows the bounce. |
+  | 121 | 🍄 Nightshade | Spreads into a neighbouring orb every 3 casts; pops beside it make it wither. |
+  | 131 | 🦇 Wandering | Hops to a new spot after every cast. |
+  | 141 | 🌑 Eclipse | Every 7 casts the sky goes dark and the aim guide shrinks until you free the sun orb. |
 
   Star Forge uses them too: Mystic gets one gentle kind, Wicked thorns plus two others, Nightmare thorns, shifting orbs and three others.
-- **Skill shots.** A shot lined up dead centre on the seam between two touching orbs slips through into the empty pocket behind them, for bonus points.
+- **Skill shots.** A shot can slip through a gap narrower than an orb (two orbs a space apart) into the pocket behind, for +150. Two orbs that touch never let one through.
+- **Points.** A popped orb is worth 10, a fallen one 30 (40 each when five or more fall together). Each fall shows its points as it bounces off the floor of the sky. Combos multiply both: each popping cast in a row scores a quarter more.
 - **Star Forge.** A level builder that makes random levels at Gentle, Mystic, Wicked or Nightmare difficulty. Wicked and Nightmare also trim the casts the bot would allow. Every *cosmic code* (e.g. `K7Q2M`) builds the same level each time, so codes can be shared.
-- **Earned powerups.** Comet, Moon Bomb, Prism Orb and Crystal Ball are brewed in the Apothecary with stardust ✨. Stardust is earned by winning levels, popping golden orbs and drawing the Daily Fortune. Using a powerup doesn't spend a cast. Tap the little orb beside the launcher to *bank* a loaded powerup (including a Cosmic Charge) and keep casting orbs; tap again to bring it back.
+- **Earned powerups.** Comet (it bounces off one wall and burns out at the next), Moon Bomb, Prism Orb and Crystal Ball are brewed in the Apothecary with stardust ✨. Stardust is earned by winning levels, popping golden orbs and drawing the Daily Fortune. Using a powerup doesn't spend a cast. Tap the little orb beside the launcher to *bank* a loaded powerup (including a Cosmic Charge) and keep casting orbs; tap again to bring it back.
 - **Cosmic Meter.** Every orb cleared fills the arc around the launcher. When it's full you get a free powerup.
 - **Lucky Streak.** Wins in a row light up to three flames on the home screen. One, two and three wins start the next level with the Cosmic Meter a quarter, half and all but full. Losing (or giving up) puts the flames out, and the lose screen says so.
 - **Star Chest.** Every 15 campaign stars fills a chest of stardust and powerups; every third one is a Grand chest with lives as well. Its bar fills on the win screen, where a full chest opens on the spot, and it sits on the home screen too. Only new stars count, so replays can't farm it.
@@ -133,7 +147,7 @@ To hide an unsuitable name, set `hidden` to 1 on that row of `racers` in phpMyAd
 
 ## How levels are balanced
 
-Levels are generated from a seed (`js/levels.js`). A small bot (`js/solver.js`) then plays each new level, and the casts allowed and the star thresholds come from how many casts the bot needed. This keeps difficulty consistent across endless random layouts, and if the bot can't solve a layout it gets re-rolled.
+Levels are generated from a seed (`js/levels.js`). A small bot (`js/solver.js`) then plays each new level, and the casts allowed and the star thresholds come from how many casts the bot needed: 1.4 times that plus 2 on the first levels, tightening to 1.2 times plus 2 as levels heat up. This keeps difficulty consistent across endless random layouts, and if the bot can't solve a layout it gets re-rolled.
 
 Calibration for the first 300 campaign levels is pre-computed in `js/calibration.js`, so phones don't need to run it. Later levels and Star Forge levels are calibrated when they're generated.
 
@@ -193,7 +207,8 @@ The upload keeps a record of what it sent (`.ftp-deploy-sync-state.json`, refuse
 | `js/race.js` | The Star Race: weeks, the Weekly Sky, counting, and talking to the race server |
 | `js/tuning.js` | Tuning data: attempts at levels, stardust, feature use, progress and errors, sent anonymously |
 | `js/audio.js` | Synthesised sound effects and music (Web Audio, no files) |
-| `js/content.js` | Horoscopes, tarot fortunes, Moon Tasks and tutorial tips |
+| `js/content.js` | Horoscopes, tarot fortunes and Moon Tasks |
+| `js/lessons.js` | What is introduced when, and the looping pictures that show it (drawn with js/game.js's own orb code) |
 | `js/constellations.js` | Zodiac constellation star patterns |
 | `js/calibration.js` | Generated calibration table for campaign levels 1-300 |
 | `js/ui.js` | Screens, menus, modals and boot |

@@ -177,7 +177,8 @@ test('tuning data: every player\'s attempts, counts and errors go anonymously; t
     const uses = sent('counts').filter(c => c.kind === 'use').map(c => c.what);
     for (const what of ['session', 'site:other', 'play:campaign', 'screen:map']) assert.ok(uses.includes(what), `${what} in ${uses}`);
     const err = sent('errors')[0];
-    assert.deepEqual([err.msg, err.a, err.screen, err.v], ['Uncaught Error: tuning test error', anon, 'gameScreen', 'v3']);
+    const release = await page.evaluate(() => TUNING.VERSION);
+    assert.deepEqual([err.msg, err.a, err.screen, err.v], ['Uncaught Error: tuning test error', anon, 'gameScreen', release]);
     assert.equal(sent('snapshots')[0].a, anon);
 
     // Joining the race: the card names the same anonymous id, to link it.
