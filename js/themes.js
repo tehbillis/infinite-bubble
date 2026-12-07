@@ -32,7 +32,7 @@ const THEMES = {
       { name: 'Jupiter', fill: '#e8eefc', glyph: '♃' + TEXT },
     ],
     stone: { fill: '#575270', glyph: '✝' + TEXT },
-    spirit: { glyph: '🦉', name: 'owls', fill: '#d9ccff' },
+    spirit: { icon: 'owl', name: 'owls', fill: '#d9ccff' },
     praise: ['Stellar!', 'Cosmic!', 'Celestial!', 'Written in the Stars!'],
   },
 
@@ -56,7 +56,7 @@ const THEMES = {
       { name: 'Candle', fill: '#ffe066', glyph: '🕯️' },
     ],
     stone: { fill: '#4b5250', glyph: '🪦' },
-    spirit: { glyph: '🐈‍⬛', name: 'black cats', fill: '#e6f7d8' },
+    spirit: { icon: 'cat', name: 'black cats', fill: '#e6f7d8' },
     praise: ['Spooky!', 'Wicked!', 'Ghastly!', 'Hauntingly Good!'],
   },
 
@@ -80,7 +80,7 @@ const THEMES = {
       { name: 'Diamond', fill: '#4fd8de', glyph: '♦' + TEXT },
     ],
     stone: { fill: '#6d6380', glyph: '⚔' + TEXT },
-    spirit: { glyph: '🦋', name: 'butterflies', fill: '#fff0fa' },
+    spirit: { icon: 'butterfly', name: 'butterflies', fill: '#fff0fa' },
     praise: ['Lovely!', 'Divine!', 'Enchanting!', 'Pure Magic!'],
   },
 
@@ -104,7 +104,7 @@ const THEMES = {
       { name: 'Bone', fill: '#efe3cf', glyph: '☾' + TEXT },
     ],
     stone: { fill: '#3a2a30', glyph: '✠' + TEXT },
-    spirit: { glyph: '🦇', name: 'bats', fill: '#ffd9dd' },
+    spirit: { icon: 'bat', name: 'bats', fill: '#ffd9dd' },
     praise: ['Fierce!', 'Bloodcurdling!', 'Eclipsed!', 'Legendary!'],
   },
 };
@@ -133,7 +133,7 @@ const FESTIVAL_THEMES = {
       { name: 'Candle', fill: '#ffd447', glyph: '🕯️' },
     ],
     stone: { fill: '#5b4636', glyph: '🪵' },
-    spirit: { glyph: '🐦', name: 'robins', fill: '#e8f6ff' },
+    spirit: { icon: 'robin', name: 'robins', fill: '#e8f6ff' },
     praise: ['Merry!', 'Bright!', 'Sun-Blessed!', 'The Sun Returns!'],
   },
 
@@ -157,7 +157,7 @@ const FESTIVAL_THEMES = {
       { name: 'Milk', fill: '#f2efe6', glyph: '🥛' },
     ],
     stone: { fill: '#5f6470', glyph: '🪨' },
-    spirit: { glyph: '🐑', name: 'lambs', fill: '#fffaf0' },
+    spirit: { icon: 'lamb', name: 'lambs', fill: '#fffaf0' },
     praise: ['Kindled!', 'Blessed!', 'Brigid Smiles!', 'The Flame Awakens!'],
   },
 
@@ -181,7 +181,7 @@ const FESTIVAL_THEMES = {
       { name: 'Blossom', fill: '#ffe0ef', glyph: '🌸' },
     ],
     stone: { fill: '#6d6380', glyph: '🪨' },
-    spirit: { glyph: '🐇', name: 'hares', fill: '#fff6fb' },
+    spirit: { icon: 'hare', name: 'hares', fill: '#fff6fb' },
     praise: ['Blooming!', 'In Balance!', 'Fresh!', 'Spring Awakens!'],
   },
 
@@ -205,7 +205,7 @@ const FESTIVAL_THEMES = {
       { name: 'May moon', fill: '#efe6ff', glyph: '🌙' },
     ],
     stone: { fill: '#4a3038', glyph: '🪨' },
-    spirit: { glyph: '🧚', name: 'faeries', fill: '#fff0f6' },
+    spirit: { icon: 'faerie', name: 'faeries', fill: '#fff0f6' },
     praise: ['Fiery!', 'Wild!', 'Enchanted!', 'Beltane Blaze!'],
   },
 
@@ -229,7 +229,7 @@ const FESTIVAL_THEMES = {
       { name: 'Shell', fill: '#ffe6cc', glyph: '🐚' },
     ],
     stone: { fill: '#5c5470', glyph: '🪨' },
-    spirit: { glyph: '🐝', name: 'bees', fill: '#fff8d6' },
+    spirit: { icon: 'bee', name: 'bees', fill: '#fff8d6' },
     praise: ['Radiant!', 'Sun-Kissed!', 'Golden!', 'Midsummer Magic!'],
   },
 
@@ -253,7 +253,7 @@ const FESTIVAL_THEMES = {
       { name: 'Bread', fill: '#d08a4a', glyph: '🍞' },
     ],
     stone: { fill: '#5a4a3a', glyph: '🪨' },
-    spirit: { glyph: '🦊', name: 'foxes', fill: '#fff1de' },
+    spirit: { icon: 'fox', name: 'foxes', fill: '#fff1de' },
     praise: ['Bountiful!', 'Golden!', 'Well Reaped!', 'Lugh’s Blessing!'],
   },
 
@@ -277,7 +277,7 @@ const FESTIVAL_THEMES = {
       { name: 'Acorn', fill: '#c08a5a', glyph: '🌰' },
     ],
     stone: { fill: '#4e3a3a', glyph: '🪨' },
-    spirit: { glyph: '🦔', name: 'hedgehogs', fill: '#fff0e4' },
+    spirit: { icon: 'hedgehog', name: 'hedgehogs', fill: '#fff0e4' },
     praise: ['Balanced!', 'Abundant!', 'Thankful!', 'Harvest Home!'],
   },
 
@@ -301,7 +301,7 @@ const FESTIVAL_THEMES = {
       { name: 'Bone', fill: '#e6e0d0', glyph: '💀' },
     ],
     stone: { fill: '#45404a', glyph: '🪦' },
-    spirit: { glyph: '👻', name: 'lost souls', fill: '#f2ecff' },
+    spirit: { icon: 'ghost', name: 'lost souls', fill: '#f2ecff' },
     praise: ['Eerie!', 'Veil-Thin!', 'Ancestral!', 'Blessed Samhain!'],
   },
 };

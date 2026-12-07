@@ -10,6 +10,9 @@
 // Text given to U.el() passes through Icons.nodes(), so writing '✨ +25'
 // shows the stardust icon. Only the emoji in EMOJI are swapped: theme glyphs,
 // zodiac signs and sigils are left alone (use U.el's `plain` for those).
+//
+// The theme familiars (js/familiars.js) are icons too, but in their own
+// colours. They have no emoji: Icons.mark('owl') puts one in a line of text.
 
 // A four-pointed star at (x, y), outer radius r, waist w.
 const star4 = (x, y, r, w = r * 0.22) =>
@@ -38,6 +41,14 @@ const snowflake = () => Array.from({ length: 6 }, (_, i) => {
   const a = i * 60, tip = polar(9.5, a), base = polar(6, a);
   return `M12 12L${tip.join(' ')}M${polar(8.2, a - 28).join(' ')}L${base.join(' ')}L${polar(8.2, a + 28).join(' ')}`;
 }).join('');
+
+// The pointing hand of the aim hint (js/game.js draws it on the board too):
+// its fingertip is at (9.5, 2.4).
+const HAND = {
+  body: 'M7.9 13V4a1.6 1.6 0 0 1 3.2 0v6.2l.2-1a1.5 1.5 0 0 1 2.9.5v1.2a1.5 1.5 0 0 1 2.9.2v1a1.5 1.5 0 0 1 2.9.4v4.6c0 3.4-2.6 6.4-6.4 6.4h-1.4c-2 0-3.6-.9-4.8-2.6l-3.4-4.9a1.6 1.6 0 0 1 2.4-2.1z',
+  lines: 'M11.1 10.4v2.4M14.2 11v2M17.1 12.2v1.6',
+  tip: [9.5, 2.4],
+};
 
 const ICON_SET = {
   // Home tiles and pills
@@ -79,6 +90,11 @@ const ICON_SET = {
   sunrise: '<path class="a" d="M5 17a7 7 0 0 1 14 0z"/><path class="l" d="M2.5 20.5h19M12 3.5v3M4.8 7.8l2.1 2.1M19.2 7.8l-2.1 2.1"/>',
   candle: '<rect x="8" y="10" width="8" height="11" rx="1.2"/><path class="l" style="stroke-width:1" d="M12 10V8.4"/><path class="f" d="M12 2.6c1.8 2 2.6 3.4 2.6 4.4a2.6 2.6 0 0 1-5.2 0c0-1 .8-2.4 2.6-4.4z"/><path class="k" d="M14.4 12.5v6"/>',
   spark: '<path class="c" d="' + star4(12, 12, 10, 2.4) + '"/>',
+  hand: `<path d="${HAND.body}"/><path class="l" style="stroke-width:1" d="${HAND.lines}"/>`,
+  // Share anonymous play data.
+  chart: '<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path class="a" d="M7 17.2v-4.4h2.6v4.4zM10.7 17.2V7.6h2.6v9.6zM14.4 17.2v-6.4H17v6.4z"/>',
+  // The Wicked difficulty.
+  skull: '<path d="M12 3C7.4 3 4 6.2 4 10.4c0 2.6 1.3 4.6 3.2 5.7V19a1.5 1.5 0 0 0 1.5 1.5h6.6a1.5 1.5 0 0 0 1.5-1.5v-2.9c1.9-1.1 3.2-3.1 3.2-5.7C20 6.2 16.6 3 12 3z"/><circle class="a" cx="8.9" cy="11" r="2.1"/><circle class="a" cx="15.1" cy="11" r="2.1"/><path class="j" d="M12 13.6l-1.1 2h2.2z"/><path class="l" style="stroke-width:1" d="M10.2 17.6v2.9M13.8 17.6v2.9"/>',
   target: '<circle cx="12" cy="12" r="9"/><circle class="l" cx="12" cy="12" r="5.6"/><circle class="a" cx="12" cy="12" r="2.4"/>',
   home: '<path d="M5.5 10v10.5h13V10L12 4.3z"/><path class="l" d="M3 11.5l9-7.8 9 7.8"/><path class="a" d="M10 20.5v-5.5h4v5.5z"/>',
   sound: '<path d="M3.5 9h4l5-4.5v15l-5-4.5h-4z"/><path class="l" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
@@ -125,16 +141,24 @@ const ICON_EMOJI = {
   '🧹': 'broom', '🥚': 'egg', '🌻': 'sunflower', '🌾': 'wheat', '🍎': 'apple', '🎃': 'pumpkin', '☀️': 'sun',
   '🌸': 'blossom', '🍪': 'soulcake', '💣': 'bomb',
   '🏁': 'flag', '👑': 'crown', '👥': 'people', '🔗': 'link',
+  '👆': 'hand', '📊': 'chart', '☠️': 'skull', '☠': 'skull', '👁️': 'eye', '👁': 'eye',
 };
-const ICON_RE = new RegExp(`(${Object.keys(ICON_EMOJI).sort((a, b) => b.length - a.length).map(k => k.replace(/[*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\uFE0F?`, 'u');
+// An emoji, or a familiar's mark (Icons.mark).
+const ICON_RE = new RegExp(`(${Object.keys(ICON_EMOJI).sort((a, b) => b.length - a.length).map(k => k.replace(/[*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\uFE0F?|\uE000([a-z]+)\uE001`, 'u');
+const escHtml = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const Icons = {
   SET: ICON_SET,
   EMOJI: ICON_EMOJI,
+  HAND,
+
+  // A familiar, written into a line of text: 'Free 5 owls ' + Icons.mark('owl').
+  mark: name => `\uE000${name}\uE001`,
 
   // name may carry a modifier: 'heart off' is the heart, emptied.
   svg(name) {
     const [base, ...mods] = name.split(' ');
+    if (typeof Familiars !== 'undefined' && Familiars.ART[base]) return `<svg class="ic ic-fam ic-${base}" viewBox="0 0 24 24" aria-hidden="true">${Familiars.svg(base)}</svg>`;
     return `<svg class="${['ic', `ic-${base}`, ...mods].join(' ')}" viewBox="0 0 24 24" aria-hidden="true">${ICON_SET[base]}</svg>`;
   },
 
@@ -144,7 +168,7 @@ const Icons = {
     let rest = String(text);
     for (let m = ICON_RE.exec(rest); m; m = ICON_RE.exec(rest)) {
       if (m.index) out.push(rest.slice(0, m.index));
-      out.push({ icon: ICON_EMOJI[m[1]] });
+      out.push({ icon: m[2] || ICON_EMOJI[m[1]] });
       rest = rest.slice(m.index + m[0].length);
     }
     if (rest) out.push(rest);
@@ -152,6 +176,11 @@ const Icons = {
   },
 
   has: text => ICON_RE.test(String(text)),
+
+  // Markup for a string, its emoji drawn as icons (for U.el's `html`).
+  html(text) {
+    return this.split(text).map(p => (typeof p === 'string' ? escHtml(p) : this.svg(p.icon))).join('');
+  },
 
   node(name) {
     const t = document.createElement('template');

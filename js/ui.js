@@ -143,8 +143,11 @@ const Calibration = (() => {
 // The level's goal in words. Short form for previews and the Forge.
 function goalText(level, theme, short = false) {
   if (level.objective !== 'rescue') return short ? 'Clear the sky' : 'Clear every orb from the sky';
-  return `Free ${short ? '' : 'all '}${level.spirits} ${theme.spirit.name} ${theme.spirit.glyph}`;
+  return `Free ${short ? '' : 'all '}${level.spirits} ${theme.spirit.name} ${famMark(theme)}`;
 }
+
+// A theme's familiar in a line of text (drawn by js/familiars.js).
+const famMark = theme => Icons.mark(theme.spirit.icon);
 
 function livesRow(p) {
   return el('p', { style: { fontSize: '1.35rem', letterSpacing: '2px' }, text: '💜'.repeat(p.lives) + '🖤'.repeat(CONFIG.MAX_LIVES - p.lives) });
@@ -964,7 +967,7 @@ function startLevel(level) {
     tokenGreat: boss || Math.random() < FESTIVAL_RULES.GREAT_CHANCE,
     tokenMult: Store.blessings(p, App.fest) > 0 ? 2 : 1,
   } : {};
-  App.game.start(level, { meterStart, holdIntro: true, powerups: Store.openPowerups(p), meter: Store.opens(p, 'meter'), ...fest });
+  App.game.start(level, { meterStart, holdIntro: true, hints: p.settings.hints, powerups: Store.openPowerups(p), meter: Store.opens(p, 'meter'), ...fest });
   Sky.setConstellation(App.current.mode === 'campaign' ? level.sign.id : null);
   renderPowerbar();
   renderSidePanels(level);
@@ -1148,9 +1151,9 @@ function updateHud(s) {
     star.classList.toggle('lit', lit);
   }
   const goal = $('hudGoal');
-  let text = s.objective === 'rescue' ? `${theme.spirit.glyph} ${s.spiritsLeft} to free` : `${s.orbsLeft} orbs left`;
+  let text = s.objective === 'rescue' ? `${famMark(theme)} ${s.spiritsLeft} to free` : `${s.orbsLeft} orbs left`;
   if (s.descendIn > 0 && s.descendIn <= 2) text = `Veil in ${s.descendIn}!`;
-  goal.textContent = text;
+  Icons.setText(goal, text);
   goal.classList.toggle('warn', (s.descendIn > 0 && s.descendIn <= 2) || s.shots <= 3);
   const tk = $('hudTokens');
   tk.hidden = !s.tokensTotal;
@@ -1261,7 +1264,7 @@ function winModal(result) {
   const lines = el('div', { class: 'stat-grid' }, [
     stat(U.fmtNum(result.popped), 'popped'),
     stat(U.fmtNum(result.dropped), 'dropped'),
-    result.freed ? stat(`${result.freed} ${theme.spirit.glyph}`, 'freed') : null,
+    result.freed ? stat(`${result.freed} ${famMark(theme)}`, 'freed') : null,
     result.bestCombo >= 2 ? stat(`×${result.bestCombo}`, 'best combo') : null,
     result.skillShots ? stat(`🎯 ${result.skillShots}`, 'skill shots') : null,
   ]);
@@ -1359,7 +1362,7 @@ function loseModal(result) {
   const why = result.reason === 'danger' ? 'The darkness reached your launcher!' : 'You ran out of casts…';
   const theme = getTheme(p.theme);
   const left = App.game.level.objective === 'rescue'
-    ? `Only ${result.spiritsLeft} ${result.spiritsLeft === 1 ? 'familiar' : theme.spirit.name} left to free ${theme.spirit.glyph}`
+    ? `Only ${result.spiritsLeft} ${result.spiritsLeft === 1 ? 'familiar' : theme.spirit.name} left to free ${famMark(theme)}`
     : `Only ${result.orbsLeft} ${result.orbsLeft === 1 ? 'orb' : 'orbs'} left!`;
   const extra = result.reason === 'danger' ? 'Banish the lowest rows and get 3 more casts' : `Get ${CONFIG.EXTRA_SHOTS} more casts`;
   // How far they got, as a bar, once it is far enough to be worth seeing.
@@ -1466,6 +1469,7 @@ function settingsList() {
     volume('🔊 Sounds', 'sound'),
     volume('🎵 Music', 'music'),
     row('📳 Vibration', 'haptics', v => { Haptics.enabled = v; }),
+    row('👆 Aiming hints', 'hints', v => { if (App.game) { App.game.hints = v; App.game.hint = null; App.game.idleT = 0; } }),
     Store.opens(p, 'festivals') ? row('❄️ Festival effects', 'festiveFx', v => Sky.setFestive(v ? festNow(p)?.overlay : null)) : null,
   ]);
 }
@@ -1702,7 +1706,7 @@ function levelPreview(n) {
   const goalLine = el('p'), factsLine = el('p', { class: 'muted' });
   const show = lvl => {
     drawPreview(preview, lvl, theme);
-    goalLine.textContent = `${goalText(lvl, theme, true)} · ${lvl.estimated ? '…' : lvl.shots} casts`;
+    Icons.setText(goalLine, `${goalText(lvl, theme, true)} · ${lvl.estimated ? '…' : lvl.shots} casts`);
     factsLine.textContent = [lvl.layout === 'reveal' ? 'Tall sky' : null, lvl.descendEvery ? 'Descending veil' : null, `${lvl.palette.length} colours`].filter(Boolean).join(' · ');
   };
   const quick = Levels.generate(params, { calibrate: false });
@@ -1785,7 +1789,7 @@ function renderForge() {
       onclick: () => { f[key] = id; Sound.click(); renderForge(); },
     }, desc ? [el('span', { class: 'choice-title', html: label }), el('span', { class: 'choice-desc', text: desc })] : label)));
   };
-  radio('forgeDifficulty', Object.values(DIFFICULTIES).map(d => [d.id, `<b>${d.icon}</b>${d.label}`, d.blurb]), 'difficulty');
+  radio('forgeDifficulty', Object.values(DIFFICULTIES).map(d => [d.id, `<b>${Icons.html(d.icon)}</b>${d.label}`, d.blurb]), 'difficulty');
   radio('forgeLayout', [['any', '✨ Surprise'], ['static', '🌌 Still sky'], ['reveal', '🗼 Tall sky']], 'layout');
   radio('forgeObjective', [['any', '✨ Surprise'], ['clear', '🧹 Clear all'], ['rescue', '🐾 Free familiars']], 'objective');
   const code = $('forgeCode');

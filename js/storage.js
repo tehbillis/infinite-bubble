@@ -70,6 +70,8 @@ const Store = {
     p.festivals ??= {}; // per festival and year, e.g. 'yule-2026': { tokens, reached, greeted }
     p.themesOwned ??= []; // festival themes kept for good
     p.settings.festiveFx ??= true;
+    p.settings.hints ??= true;
+    this.retireHints(p);
     // Grimoire records (js/grimoire.js). p.sigils stays null until the first check.
     p.stats.goldens ??= 0;
     p.stats.bestDrop ??= 0;
@@ -189,10 +191,19 @@ const Store = {
     const first = !prev;
     p.levels[n] = { stars: Math.max(stars, prev?.stars || 0), score: Math.max(score, prev?.score || 0) };
     if (n >= p.unlocked) p.unlocked = n + 1;
+    this.retireHints(p);
     p.stats.wins++;
     p.winStreak++;
     this.save();
     return { first, improved: !prev || stars > prev.stars, newBest: !prev || score > prev.score };
+  },
+
+  // Past the first 30 levels the aiming hints turn themselves off, once,
+  // quietly. A player who turns them back on keeps them.
+  retireHints(p) {
+    if (p.hintsRetired || p.unlocked <= CONFIG.HINTS_UNTIL) return;
+    p.hintsRetired = true;
+    p.settings.hints = false;
   },
 
   // ---- Lucky Streak: tier 0-3 from consecutive wins. ----

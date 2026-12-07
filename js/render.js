@@ -328,12 +328,7 @@ const Sprites = {
     } else if (key === 'spirit') {
       // A familiar keeps its own colours: the one living thing on the card.
       lacquer(theme.spirit.fill);
-      g.save();
-      g.font = `${Math.round(r * 1.0)}px ${EMOJI_FONT}`;
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.fillText(theme.spirit.glyph, cx, cy + r * 0.06);
-      g.restore();
+      Familiars.draw(g, theme.spirit.icon, cx, cy + r * 0.03, r * 1.66);
     } else if (key === 'prism') {
       // The Prism Orb, as its icon: a rainbow orb carrying a foil prism, its
       // far face in the seal colour.
