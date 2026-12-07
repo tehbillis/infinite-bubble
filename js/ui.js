@@ -53,9 +53,13 @@ function toast(msg) {
 // whatever opened it, so keyboard and screen-reader players keep their place.
 const ModalState = { opener: null, dismiss: null };
 
-function openModal({ title, body, actions = [], dismissable = true, onClose }) {
+// kicker: a line above the title. cls: a class for this one dialog's frame.
+function openModal({ title, body, actions = [], dismissable = true, onClose, kicker, cls }) {
   const active = document.activeElement;
   if (!$('modal').contains(active)) ModalState.opener = active && active !== document.body ? active : null;
+  $('modal').firstElementChild.className = `modal${cls ? ` ${cls}` : ''}`;
+  Icons.setText($('modalKicker'), kicker || '');
+  $('modalKicker').hidden = !kicker;
   Icons.setText($('modalTitle'), title);
   const b = $('modalBody');
   b.replaceChildren();
@@ -100,12 +104,13 @@ function bump(id) {
 }
 
 // Little icons fly from `from` into a counter (the stardust pill), which bumps
-// as they land. Positions are read now, so the source may re-render at once.
-function flyRewards(from, toId, icon = '✨', count = 7) {
+// as they land, near its left end (where its icon is) or, with `centre`, into
+// its middle. Positions are read now, so the source may re-render at once.
+function flyRewards(from, toId, icon = '✨', count = 7, centre = false) {
   const to = $(toId);
   if (!from?.isConnected || !to || to.closest('[hidden]') || U.reducedMotion() || !from.animate) return;
   const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
-  const x0 = a.left + a.width / 2, y0 = a.top + a.height / 2, x1 = b.left + 20, y1 = b.top + b.height / 2;
+  const x0 = a.left + a.width / 2, y0 = a.top + a.height / 2, x1 = b.left + (centre ? b.width / 2 : 20), y1 = b.top + b.height / 2;
   for (let i = 0; i < count; i++) {
     const s = el('span', { class: 'fly', 'aria-hidden': 'true', text: icon });
     document.body.append(s);
@@ -388,19 +393,42 @@ function lessonDemo(lesson) {
   return Lessons.demo(lesson.id, { theme: getTheme(App.player.theme), token: (Seasons.current() || Seasons.next())?.token });
 }
 
+// Something new, in a window of its own: a ribbon saying what kind of thing
+// it is, its picture in a gilded frame, and any powerups that come with it,
+// which fly down to the power bar when the player is ready. onOk runs after
+// the button; onClose after Escape or a tap outside.
+function lessonWindow(lesson, { label = 'Lovely ✦', onOk, onClose = onOk } = {}) {
+  const gift = lesson.gift ? el('span', { class: 'reward-chip lesson-gift', text: Lessons.giftText(lesson) }) : null;
+  Sound.powerup();
+  openModal({
+    kicker: `✦ ${Lessons.kicker(lesson)} ✦`,
+    cls: 'lesson-modal',
+    title: lesson.title,
+    body: el('div', { class: 'lesson' }, [
+      el('div', { class: 'lesson-stage' }, lessonDemo(lesson)),
+      el('p', { class: 'lesson-text', text: lesson.text }),
+      gift,
+    ]),
+    actions: [{
+      label, primary: true, keepOpen: true,
+      onClick: () => {
+        if (gift) flyRewards(gift, `power-${lesson.power}`, POWERUPS[lesson.power].icon, 4, true);
+        closeModal();
+        onOk?.();
+      },
+    }],
+    onClose,
+  });
+}
+
 // Something new has opened (festivals, the Star Forge): a little welcome.
 function homeLesson(lesson) {
   const p = App.player;
   if (p.tips[lesson.id]) return;
   Lessons.learn(p, lesson);
   Tuning.use(p, `lesson:${lesson.id}`);
-  Sound.powerup();
-  openModal({
-    title: lesson.title,
-    body: el('div', { class: 'lesson' }, [lessonDemo(lesson), el('p', { text: lesson.text })]),
-    actions: [{ label: lesson.id === 'forge' ? 'Visit the Forge ✦' : 'Lovely ✦', primary: true, onClick: () => { if (lesson.id === 'forge') openForge(); else renderHome(); } }],
-    onClose: () => renderHome(),
-  });
+  const forge = lesson.id === 'forge';
+  lessonWindow(lesson, { label: forge ? 'Visit the Forge ✦' : 'Lovely ✦', onOk: forge ? openForge : renderHome, onClose: renderHome });
 }
 
 // ---------- Wheel of the Year ----------
@@ -973,35 +1001,47 @@ function renderSidePanels(level) {
   );
 }
 
+// A level starts with anything new it brings, in a window of its own, then
+// the level card. The intro waits for both: its clock (a tall sky's pan) only
+// starts once the lesson is read.
 let introTimer;
 function showIntro(level) {
   const p = App.player;
-  const theme = getTheme(p.theme);
+  const g = App.game;
+  clearTimeout(introTimer);
+  $('introCard').hidden = true;
+  const lesson = Lessons.due(p, App.current.mode === 'campaign' ? App.current.n : 0, level);
+  if (!lesson) { showLevelCard(level); return; }
+  Lessons.learn(p, lesson);
+  Tuning.use(p, `lesson:${lesson.id}`);
+  if (lesson.gift) renderPowerbar();
+  let open = true;
+  g.introWait = true;
+  g.onIntroSkip = () => { if (open) { open = false; closeModal(); } }; // play started without it
+  const next = () => {
+    if (!open) return;
+    open = false;
+    if (App.screen !== 'gameScreen' || g.phase !== 'intro' || g.level !== level) return;
+    g.introWait = false;
+    showLevelCard(level);
+  };
+  lessonWindow(lesson, { onOk: next });
+}
+
+// The level card: the goal, and what hides in this sky. It stays up until the
+// player is ready.
+function showLevelCard(level) {
+  const p = App.player;
   const card = $('introCard');
-  const goal = goalText(level, theme);
   const n = App.current.mode === 'campaign' ? App.current.n : 0;
-  const lesson = Lessons.due(p, n, level);
   const children = [
     el('h3', { text: App.current.mode === 'campaign' ? `Level ${n}` : 'Star Forge' }),
     el('p', { text: level.title }),
-    el('p', { class: 'intro-goal', text: `${goal} in ${level.shots} casts` }),
+    el('p', { class: 'intro-goal', text: `${goalText(level, getTheme(p.theme))} in ${level.shots} casts` }),
   ];
   if (App.fest && App.game.tokensTotal) children.push(introFestival(App.fest, App.game));
   const tier = Store.opens(p, 'meter') ? Store.streakTier(p) : 0;
   if (tier) children.push(el('p', { class: 'intro-streak' }, [flamesEl(tier), ` Lucky Streak ×${p.winStreak}: ${['', 'Cosmic Meter ¼ full', 'Cosmic Meter ½ full', 'Cosmic Charge almost ready'][tier]}`]));
-  card.classList.toggle('has-lesson', !!lesson);
-  if (lesson) {
-    Lessons.learn(p, lesson);
-    Tuning.use(p, `lesson:${lesson.id}`);
-    if (lesson.gift) renderPowerbar();
-    children.push(el('div', { class: 'intro-tip lesson' }, [
-      lessonDemo(lesson),
-      el('b', { text: lesson.title }),
-      el('span', { text: lesson.text }),
-      lesson.gift ? el('span', { class: 'lesson-gift', text: Lessons.giftText(lesson) }) : null,
-    ]));
-  }
-  // The card stays up until the player is ready.
   children.push(el('button', { type: 'button', class: 'btn btn-primary intro-ok', onclick: () => { Sound.click(); App.game.dismissIntro(); } }, 'Got it ✦'));
   card.replaceChildren(...children);
   card.classList.remove('out');
@@ -1022,7 +1062,7 @@ function renderPowerbar() {
     const g = App.game;
     const active = (g.loaded === pu.id && !g.loadedFree) || (g.banked && g.banked.id === pu.id && !g.banked.free);
     return el('button', {
-      type: 'button', class: `power${count ? '' : ' empty'}${active ? ' active' : ''}`, 'aria-label': `${pu.name}: ${count} left`,
+      type: 'button', id: `power-${pu.id}`, class: `power${count ? '' : ' empty'}${active ? ' active' : ''}`, 'aria-label': `${pu.name}: ${count} left`,
       onclick: () => onPowerTap(pu.id),
     }, [
       el('span', { class: 'power-icon', text: pu.icon }),

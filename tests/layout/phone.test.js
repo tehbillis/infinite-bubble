@@ -7,6 +7,10 @@
 // or the power bar (fixed in fe968dd). The first case recreates that phone by
 // serving the stylesheet with 100dvh 48px taller than the window.
 //
+// Something new arrives in a window of its own before the level card (js/ui.js
+// showIntro): it must fit the window, hold the level's intro until it is read,
+// and send any powerups it gives down to the power bar.
+//
 // The last case checks the launcher: banking a powerup must bring up the orb
 // pictured in the "next" slot, not the one the powerup had covered.
 //
@@ -25,7 +29,7 @@ let browser;
 test.before(async () => { browser = await chromium.launch(); });
 test.after(async () => { await browser?.close(); });
 
-async function openGame({ width, height, phone, tallDvh = 0 }) {
+async function openGame({ width, height, phone, tallDvh = 0, unlocked = 7 }) {
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: phone ? 2.75 : 1, isMobile: phone, hasTouch: phone, serviceWorkers: 'block' });
   const page = await context.newPage();
   const errors = [];
@@ -42,13 +46,13 @@ async function openGame({ width, height, phone, tallDvh = 0 }) {
   await page.goto('http://game.test/');
   await page.waitForFunction(() => typeof App !== 'undefined' && App.screen === 'playersScreen');
   // A player partway through the first chapter.
-  await page.evaluate(() => {
+  await page.evaluate(at => {
     const p = Store.addPlayer('Tester', 'leo');
-    p.unlocked = 7;
-    for (let n = 1; n < 7; n++) p.levels[n] = { stars: 2, score: 1000 };
+    p.unlocked = at;
+    for (let n = 1; n < at; n++) p.levels[n] = { stars: 2, score: 1000 };
     Store.save();
     selectPlayer(p);
-  });
+  }, unlocked);
   return { page, context, errors };
 }
 
@@ -66,12 +70,30 @@ async function assertOnScreen(page, step) {
   assert.ok(at.barBottom <= at.height + 0.5, `${step}: the power bar ends ${at.barBottom - at.height}px below the window`);
 }
 
+// A level that brings something new shows it first, in a window that fits the
+// screen with its button in view. Read it: the level card follows.
+async function readLesson(page, step) {
+  await page.waitForSelector('#modal .lesson-modal', { state: 'visible' });
+  const at = await page.evaluate(() => {
+    const box = s => document.querySelector(s).getBoundingClientRect();
+    return { modal: box('#modal .modal'), ok: box('#modalActions .btn-primary'), card: !document.getElementById('introCard').hidden, height: innerHeight, width: innerWidth };
+  });
+  assert.ok(at.modal.top >= 0 && at.modal.bottom <= at.height + 0.5 && at.modal.right <= at.width + 0.5, `${step}: the lesson window is outside the screen`);
+  assert.ok(at.ok.bottom <= at.modal.bottom, `${step}: the lesson's button is scrolled out of view`);
+  assert.equal(at.card, false, `${step}: the level card is up behind the lesson`);
+  await page.click('#modalActions .btn-primary');
+  await page.waitForSelector('#introCard', { state: 'visible' });
+  assert.equal(await page.evaluate(() => document.getElementById('modal').hidden), true, `${step}: the lesson window stayed open`);
+}
+
 async function playThrough(size) {
   const { page, context, errors } = await openGame(size);
   try {
-    // Home -> Play.
+    // Home -> Play. Level 7 for this player brings a lesson (golden orbs,
+    // skill shots and combos are all still to come), and so does the next start.
     await page.click('.btn-play', { force: true }); // force: its glow pulses, so it is never "stable"
     await toScreen(page, 'gameScreen');
+    await readLesson(page, 'level started from Home');
     await assertOnScreen(page, 'level started from Home');
     await page.evaluate(() => goHome());
 
@@ -81,6 +103,7 @@ async function playThrough(size) {
     await page.click('.node.current', { force: true });
     await page.click('#modalActions .btn-primary');
     await toScreen(page, 'gameScreen');
+    await readLesson(page, 'level started from the Star Map');
     await assertOnScreen(page, 'level started from the Star Map');
 
     // Pause -> Resume.
@@ -99,6 +122,40 @@ test('phone whose 100dvh includes the navigation bar', () => playThrough({ width
 test('phone', () => playThrough({ width: 393, height: 851, phone: true }));
 test('small phone', () => playThrough({ width: 360, height: 640, phone: true }));
 test('desktop', () => playThrough({ width: 1280, height: 800, phone: false }));
+
+test('a new powerup: its own window first, the level waits, and the gift flies to the bar', async () => {
+  // Level 4 opens the Moon Bomb, with two to try.
+  const { page, context, errors } = await openGame({ width: 360, height: 640, phone: true, unlocked: 4 });
+  try {
+    await page.click('.btn-play', { force: true });
+    await toScreen(page, 'gameScreen');
+    await page.waitForSelector('#modal .lesson-modal', { state: 'visible' });
+    await page.waitForTimeout(400);
+    const during = await page.evaluate(() => ({
+      kicker: document.getElementById('modalKicker').textContent,
+      title: document.getElementById('modalTitle').textContent,
+      gift: document.querySelector('#modalBody .lesson-gift')?.textContent,
+      demo: !!document.querySelector('#modalBody .lesson-stage canvas'),
+      phase: App.game.phase,
+      clock: App.game.introT,
+      bombs: App.player.powerups.bomb,
+    }));
+    assert.match(during.kicker, /New powerup/);
+    assert.match(during.title, /Moon Bomb/);
+    assert.match(during.gift, /2 Moon Bombs to try/);
+    assert.equal(during.demo, true, 'the lesson has its picture');
+    assert.deepEqual([during.phase, during.clock], ['intro', 0], 'the intro waits while the lesson is up');
+    assert.ok(during.bombs >= 2, 'the gift is given when the lesson shows');
+
+    await readLesson(page, 'the Moon Bomb');
+    await page.waitForFunction(() => document.getElementById('power-bomb')?.classList.contains('bump'));
+    await page.click('.intro-ok');
+    await page.waitForFunction(() => App.game.phase === 'aim');
+    assert.deepEqual(errors, [], 'script errors on the page');
+  } finally {
+    await context.close();
+  }
+});
 
 test('banking a powerup brings up the orb pictured in the next slot', async () => {
   const { page, context, errors } = await openGame({ width: 393, height: 851, phone: true });
