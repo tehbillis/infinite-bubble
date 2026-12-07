@@ -22,7 +22,7 @@ Installed copies update themselves: when a new version is live, a "New version r
 
 ## What's in it
 
-- **A gentle pace.** Things arrive one at a time, each with a little looping picture drawn by the game's own orb code (js/lessons.js), and How to Play shows only what a player has met so far:
+- **A gentle pace.** Things arrive one at a time, each in a window of its own before the level card, with a ribbon saying what kind of thing is new and a little looping picture drawn by the game's own orb code (js/lessons.js). How to Play shows only what a player has met so far:
 
   | Level | What arrives |
   | --- | --- |

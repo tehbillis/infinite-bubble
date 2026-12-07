@@ -444,8 +444,6 @@ h1, h2, h3, p { margin: 0; }
 .intro-card h3 { font-family: var(--display); font-weight: 400; color: var(--foil); font-size: 1.6rem; margin-bottom: 6px; }
 .intro-card p { color: var(--text); line-height: 1.4; }
 .intro-card .intro-goal { margin-top: 10px; font-size: 1.05rem; }
-.intro-card .intro-tip { margin-top: 12px; padding-top: 12px; border-top: 2px solid var(--rule); color: var(--muted); font-size: 0.92rem; }
-.intro-card .intro-tip b { color: var(--foil); display: block; margin-bottom: 4px; }
 .intro-card .intro-ok { pointer-events: auto; margin-top: 16px; min-width: 140px; }
 .button-row .btn.btn-quiet { flex: 1 1 100px; padding-top: 8px; padding-bottom: 8px; font-size: 0.9rem; opacity: 0.85; }
 @keyframes introIn { from { opacity: 0; transform: translate(-50%, -30%) scale(0.8); } }
@@ -864,13 +862,37 @@ h1, h2, h3, p { margin: 0; }
   display: block; width: 100%; max-width: 260px; aspect-ratio: 260 / 172; margin: 0 auto 10px;
   border-radius: 14px; border: 2px solid var(--rule); background: var(--card);
 }
-.intro-card.has-lesson { top: 50%; max-height: calc(100dvh - 24px); overflow-y: auto; }
-.intro-card .lesson { display: flex; flex-direction: column; gap: 4px; }
-.intro-card .lesson .lesson-demo { max-width: 220px; margin-bottom: 6px; }
-.intro-card .lesson b { margin-bottom: 0; }
-.lesson-gift { color: var(--foil); font-weight: 700; margin-top: 4px; }
 .modal-body .lesson { text-align: center; }
 .modal-body .lesson p { margin-top: 4px; }
+
+/* A lesson's own window, before the level card: something new, so it is
+   dressed up. A seal ribbon says what kind of thing it is, and its picture
+   sits in a gilded frame, glowing, with a star twinkling at two corners. */
+.modal-kicker {
+  display: inline-flex; align-items: center; gap: 7px; margin: 2px 0 12px; padding: 5px 14px 6px;
+  font-family: var(--display); font-size: 1rem; line-height: 1.1; letter-spacing: 0.05em; color: var(--text);
+  background: var(--seal); border: 2px solid var(--foil); border-radius: 6px; box-shadow: 0 3px 0 var(--jet);
+  animation: kickerIn 0.55s 0.2s cubic-bezier(.2, .9, .3, 1.6) backwards;
+}
+@keyframes kickerIn { from { opacity: 0; transform: scale(0.4) rotate(-6deg); } }
+.lesson-modal .modal-title { font-size: 1.65rem; line-height: 1.15; }
+.lesson-modal .lesson { display: flex; flex-direction: column; align-items: center; }
+.lesson-stage { position: relative; width: min(280px, 100% - 30px); margin: 8px auto 16px; }
+.lesson-stage .lesson-demo {
+  max-width: none; margin: 0; border: 2.5px solid var(--foil); border-radius: 10px;
+  box-shadow: 0 0 0 3px var(--card), 0 0 0 4.5px var(--foil2), 0 0 22px color-mix(in srgb, var(--foil) 38%, transparent);
+}
+.lesson-stage::before, .lesson-stage::after {
+  content: ''; position: absolute; z-index: 1; width: 20px; height: 20px; pointer-events: none;
+  background: var(--star) no-repeat center / contain;
+  animation: lessonTwinkle 2.4s ease-in-out infinite;
+}
+.lesson-stage::before { top: -12px; right: -12px; }
+.lesson-stage::after { bottom: -10px; left: -10px; width: 15px; height: 15px; animation-delay: -1.2s; }
+@keyframes lessonTwinkle { 50% { opacity: 0.3; transform: scale(0.55) rotate(45deg); } }
+.lesson-modal .lesson .lesson-text { margin-top: 0; font-size: 1.05rem; }
+.reward-chip.lesson-gift { margin-top: 14px; color: var(--foil); box-shadow: inset 0 0 0 2px var(--foil2); animation-delay: 0.45s; }
+.power.bump { animation: bump 0.5s; }
 
 .howto { display: flex; flex-direction: column; gap: 18px; text-align: left; }
 .howto-group h4 { font-family: var(--display); font-weight: 400; color: var(--foil); font-size: 1.25rem; margin-bottom: 8px; }

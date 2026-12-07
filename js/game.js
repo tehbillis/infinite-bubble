@@ -97,6 +97,7 @@ class Game {
     this.phase = 'intro';
     this.introT = 0;
     this.introHold = !!opts.holdIntro; // wait for "Got it" before play starts
+    this.introWait = false; // a lesson is up first: the intro's clock waits for it
     this.introLen = level.layout === 'reveal' ? 2.6 : 1.4;
     this.current = this.makeShot();
     this.next = this.makeShot();
@@ -120,6 +121,7 @@ class Game {
   dismissIntro() {
     if (this.phase !== 'intro') return;
     this.introHold = false;
+    this.introWait = false;
     this.introT = Math.max(this.introT, this.introLen - 0.25);
     this.onIntroSkip?.();
   }
@@ -1030,7 +1032,7 @@ class Game {
     if (this.phase === 'aim' || this.phase === 'fly' || this.phase === 'settle') this.playT += dt;
     const target = this.targetScroll();
     if (this.phase === 'intro') {
-      this.introT += dt;
+      if (!this.introWait) this.introT += dt;
       // Reveal levels: pan from the top of the tower down to the play area.
       if (this.level.layout === 'reveal') {
         const k = U.clamp((this.introT - 0.6) / (this.introLen - 0.8), 0, 1);

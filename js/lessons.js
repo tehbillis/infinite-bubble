@@ -1,18 +1,21 @@
 'use strict';
 // Lessons: each part of the game is introduced on its own, as a player
 // reaches it, with a little looping picture drawn by the game's own orb code
-// (so it always looks like the real thing). A level's intro card shows the
-// lesson that is due, one at a time: any other waits for the next level. How
-// to Play lists every lesson the player has met. Seen lessons are kept in
-// p.tips, under the ids of the one-line tips they replace.
+// (so it always looks like the real thing). The lesson due on a level gets a
+// window of its own before the level's intro card, one at a time: any other
+// waits for the next level. How to Play lists every lesson the player has met.
+// Seen lessons are kept in p.tips, under the ids of the one-line tips they
+// replace.
 
+// kicker: the ribbon above a lesson's title, saying what kind of thing is new
+// (a lesson may have its own).
 const LESSON_GROUPS = [
-  { id: 'basics', title: 'Casting' },
-  { id: 'sky', title: 'Skies and familiars' },
-  { id: 'meter', title: 'The Cosmic Meter' },
-  { id: 'powerups', title: 'Powerups' },
-  { id: 'orbs', title: 'Special orbs' },
-  { id: 'world', title: 'As you go' },
+  { id: 'basics', title: 'Casting', kicker: 'Stargazer’s tip' },
+  { id: 'sky', title: 'Skies and familiars', kicker: 'New in the sky' },
+  { id: 'meter', title: 'The Cosmic Meter', kicker: 'New power' },
+  { id: 'powerups', title: 'Powerups', kicker: 'New powerup' },
+  { id: 'orbs', title: 'Special orbs', kicker: 'New orb' },
+  { id: 'world', title: 'As you go', kicker: 'Newly opened' },
 ];
 
 const skyHas = (level, test) => !!level?.board?.count(test);
@@ -39,11 +42,11 @@ const LESSONS = [
   { id: 'shift', group: 'orbs', title: 'Shifting orbs', text: 'An orb with a rainbow halo changes colour after every cast. Catch it on the right one!', at: (n, l) => skyHas(l, o => o.shift) },
   { id: 'timer', group: 'orbs', title: 'Hourglass orbs', text: 'Pop or drop an hourglass orb before its sand runs out for +3 casts. Wait too long and it turns to stone.', at: (n, l) => skyHas(l, o => o.timer) },
   { id: 'hex', group: 'orbs', title: 'Hex orbs', text: 'An orb with a watching eye is cursed. Land beside it without popping anything and your next orb changes colour.', at: (n, l) => skyHas(l, o => o.hex) },
-  { id: 'cauldron', group: 'orbs', title: 'Cauldrons', text: 'Every pop beside a cauldron fills it. After three it boils over and gives you a free Prism Orb.', at: (n, l) => skyHas(l, o => o.kind === 'cauldron') },
-  { id: 'mirror', group: 'orbs', title: 'Lunar mirrors', text: 'Casts glance off silver mirrors. Use them to reach orbs you can’t hit straight on; the aim guide shows the bounce.', at: (n, l) => skyHas(l, o => o.kind === 'mirror') },
-  { id: 'shade', group: 'orbs', title: 'Nightshade', text: 'Nightshade creeps into a neighbouring orb every few casts. Pop orbs right beside it to make it wither.', at: (n, l) => skyHas(l, o => o.kind === 'shade') },
+  { id: 'cauldron', group: 'orbs', kicker: 'New in the sky', title: 'Cauldrons', text: 'Every pop beside a cauldron fills it. After three it boils over and gives you a free Prism Orb.', at: (n, l) => skyHas(l, o => o.kind === 'cauldron') },
+  { id: 'mirror', group: 'orbs', kicker: 'New in the sky', title: 'Lunar mirrors', text: 'Casts glance off silver mirrors. Use them to reach orbs you can’t hit straight on; the aim guide shows the bounce.', at: (n, l) => skyHas(l, o => o.kind === 'mirror') },
+  { id: 'shade', group: 'orbs', kicker: 'New in the sky', title: 'Nightshade', text: 'Nightshade creeps into a neighbouring orb every few casts. Pop orbs right beside it to make it wither.', at: (n, l) => skyHas(l, o => o.kind === 'shade') },
   { id: 'wander', group: 'orbs', title: 'Wandering orbs', text: 'Orbs with bat wings hop to a new spot after every cast. Aim where they will be!', at: (n, l) => skyHas(l, o => o.wander) },
-  { id: 'eclipse', group: 'orbs', title: 'Eclipse', text: 'Every few casts the sky goes dark and your aim guide shrinks. Pop or drop the glowing sun orb to bring back the light.', at: (n, l) => l.eclipseEvery > 0 },
+  { id: 'eclipse', group: 'orbs', kicker: 'New in the sky', title: 'Eclipse', text: 'Every few casts the sky goes dark and your aim guide shrinks. Pop or drop the glowing sun orb to bring back the light.', at: (n, l) => l.eclipseEvery > 0 },
 
   // The skies themselves, on the first level that has each.
   { id: 'rescue', group: 'sky', title: 'Free the familiars', text: 'Familiars are trapped in the sky. Pop the orbs holding them up and they float free, home at last.', at: (n, l) => l.objective === 'rescue' },
@@ -96,6 +99,8 @@ const Lessons = {
   },
 
   known(p) { return LESSONS.filter(l => p.tips[l.id]); },
+
+  kicker: l => l.kicker || LESSON_GROUPS.find(gr => gr.id === l.group).kicker,
 
   giftText(l) {
     if (!l.gift) return '';
