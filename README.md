@@ -172,7 +172,7 @@ The upload logs in with three repository secrets (**Settings → Secrets and var
 | Secret | Value |
 | --- | --- |
 | `FTP_SERVER` | The hosting server's own name, `premium267-4.web-hosting.com`. Its certificate is for `*.web-hosting.com`, so `ftp.williamgreen.dev` fails the TLS check |
-| `FTP_USERNAME` | An FTP account whose folder is the subdomain's folder, e.g. `deploy@williamgreen.dev` |
+| `FTP_USERNAME` | `deploy@infinitebubble.williamgreen.dev`, an FTP account whose folder is the subdomain's own folder (its Path ends in `infinitebubble.williamgreen.dev`, with no folder after it) |
 | `FTP_PASSWORD` | That account's password |
 
 The upload keeps a record of what it sent (`.ftp-deploy-sync-state.json`, refused to visitors), so later uploads only send changes and delete files that left the game. It leaves alone anything else in the folder, such as `cgi-bin`.
