@@ -320,6 +320,7 @@ function selectPlayer(p) {
   Store.data.lastPlayer = p.id;
   Store.save();
   Tuning.use(p, 'session');
+  Tuning.use(p, `site:${Race.site() || 'other'}`);
   Tuning.snapshot(p);
   applyPlayerSettings();
   goHome();

@@ -4,6 +4,8 @@
 // tools/race-smoke.js.)
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
 const { load, LOGIC } = require('../../tools/load');
 
 let saves = 0;
@@ -108,4 +110,25 @@ test('Together: a goal of familiars that grows with the group, and one chest a w
   assert.equal(saves, 1);
   assert.equal(Race.chestReady(p, [there]), false, 'claimed for this week, whichever group got there');
   assert.equal(Race.claimChest(p), false);
+});
+
+test('only the published copies use the server, each under its own name for tuning data', () => {
+  const at = origin => load([...LOGIC, 'tuning.js', 'race.js'], { globals: { Store, window: { addEventListener() {} }, location: { origin } } }).Race;
+  const homes = { 'https://tehbillis.github.io': 'github_pages', 'https://infinitebubble.williamgreen.dev': 'williamgreen_dev' };
+  assert.deepEqual({ ...RACE.HOMES }, homes);
+  for (const [origin, name] of Object.entries(homes)) {
+    assert.equal(at(origin).site(), name, origin);
+    assert.equal(at(origin).api(), RACE.API, origin);
+  }
+  for (const origin of ['http://localhost:8000', 'https://williamgreen.dev', 'https://tehbillis.github.io.example', 'null', 'constructor']) {
+    assert.deepEqual([at(origin).site(), at(origin).api()], ['', ''], origin);
+  }
+  // A tuning count is named site:<name>, which the server takes as [a-z0-9_]{1,24}.
+  for (const name of Object.values(homes)) assert.match(name, /^[a-z0-9_]{1,24}$/);
+});
+
+test('the server\'s settings template lets in every published copy', () => {
+  const sample = fs.readFileSync(path.join(__dirname, '..', '..', 'server', 'ib-race-config.sample.php'), 'utf8');
+  const origins = [...sample.match(/'origins' => \[([\s\S]*?)\]/)[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
+  for (const home of Object.keys(RACE.HOMES)) assert.ok(origins.includes(home), `${home} in ${origins}`);
 });

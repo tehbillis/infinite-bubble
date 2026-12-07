@@ -2,16 +2,19 @@
 // Checks a Star Race server from end to end: every call, the group rules and
 // the CORS header the game needs.
 //
-//   node tools/race-smoke.js https://race.example.com/ [https://NAME.github.io]
+//   node tools/race-smoke.js https://race.example.com/ [game address ...]
 //
-// The second address is the game's, which the server must allow (it is in
-// 'origins' in ib-race-config.php). Three test players are made, kept off the
+// The game addresses are where the game is served, which the server must allow
+// (they are in 'origins' in ib-race-config.php). Without any, the published
+// ones are checked. Three test players are made, kept off the
 // global board, and deleted at the end along with their group; the test's
 // anonymous tuning data is deleted too.
 
-const [base, origin = 'https://tehbillis.github.io'] = process.argv.slice(2);
+const [base, ...games] = process.argv.slice(2);
+const origins = games.length ? games : ['https://tehbillis.github.io', 'https://infinitebubble.williamgreen.dev'];
+const origin = origins[0];
 if (!base) {
-  console.error('Usage: node tools/race-smoke.js <race server address> [game address]');
+  console.error('Usage: node tools/race-smoke.js <race server address> [game address ...]');
   process.exit(2);
 }
 
@@ -42,7 +45,10 @@ async function call(route, body = {}, who = null, headers = {}) {
       : ping.data.error === 'database' ? '  The database login in ib-race-config.php is wrong, or schema.sql was not imported.' : '');
     process.exit(1);
   }
-  check(ping.headers.get('access-control-allow-origin') === origin, `the game's address ${origin} is allowed (CORS)`);
+  for (const game of origins) {
+    const r = game === origin ? ping : await call('ping', {}, null, { Origin: game });
+    check(r.headers.get('access-control-allow-origin') === game, `the game's address ${game} is allowed (CORS)`);
+  }
   const stranger = await call('ping', {}, null, { Origin: 'https://not-the-game.example' });
   check(!stranger.headers.get('access-control-allow-origin'), 'other web addresses are not allowed');
   const week = ping.data.week;

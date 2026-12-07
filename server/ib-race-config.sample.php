@@ -13,11 +13,13 @@ return [
   'db_user' => 'CPANELUSER_race',
   'db_pass' => 'the password you set for that database user',
 
-  // The web addresses allowed to call the race: where the game is served.
-  // A GitHub Pages address is just https://NAME.github.io (no folder, no
-  // trailing slash). Add http://localhost:8000 to test a local copy.
+  // The web addresses allowed to call the race: where the game is served
+  // (RACE.HOMES in js/race.js). A GitHub Pages address is just
+  // https://NAME.github.io (no folder, no trailing slash). Add
+  // http://localhost:8000 to test a local copy.
   'origins' => [
     'https://tehbillis.github.io',
+    'https://infinitebubble.williamgreen.dev',
     'http://localhost:8000',
   ],
 

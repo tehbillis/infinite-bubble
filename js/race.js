@@ -21,9 +21,14 @@ const RACE = {
   // The server (server/ in this repository). Empty: no race.
   API: 'https://infinitebubbleapi.williamgreen.dev/',
   // Only the published game uses it, so test runs and local copies never add
-  // to the real boards or tuning data. A test can point the game at a server
-  // of its own with window.IB_RACE_API (or '' for none).
-  HOME: 'https://tehbillis.github.io',
+  // to the real boards or tuning data. Both addresses share one server, so
+  // players race together and their numbers add up wherever they play. The
+  // name is how tuning data tells the two apart. A test can point the game at
+  // a server of its own with window.IB_RACE_API (or '' for none).
+  HOMES: {
+    'https://tehbillis.github.io': 'github_pages',
+    'https://infinitebubble.williamgreen.dev': 'williamgreen_dev',
+  },
   TIMEOUT_MS: 6000,
   RECHECK_MS: 2 * 60 * 1000, // after the server didn't answer, try again this much later
   FRESH_MS: 60 * 1000, // boards fetched this recently are shown as they are
@@ -52,7 +57,11 @@ const Race = {
   api() {
     if (typeof window === 'undefined') return '';
     if (window.IB_RACE_API !== undefined) return window.IB_RACE_API;
-    return location.origin === RACE.HOME ? RACE.API : '';
+    return this.site() ? RACE.API : '';
+  },
+  // Which published copy of the game this is ('' for any other).
+  site() {
+    return (typeof location !== 'undefined' && Object.hasOwn(RACE.HOMES, location.origin)) ? RACE.HOMES[location.origin] : '';
   },
   available() { return this.state === 'online'; },
   joined(p) { return !!(p && p.race && p.race.id && p.race.key); },
