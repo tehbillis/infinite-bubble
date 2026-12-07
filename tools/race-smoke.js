@@ -6,8 +6,8 @@
 //
 // The second address is the game's, which the server must allow (it is in
 // 'origins' in ib-race-config.php). Three test players are made, kept off the
-// global board, and deleted at the end along with their group and their
-// level records.
+// global board, and deleted at the end along with their group; the test's
+// anonymous tuning data is deleted too.
 
 const [base, origin = 'https://tehbillis.github.io'] = process.argv.slice(2);
 if (!base) {
@@ -54,6 +54,7 @@ async function call(route, body = {}, who = null, headers = {}) {
     return r.data;
   };
   const a = await join('Smoke Owner'), b = await join('Smoke Friend'), c = await join('Smoke Third');
+  let tuner = null; // the test's anonymous tuning player, once made
   try {
     check((await call('join', { name: '<script>', sign: 'leo' })).data.error === 'bad_name', 'a name with symbols is refused');
     check((await call('card', { week, stars: 5 }, { id: a.id, key: 'f'.repeat(48) })).status === 401, 'a wrong key is refused');
@@ -107,26 +108,42 @@ async function call(route, body = {}, who = null, headers = {}) {
     check(bd && !bd.stars.top.some(r => r.id === a.id) && bd.stars.you.rank === null && bd.stars.you.value === 9, 'a player off the global board isn\'t listed, but sees their own numbers');
     check(bd && bd.totals.racers >= 2, `this week's totals count every racer (${bd && bd.totals.racers} this week)`);
 
-    // Level records, for balancing the levels.
-    const play = (k, more = {}) => ({
-      k, at: Date.now(), tz: new Date().getTimezoneOffset(), mode: 'campaign', level: 12, code: '', difficulty: '',
+    // Tuning data, sent anonymously: a test player made up here, deleted at the end.
+    const anon = `SmokeTest${Math.random().toString(36).slice(2, 9).padEnd(7, '0')}`;
+    tuner = anon;
+    const today = new Date();
+    const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const attempt = (k, more = {}) => ({
+      a: anon, k, at: Date.now(), tz: today.getTimezoneOffset(), v: 'v0', mode: 'campaign', level: 12, code: '', difficulty: '',
       layout: 'static', objective: 'clear', ended: 'shots', replay: false, stars: 0, score: 1200,
       allowed: 24, used: 24, left: 0, orbsLeft: 7, familiarsLeft: 0, continues: 0, powerups: 1, secs: 95, ...more,
     });
     const forge = { mode: 'forge', level: 0, code: 'K7Q2M', difficulty: 'mystic', layout: 'reveal', objective: 'rescue', ended: 'won', stars: 2, left: 5, orbsLeft: 0 };
-    const took = await call('plays', { plays: [play('SmokePlay1'), play('SmokePlay2', forge)] }, a);
-    check(took.data.saved === 2 && took.data.skipped === 0, `level records are taken (${JSON.stringify(took.data)})`);
-    const again = await call('plays', { plays: [play('SmokePlay1', { ended: 'won', stars: 3, continues: 1, used: 27, left: 2 })] }, a);
-    check(again.data.saved === 1, 'a continued attempt sends its record again, to replace the first');
-    const odd = await call('plays', { plays: [play('SmokePlay3', { at: Date.now() - 90 * 86400000 }), play('SmokePlay4', { mode: 'arcade' }), play('SmokePlay5')] }, a);
-    check(odd.data.saved === 1 && odd.data.skipped === 2, 'odd records (too old, unknown mode) are skipped and the rest kept');
-    check((await call('plays', { plays: Array.from({ length: 51 }, (_, i) => play(`SmokeBig${String(i).padStart(2, '0')}`)) }, a)).data.error === 'bad_plays', 'too many records at once are refused');
-    check((await call('plays', { plays: [play('SmokePlay6')] }, { id: a.id, key: 'f'.repeat(48) })).status === 401, 'records need the player\'s key');
+    const counts = [
+      { a: anon, day, kind: 'earn', what: 'win:campaign', total: 120, times: 4 },
+      { a: anon, day, kind: 'spend', what: 'powerup:comet', total: 60, times: 1 },
+      { a: anon, day, kind: 'use', what: 'screen:shop', total: 2, times: 2 },
+    ];
+    const snapshot = { a: anon, level: 12, stars: 30, dust: 340, powerups: 3, device: 'Smoke test', installed: false, v: 'v0' };
+    const error = { a: anon, msg: 'Smoke test error', src: 'js/smoke.js:1:1', stack: 'at smoke', screen: 'homeScreen', device: 'Smoke test', v: 'v0', n: 2 };
+    const took = await call('tune', { attempts: [attempt('SmokePlay1'), attempt('SmokePlay2', forge)], counts, snapshots: [snapshot], errors: [error] });
+    check(JSON.stringify(took.data.saved) === JSON.stringify({ attempts: 2, counts: 3, errors: 1, snapshots: 1 }), `tuning data is taken without a racer's key (${JSON.stringify(took.data)})`);
+    const again = await call('tune', { attempts: [attempt('SmokePlay1', { ended: 'won', stars: 3, continues: 1, used: 27, left: 2 })], counts: [{ ...counts[0], total: 150, times: 5 }] });
+    check(again.data.saved?.attempts === 1 && again.data.saved?.counts === 1, 'a continued attempt and a day\'s new totals replace what was sent before');
+    const odd = await call('tune', {
+      attempts: [attempt('SmokePlay3', { at: Date.now() - 90 * 86400000 }), attempt('SmokePlay4', { mode: 'arcade' }), attempt('SmokePlay5')],
+      counts: [{ ...counts[0], kind: 'steal' }, { ...counts[0], what: 'DROP TABLE' }, { ...counts[0], day: '2001-01-01' }],
+      errors: [{ ...error, msg: '' }],
+    });
+    check(odd.data.saved?.attempts === 1 && odd.data.saved?.counts === 0 && odd.data.saved?.errors === 0, 'odd records (too old, unknown kinds, empty) are skipped and the rest kept');
+    check((await call('tune', { attempts: Array.from({ length: 51 }, (_, i) => attempt(`SmokeBig${String(i).padStart(2, '0')}`)) })).data.error === 'bad_tuning', 'too many records at once are refused');
+    check((await call('card', { week, stars: 9, anon }, a)).data.ok, 'a racer\'s card links their tuning data to their name');
 
     check((await call('group_delete', { week, group: g.id }, a)).data.groups?.length === 0, 'the owner deletes the group');
   } finally {
     for (const who of [a, b, c]) if (who?.id) await call('forget', {}, who);
     check((await call('groups', { week }, a)).status === 401, 'leaving the race deletes the player');
+    if (tuner) check((await call('tune_forget', { a: tuner })).data.ok, 'the test\'s tuning data is deleted');
   }
   console.log(failures ? `\n${failures} check(s) failed.` : '\nAll checks passed.');
   process.exit(failures ? 1 : 0);

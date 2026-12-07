@@ -76,14 +76,42 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   PRIMARY KEY (bucket, window_start)
 ) ENGINE=InnoDB DEFAULT CHARSET=ascii;
 
--- Level records, for balancing the levels: one row for each attempt at a
--- level (won, lost or quit) by a racer, sent by their phone. A lost level
--- that's continued updates its row. Leaving the race deletes a racer's rows.
-CREATE TABLE IF NOT EXISTS plays (
+-- ---------- Tuning data (js/tuning.js) ----------
+-- How the game really plays, to balance and fix it, from every phone that
+-- has it on (Settings). Anonymous: a player is a random id made on their
+-- phone. A racer's id is linked to their race name while they race; when
+-- they leave the race the link goes and the numbers stay, without a name.
+-- To delete everything from one player, delete their row in players.
+
+-- An early draft's table (never used): gone.
+DROP TABLE IF EXISTS plays;
+
+-- One row per player, with their progress when last seen.
+CREATE TABLE IF NOT EXISTS players (
+  anon CHAR(16) NOT NULL, -- the random id
+  racer_id INT UNSIGNED NULL, -- their Star Race name, while they race
+  first_seen DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_seen DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  level INT UNSIGNED NOT NULL DEFAULT 1, -- furthest level open on the Star Map
+  stars INT UNSIGNED NOT NULL DEFAULT 0,
+  stardust INT UNSIGNED NOT NULL DEFAULT 0, -- held
+  powerups SMALLINT UNSIGNED NOT NULL DEFAULT 0, -- held
+  device VARCHAR(40) NOT NULL DEFAULT '', -- e.g. 'Android · Chrome 131 · phone'
+  installed TINYINT(1) NOT NULL DEFAULT 0, -- playing from the installed app
+  version VARCHAR(12) NOT NULL DEFAULT '', -- the game's release
+  PRIMARY KEY (anon),
+  KEY racer (racer_id),
+  CONSTRAINT players_racer FOREIGN KEY (racer_id) REFERENCES racers (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- One row for each attempt at a level: won, lost or quit. A lost level
+-- that's continued updates its row.
+CREATE TABLE IF NOT EXISTS attempts (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  racer_id INT UNSIGNED NOT NULL,
-  play_key CHAR(10) NOT NULL, -- the attempt, as the phone named it
+  anon CHAR(16) NOT NULL,
+  attempt_key CHAR(10) NOT NULL, -- the attempt, as the phone named it
   played_at DATETIME NOT NULL, -- when it ended, by the player's own clock
+  version VARCHAR(12) NOT NULL,
   mode VARCHAR(8) NOT NULL, -- campaign | forge
   level INT UNSIGNED NULL, -- campaign: the level number
   code VARCHAR(8) NULL, -- forge: the cosmic code
@@ -104,25 +132,67 @@ CREATE TABLE IF NOT EXISTS plays (
   seconds MEDIUMINT UNSIGNED NOT NULL, -- time spent playing (not paused or watching)
   received_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  UNIQUE KEY attempt (racer_id, play_key),
+  UNIQUE KEY attempt (anon, attempt_key),
   KEY campaign (mode, level),
   KEY played (played_at),
-  CONSTRAINT plays_racer FOREIGN KEY (racer_id) REFERENCES racers (id) ON DELETE CASCADE
+  CONSTRAINT attempts_player FOREIGN KEY (anon) REFERENCES players (anon) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Views for reading the level records: in phpMyAdmin they're listed with the
--- tables. Click a column name to sort; Export saves any of them as CSV.
+-- Per player and day (their own calendar):
+--   kind 'earn' / 'spend': stardust, what = where from or what for
+--     earn: win:campaign, win:forge, win:weekly_sky, first_win, sky_bonus, star_chest,
+--           together_chest, festival, grimoire, moon_task, moon_tasks_bonus, fortune
+--     spend: lives, continue, powerup:<id> (shop), level_powerup:<id> (brewed mid-level)
+--   kind 'use': a part of the game, what = session, screen:<name>, play:campaign,
+--     play:forge, play:weekly_sky, powerup:<id>, theme:<id>, fortune, moon_task,
+--     grimoire, settings, how_to_play, out_of_lives
+CREATE TABLE IF NOT EXISTS daily_counts (
+  anon CHAR(16) NOT NULL,
+  day DATE NOT NULL,
+  kind VARCHAR(5) NOT NULL,
+  what VARCHAR(40) NOT NULL,
+  total INT UNSIGNED NOT NULL, -- stardust, or uses
+  times INT UNSIGNED NOT NULL, -- how many times
+  PRIMARY KEY (anon, day, kind, what),
+  KEY what (kind, what),
+  CONSTRAINT counts_player FOREIGN KEY (anon) REFERENCES players (anon) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Every attempt, with who played it.
+-- Script errors on players' phones: one row per error a day, counted.
+CREATE TABLE IF NOT EXISTS errors (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  day DATE NOT NULL,
+  hash CHAR(40) NOT NULL, -- of the release, message and place
+  version VARCHAR(12) NOT NULL,
+  message VARCHAR(300) NOT NULL,
+  source VARCHAR(200) NOT NULL, -- file:line:column
+  stack TEXT NOT NULL,
+  screen VARCHAR(24) NOT NULL, -- where the game was
+  device VARCHAR(40) NOT NULL,
+  anon CHAR(16) NULL, -- the first player it happened to
+  hits INT UNSIGNED NOT NULL DEFAULT 0,
+  first_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY one_a_day (day, hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------- Views: the tuning data, ready to read ----------
+-- In phpMyAdmin they're listed with the tables. Click a column name to sort;
+-- Export saves any of them as CSV. A player shows as their race name, or as
+-- # and the start of their random id.
+
+-- Every attempt at a level.
 CREATE OR REPLACE VIEW play_log AS
-SELECT p.played_at, r.name AS player, p.mode, p.level, p.code, p.difficulty, p.layout, p.objective, p.ended, p.replay,
-  p.stars, p.score, p.casts_allowed, p.casts_used, p.casts_left, p.orbs_left, p.familiars_left, p.continues, p.powerups, p.seconds
-FROM plays p JOIN racers r ON r.id = p.racer_id;
+SELECT a.played_at, COALESCE(r.name, CONCAT('#', LEFT(a.anon, 6))) AS player, a.mode, a.level, a.code, a.difficulty,
+  a.layout, a.objective, a.ended, a.replay, a.stars, a.score, a.casts_allowed, a.casts_used, a.casts_left,
+  a.orbs_left, a.familiars_left, a.continues, a.powerups, a.seconds, a.version
+FROM attempts a JOIN players p ON p.anon = a.anon LEFT JOIN racers r ON r.id = p.racer_id;
 
 -- One row per campaign level: how hard it plays. first_try_win_pct counts
 -- only attempts at levels the player hadn't beaten yet.
 CREATE OR REPLACE VIEW level_summary AS
-SELECT level, MAX(casts_allowed) AS casts_allowed, COUNT(*) AS attempts, COUNT(DISTINCT racer_id) AS players,
+SELECT level, MAX(casts_allowed) AS casts_allowed, COUNT(*) AS attempts, COUNT(DISTINCT anon) AS players,
   SUM(ended = 'won') AS wins, ROUND(100 * AVG(ended = 'won')) AS win_pct,
   ROUND(100 * AVG(CASE WHEN replay = 0 THEN ended = 'won' END)) AS first_try_win_pct,
   SUM(ended = 'quit') AS quits,
@@ -131,15 +201,53 @@ SELECT level, MAX(casts_allowed) AS casts_allowed, COUNT(*) AS attempts, COUNT(D
   ROUND(AVG(CASE WHEN ended = 'won' THEN stars END), 2) AS stars_on_win,
   ROUND(AVG(CASE WHEN ended <> 'won' THEN orbs_left END), 1) AS orbs_left_on_loss,
   ROUND(AVG(continues), 2) AS continues, ROUND(AVG(seconds)) AS seconds, MAX(played_at) AS last_played
-FROM plays WHERE mode = 'campaign' GROUP BY level;
+FROM attempts WHERE mode = 'campaign' GROUP BY level;
 
 -- Star Forge, by difficulty and kind of level.
 CREATE OR REPLACE VIEW forge_summary AS
-SELECT difficulty, layout, objective, COUNT(*) AS attempts, COUNT(DISTINCT racer_id) AS players,
+SELECT difficulty, layout, objective, COUNT(*) AS attempts, COUNT(DISTINCT anon) AS players,
   ROUND(100 * AVG(ended = 'won')) AS win_pct, SUM(ended = 'quit') AS quits,
   ROUND(AVG(casts_allowed), 1) AS casts_allowed,
   ROUND(AVG(CASE WHEN ended = 'won' THEN casts_used END), 1) AS casts_to_win,
   ROUND(AVG(CASE WHEN ended = 'won' THEN casts_left END), 1) AS casts_left_on_win,
   ROUND(AVG(CASE WHEN ended <> 'won' THEN orbs_left END), 1) AS orbs_left_on_loss,
   ROUND(AVG(continues), 2) AS continues, ROUND(AVG(seconds)) AS seconds
-FROM plays WHERE mode = 'forge' GROUP BY difficulty, layout, objective;
+FROM attempts WHERE mode = 'forge' GROUP BY difficulty, layout, objective;
+
+-- Stardust by where it comes from and what it buys. per_player_day: the
+-- average on a day a player earned (or spent) it that way.
+CREATE OR REPLACE VIEW stardust_sources AS
+SELECT kind, what, SUM(total) AS stardust, SUM(times) AS times, COUNT(DISTINCT anon) AS players,
+  ROUND(SUM(total) / COUNT(DISTINCT anon, day)) AS per_player_day
+FROM daily_counts WHERE kind IN ('earn', 'spend') GROUP BY kind, what;
+
+-- Stardust each day, across everyone.
+CREATE OR REPLACE VIEW stardust_by_day AS
+SELECT day, COUNT(DISTINCT anon) AS players,
+  SUM(CASE WHEN kind = 'earn' THEN total ELSE 0 END) AS earned,
+  SUM(CASE WHEN kind = 'spend' THEN total ELSE 0 END) AS spent,
+  ROUND(SUM(CASE WHEN kind = 'earn' THEN total ELSE 0 END) / COUNT(DISTINCT anon)) AS earned_per_player
+FROM daily_counts GROUP BY day;
+
+-- Which parts of the game get used, and by how many of the players.
+CREATE OR REPLACE VIEW feature_use AS
+SELECT what AS feature, COUNT(DISTINCT anon) AS players,
+  ROUND(100 * COUNT(DISTINCT anon) / (SELECT COUNT(*) FROM players)) AS pct_of_players,
+  SUM(total) AS uses, COUNT(DISTINCT anon, day) AS player_days, MAX(day) AS last_used
+FROM daily_counts WHERE kind = 'use' GROUP BY what;
+
+-- Each player: how long they've played and how far they've got.
+CREATE OR REPLACE VIEW player_summary AS
+SELECT COALESCE(r.name, CONCAT('#', LEFT(p.anon, 6))) AS player, p.first_seen, p.last_seen,
+  (SELECT COUNT(DISTINCT c.day) FROM daily_counts c WHERE c.anon = p.anon) AS days_played,
+  p.level, p.stars, p.stardust, p.powerups,
+  (SELECT COUNT(*) FROM attempts a WHERE a.anon = p.anon) AS attempts,
+  (SELECT SUM(a.ended = 'won') FROM attempts a WHERE a.anon = p.anon) AS wins,
+  p.device, p.installed, p.version
+FROM players p LEFT JOIN racers r ON r.id = p.racer_id;
+
+-- Errors, most useful sorted by times or last_day.
+CREATE OR REPLACE VIEW error_summary AS
+SELECT version, message, source, SUM(hits) AS times, COUNT(*) AS days, MIN(day) AS first_day, MAX(day) AS last_day,
+  MAX(screen) AS screen, MAX(device) AS device, MAX(stack) AS stack
+FROM errors GROUP BY version, message, source;

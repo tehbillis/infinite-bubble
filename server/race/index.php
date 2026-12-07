@@ -23,7 +23,8 @@ const MAX_GROUPS = 10; // groups one racer can be in
 const MAX_MEMBERS = 30; // racers in one group
 // The largest numbers a week can plausibly hold; anything above is refused.
 const LIMITS = ['stars' => 3000, 'wins' => 5000, 'freed' => 200000, 'sky' => 50000000, 'level' => 100000, 'total' => 300000];
-const PLAYS_BATCH = 50; // level records taken in one call
+// Tuning data taken in one call, of each kind (js/tuning.js sends less).
+const TUNE_BATCH = ['attempts' => 50, 'counts' => 200, 'errors' => 20, 'snapshots' => 10];
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -76,6 +77,12 @@ function route(PDO $db, string $salt, string $r, array $in): void {
       $db->prepare('UPDATE racers SET name = ?, sign = ?, on_global = ?, level = GREATEST(level, ?), total_stars = GREATEST(total_stars, ?) WHERE id = ?')
         ->execute([clean_name($in['name'] ?? $me['name'], 16), sign($in['sign'] ?? $me['sign']), empty($in['global']) ? 0 : 1,
           max(1, count_in($in['level'] ?? 1, LIMITS['level'])), count_in($in['total'] ?? 0, LIMITS['total']), $me['id']]);
+      // The tuning data's anonymous id for this player: their records carry the race name.
+      $anon = $in['anon'] ?? '';
+      if (anon_ok($anon)) {
+        $db->prepare('INSERT INTO players (anon, racer_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE racer_id = VALUES(racer_id)')
+          ->execute([$anon, $me['id']]);
+      }
       if (random_int(1, 50) === 1) tidy($db);
       reply();
 
@@ -173,25 +180,66 @@ function route(PDO $db, string $salt, string $r, array $in): void {
       $db->prepare('DELETE FROM race_groups WHERE id = ?')->execute([$g['id']]);
       reply(['groups' => groups($db, (int) $me['id'], week($in['week'] ?? ''))]);
 
-    case 'plays': // level records, for balancing the levels (see plays in schema.sql)
-      $me = racer($db, $in);
-      limit($db, $salt, 'plays:' . $me['id'], 300, 3600);
-      $list = $in['plays'] ?? null;
-      if (!is_array($list) || count($list) > PLAYS_BATCH) fail(400, 'bad_plays');
-      $st = $db->prepare('INSERT INTO plays (racer_id, play_key, played_at, mode, level, code, difficulty, layout, objective, ended, replay,
+    case 'tune': // tuning data, anonymous: see "Tuning data" in schema.sql
+      limit($db, $salt, 'tune', 120, 3600);
+      $lists = [];
+      foreach (TUNE_BATCH as $k => $max) {
+        $list = $in[$k] ?? [];
+        if (!is_array($list) || count($list) > $max) fail(400, 'bad_tuning');
+        $lists[$k] = array_values($list);
+      }
+      // The players these records are from (a phone has a few at most).
+      $anons = [];
+      foreach ($lists as $list) foreach ($list as $x) if (is_array($x) && anon_ok($x['a'] ?? null)) $anons[$x['a']] = true;
+      if (count($anons) > 12) fail(400, 'bad_tuning');
+      $seen = $db->prepare('INSERT INTO players (anon) VALUES (?) ON DUPLICATE KEY UPDATE last_seen = NOW()');
+      foreach (array_keys($anons) as $a) $seen->execute([$a]);
+      $saved = array_fill_keys(array_keys(TUNE_BATCH), 0);
+      $st = $db->prepare('UPDATE players SET level = ?, stars = ?, stardust = ?, powerups = ?, device = ?, installed = ?, version = ? WHERE anon = ?');
+      foreach ($lists['snapshots'] as $x) {
+        $row = snapshot_row($x);
+        if ($row === null) continue;
+        $st->execute($row);
+        $saved['snapshots']++;
+      }
+      $st = $db->prepare('INSERT INTO attempts (anon, attempt_key, played_at, version, mode, level, code, difficulty, layout, objective, ended, replay,
           stars, score, casts_allowed, casts_used, casts_left, orbs_left, familiars_left, continues, powerups, seconds)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE played_at = VALUES(played_at), ended = VALUES(ended), stars = VALUES(stars), score = VALUES(score),
           casts_used = VALUES(casts_used), casts_left = VALUES(casts_left), orbs_left = VALUES(orbs_left),
           familiars_left = VALUES(familiars_left), continues = VALUES(continues), powerups = VALUES(powerups), seconds = VALUES(seconds)');
-      $saved = 0;
-      foreach ($list as $p) {
-        $row = play_row($p);
+      foreach ($lists['attempts'] as $x) {
+        $row = attempt_row($x);
         if ($row === null) continue; // one odd record doesn't hold up the rest
-        $st->execute(array_merge([$me['id']], $row));
-        $saved++;
+        $st->execute($row);
+        $saved['attempts']++;
       }
-      reply(['saved' => $saved, 'skipped' => count($list) - $saved]);
+      // A day's totals arrive whole and only grow: the larger is kept.
+      $st = $db->prepare('INSERT INTO daily_counts (anon, day, kind, what, total, times) VALUES (?, ?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE total = GREATEST(total, VALUES(total)), times = GREATEST(times, VALUES(times))');
+      foreach ($lists['counts'] as $x) {
+        $row = count_row($x);
+        if ($row === null) continue;
+        $st->execute($row);
+        $saved['counts']++;
+      }
+      $st = $db->prepare('INSERT INTO errors (day, hash, version, message, source, stack, screen, device, anon, hits)
+        VALUES (CURDATE(), ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE hits = hits + VALUES(hits), last_at = NOW()');
+      foreach ($lists['errors'] as $x) {
+        $row = error_row($x);
+        if ($row === null) continue;
+        $st->execute($row);
+        $saved['errors']++;
+      }
+      reply(['saved' => $saved]);
+
+    case 'tune_forget': // delete one anonymous player's tuning data (knowing the id is the key)
+      limit($db, $salt, 'tune_forget', 30, 3600);
+      $anon = $in['a'] ?? '';
+      if (!anon_ok($anon)) fail(400, 'bad_tuning');
+      $db->prepare('DELETE FROM errors WHERE anon = ?')->execute([$anon]);
+      $db->prepare('DELETE FROM players WHERE anon = ?')->execute([$anon]);
+      reply();
 
     case 'forget': // leave the race: every row about this racer goes, with the groups it owns
       $me = racer($db, $in);
@@ -368,6 +416,7 @@ function limit(PDO $db, string $salt, string $what, int $max, int $seconds): voi
 function tidy(PDO $db): void {
   $db->exec('DELETE FROM cards WHERE updated_at < NOW() - INTERVAL 120 DAY');
   $db->exec('DELETE FROM rate_limits WHERE window_start < UNIX_TIMESTAMP() - 86400');
+  $db->exec('DELETE FROM errors WHERE day < CURDATE() - INTERVAL 180 DAY');
 }
 
 // ---------- Checking what was sent ----------
@@ -391,50 +440,114 @@ function count_in($n, int $max): int {
   return $n;
 }
 
-// One level record as the phone sent it, as a row for plays (after racer_id),
-// or null if anything in it is off.
-function play_row($p): ?array {
-  if (!is_array($p)) return null;
-  $n = function ($v, int $max): ?int {
-    if (is_float($v) && floor($v) === $v) $v = (int) $v;
-    return is_int($v) && $v >= 0 && $v <= $max ? $v : null;
-  };
-  $word = function ($v): ?string {
-    return is_string($v) && preg_match('/^[a-z]{1,12}$/', $v) ? $v : null;
-  };
+// ---------- Checking tuning data ----------
+// Each takes one record as the phone sent it and gives its row, or null if
+// anything in it is off.
+
+function anon_ok($a): bool {
+  return is_string($a) && preg_match('/^[A-Za-z0-9]{16}$/', $a) === 1;
+}
+
+// A whole number from 0 to $max, or null.
+function whole($v, int $max): ?int {
+  if (is_float($v) && floor($v) === $v) $v = (int) $v;
+  return is_int($v) && $v >= 0 && $v <= $max ? $v : null;
+}
+
+// A short lower-case word, like 'static' or 'won'.
+function word($v, int $max = 12): ?string {
+  return is_string($v) && preg_match('/^[a-z]{1,' . $max . '}$/', $v) ? $v : null;
+}
+
+function version_ok($v): ?string {
+  return is_string($v) && preg_match('/^[A-Za-z0-9.\-]{1,12}$/', $v) ? $v : null;
+}
+
+// Plain text for a column: no control characters, at most $max characters.
+function text($v, int $max): string {
+  $s = is_string($v) ? (preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $v) ?? '') : '';
+  return function_exists('mb_substr') ? mb_substr($s, 0, $max) : substr($s, 0, $max);
+}
+
+// A day by the player's calendar ('2026-12-06'), no more than 60 days old.
+function day_ok($d): ?string {
+  if (!is_string($d) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) return null;
+  $t = strtotime($d . ' 12:00:00 UTC');
+  return $t !== false && $t > time() - 61 * 86400 && $t < time() + 2 * 86400 ? $d : null;
+}
+
+function attempt_row($p): ?array {
+  if (!is_array($p) || !anon_ok($p['a'] ?? null)) return null;
   $key = $p['k'] ?? null;
   if (!is_string($key) || !preg_match('/^[A-Za-z0-9]{10}$/', $key)) return null;
   // When it ended, by the phone's clock: no more than 60 days old, nor a day ahead.
-  $at = $n($p['at'] ?? null, PHP_INT_MAX);
+  $at = whole($p['at'] ?? null, PHP_INT_MAX);
   $tz = $p['tz'] ?? null;
   if ($at === null || !is_int($tz) || $tz < -840 || $tz > 840) return null;
   $at = intdiv($at, 1000);
   if ($at < time() - 60 * 86400 || $at > time() + 86400) return null;
+  $version = version_ok($p['v'] ?? null);
   $mode = $p['mode'] ?? null;
   $level = $code = $difficulty = null;
   if ($mode === 'campaign') {
-    $level = $n($p['level'] ?? null, LIMITS['level']);
+    $level = whole($p['level'] ?? null, LIMITS['level']);
     if (!$level) return null;
   } elseif ($mode === 'forge') {
     $code = $p['code'] ?? null;
-    $difficulty = $word($p['difficulty'] ?? null);
+    $difficulty = word($p['difficulty'] ?? null);
     if (!is_string($code) || !preg_match('/^[A-Z0-9]{1,8}$/', $code) || $difficulty === null) return null;
   } else {
     return null;
   }
-  $layout = $word($p['layout'] ?? null);
-  $objective = $word($p['objective'] ?? null);
-  $ended = $word($p['ended'] ?? null);
-  $nums = [];
+  $layout = word($p['layout'] ?? null);
+  $objective = word($p['objective'] ?? null);
+  $ended = word($p['ended'] ?? null);
+  $n = [];
   foreach (['stars' => 3, 'score' => LIMITS['sky'], 'allowed' => 999, 'used' => 999, 'left' => 999, 'orbsLeft' => 9999,
     'familiarsLeft' => 9999, 'continues' => 99, 'powerups' => 999, 'secs' => 86400] as $k => $max) {
-    $nums[$k] = $n($p[$k] ?? null, $max);
-    if ($nums[$k] === null) return null;
+    $n[$k] = whole($p[$k] ?? null, $max);
+    if ($n[$k] === null) return null;
   }
-  if ($layout === null || $objective === null || $ended === null || !is_bool($p['replay'] ?? null)) return null;
-  return [$key, gmdate('Y-m-d H:i:s', $at - $tz * 60), $mode, $level, $code, $difficulty, $layout, $objective, $ended, $p['replay'] ? 1 : 0,
-    $nums['stars'], $nums['score'], $nums['allowed'], $nums['used'], $nums['left'], $nums['orbsLeft'], $nums['familiarsLeft'],
-    $nums['continues'], $nums['powerups'], $nums['secs']];
+  if ($version === null || $layout === null || $objective === null || $ended === null || !is_bool($p['replay'] ?? null)) return null;
+  return [$p['a'], $key, gmdate('Y-m-d H:i:s', $at - $tz * 60), $version, $mode, $level, $code, $difficulty, $layout, $objective, $ended,
+    $p['replay'] ? 1 : 0, $n['stars'], $n['score'], $n['allowed'], $n['used'], $n['left'], $n['orbsLeft'], $n['familiarsLeft'],
+    $n['continues'], $n['powerups'], $n['secs']];
+}
+
+function count_row($p): ?array {
+  if (!is_array($p) || !anon_ok($p['a'] ?? null)) return null;
+  $day = day_ok($p['day'] ?? null);
+  $kind = $p['kind'] ?? null;
+  $what = $p['what'] ?? null;
+  $total = whole($p['total'] ?? null, 10000000);
+  $times = whole($p['times'] ?? null, 1000000);
+  if ($day === null || !in_array($kind, ['earn', 'spend', 'use'], true) || $total === null || $times === null) return null;
+  if (!is_string($what) || !preg_match('/^[a-z0-9_]{1,24}(:[a-z0-9_]{1,24})?$/', $what)) return null;
+  return [$p['a'], $day, $kind, $what, $total, $times];
+}
+
+function snapshot_row($p): ?array {
+  if (!is_array($p) || !anon_ok($p['a'] ?? null)) return null;
+  $level = whole($p['level'] ?? null, LIMITS['level']);
+  $stars = whole($p['stars'] ?? null, LIMITS['total']);
+  $dust = whole($p['dust'] ?? null, 100000000);
+  $powerups = whole($p['powerups'] ?? null, 60000);
+  $version = version_ok($p['v'] ?? null);
+  if ($level === null || $stars === null || $dust === null || $powerups === null || $version === null || !is_bool($p['installed'] ?? null)) return null;
+  return [max(1, $level), $stars, $dust, $powerups, text($p['device'] ?? '', 40), $p['installed'] ? 1 : 0, $version, $p['a']];
+}
+
+function error_row($p): ?array {
+  if (!is_array($p)) return null;
+  $message = trim(text($p['msg'] ?? '', 300));
+  $version = version_ok($p['v'] ?? null);
+  $hits = whole($p['n'] ?? null, 100000);
+  if ($message === '' || $version === null || !$hits) return null;
+  $source = text($p['src'] ?? '', 200);
+  $anon = anon_ok($p['a'] ?? null) ? $p['a'] : null;
+  $screen = is_string($p['screen'] ?? null) && preg_match('/^[A-Za-z]{0,24}$/', $p['screen']) ? $p['screen'] : '';
+  return [sha1($version . '|' . $message . '|' . $source), $version, $message, $source, text($p['stack'] ?? '', 2000), $screen,
+    text($p['device'] ?? '', 40), $anon, $hits];
 }
 
 // An ISO week ('2026-W49'), no further than a week from the server's own:

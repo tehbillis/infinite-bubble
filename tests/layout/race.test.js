@@ -20,21 +20,22 @@ test.after(async () => { await browser?.close(); });
 
 // A stand-in race server: just enough to join and read a group's board.
 function standIn() {
-  const server = { up: true, calls: [], plays: [] };
+  const server = { up: true, calls: [], tune: [], cards: [] };
   server.handle = route => {
     if (!server.up) return route.abort('connectionrefused');
     const url = new URL(route.request().url());
     const r = url.searchParams.get('r');
     const body = JSON.parse(route.request().postData() || '{}');
     server.calls.push(r);
-    if (r === 'plays') server.plays.push(...body.plays);
+    if (r === 'tune') server.tune.push(body);
+    if (r === 'card') server.cards.push(body);
     const week = body.week || '2026-W49';
     const me = { id: 1, name: body.name || 'Tester', sign: 'leo', level: 7, stars: 3, wins: 2, freed: 6, sky: 0, lastStars: 0, lastSky: 0, you: true, owner: true };
     const replies = {
       ping: { week },
       join: { id: 1, key: 'a'.repeat(48) },
       card: {},
-      plays: { saved: (body.plays || []).length, skipped: 0 },
+      tune: { saved: {} },
       groups: { groups: [{ id: 5, name: 'Hollow Oak', owner: true, membersCanShare: false, code: 'K7Q2MX', members: [me, { ...me, id: 2, name: 'Rowan', sign: 'aquarius', stars: 5, you: false, owner: false }] }] },
       board: { board: { week, stars: { top: [{ rank: 1, id: 2, name: 'Rowan', sign: 'aquarius', value: 5, you: false }], you: { value: 3, rank: 2 } }, sky: { top: [], you: { value: 0, rank: null } }, level: { top: [], you: { value: 7, rank: 1 } }, totals: { racers: 2, stars: 8, wins: 4, freed: 12, allTime: 2 } } },
     };
@@ -138,11 +139,11 @@ test('a race server that answers: the card shows, a player joins and sees their 
   } finally { await context.close(); }
 });
 
-test('a racer\'s attempts at levels are recorded: a quit, then a loss', async () => {
+test('tuning data: every player\'s attempts, counts and errors go anonymously; turned off, nothing does', async () => {
   const server = standIn();
   const { page, context, errors } = await openGame({ api: API, server });
+  const sent = kind => server.tune.flatMap(b => b[kind] || []);
   try {
-    await page.evaluate(() => Race.join(App.player, { global: false }));
     const play = async () => {
       await page.evaluate(() => startCampaign(3));
       await page.evaluate(() => App.game.dismissIntro());
@@ -151,23 +152,47 @@ test('a racer\'s attempts at levels are recorded: a quit, then a loss', async ()
       await page.evaluate(() => { App.game.aim.angle = Math.PI / 2; App.game.fire(); });
       await page.waitForFunction(() => App.game.phase === 'aim' || App.game.phase === 'over' || App.game.phase === 'frenzy');
     };
-    // Leave partway, from the pause menu: a quit.
+    // Not a racer. Leave a level partway, from the pause menu: a quit.
     await play();
     await page.evaluate(() => pauseGame());
     await page.locator('#modalActions button', { hasText: 'Quit' }).click();
     await page.waitForFunction(() => App.screen !== 'gameScreen');
-    await waitFor(() => server.plays.length >= 1);
-    // Then a loss: out of casts.
+    // Then a loss, out of casts, and a script error.
     await play();
     await page.evaluate(() => App.game.lose('shots'));
-    await waitFor(() => server.plays.length >= 2);
-    assert.equal(await page.evaluate(() => App.player.race.plays.length), 0, 'nothing left waiting on the phone');
-    const [quit, lost] = server.plays;
-    assert.equal(server.plays.length, 2, JSON.stringify(server.plays));
-    assert.deepEqual([quit.mode, quit.level, quit.ended, quit.used, quit.replay], ['campaign', 3, 'quit', 1, true], 'level 3 was beaten before: a replay');
+    await page.waitForFunction(() => !document.getElementById('modal').hidden);
+    await page.evaluate(() => setTimeout(() => { throw new Error('tuning test error'); }, 0));
+    await page.waitForFunction(() => Tuning.data.errors.length === 1);
+    await page.evaluate(() => Tuning.send({ hurry: true }));
+    await waitFor(() => sent('attempts').length >= 2 && sent('errors').length >= 1);
+
+    const anon = await page.evaluate(() => Tuning.id(App.player));
+    const [quit, lost] = sent('attempts').filter((x, i, all) => all.findIndex(y => y.k === x.k) === i);
+    assert.deepEqual([quit.a, quit.mode, quit.level, quit.ended, quit.used, quit.replay], [anon, 'campaign', 3, 'quit', 1, true], 'level 3 was beaten before: a replay');
     assert.deepEqual([lost.ended, lost.used, lost.stars], ['shots', 1, 0]);
     assert.notEqual(quit.k, lost.k, 'each attempt has its own key');
     assert.ok(quit.allowed > 0 && quit.orbsLeft > 0 && quit.secs >= 0, JSON.stringify(quit));
-    assert.deepEqual(errors, []);
+    assert.ok(server.tune.every(b => b.id === undefined && b.key === undefined), 'sent without any racer\'s key');
+    const uses = sent('counts').filter(c => c.kind === 'use').map(c => c.what);
+    for (const what of ['session', 'play:campaign', 'screen:map']) assert.ok(uses.includes(what), `${what} in ${uses}`);
+    const err = sent('errors')[0];
+    assert.deepEqual([err.msg, err.a, err.screen, err.v], ['Uncaught Error: tuning test error', anon, 'gameScreen', 'v3']);
+    assert.equal(sent('snapshots')[0].a, anon);
+
+    // Joining the race: the card names the same anonymous id, to link it.
+    await page.evaluate(() => { closeModal(); return Race.join(App.player, { global: false }); });
+    assert.equal(server.cards.at(-1).anon, anon);
+
+    // Turned off in Settings: nothing more is collected or sent.
+    await page.evaluate(() => openSettings());
+    await page.locator('.toggle', { hasText: 'Share anonymous play data' }).locator('input').uncheck();
+    const before = server.tune.length;
+    await play();
+    await page.evaluate(() => App.game.lose('shots'));
+    await page.waitForFunction(() => !document.getElementById('modal').hidden);
+    await page.evaluate(() => Tuning.send({ hurry: true }));
+    assert.equal(server.tune.length, before);
+    assert.deepEqual(await page.evaluate(() => [Tuning.data.attempts.length, Object.keys(Tuning.data.counts).length]), [0, 0]);
+    assert.deepEqual(errors, ['tuning test error']);
   } finally { await context.close(); }
 });

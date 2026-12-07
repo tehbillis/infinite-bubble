@@ -118,16 +118,21 @@ const Store = {
   },
 
   // ---- Stardust & powerups (earned, never bought with money). ----
-  spend(p, amount) {
+  // why: where it came from or what it bought, e.g. 'win:campaign' or
+  // 'powerup:comet', passed on to onDust (js/tuning.js counts them).
+  onDust: null,
+  spend(p, amount, why = 'other') {
     if (p.stardust < amount) return false;
     p.stardust -= amount;
     this.save();
+    this.onDust?.(p, 'spend', amount, why);
     return true;
   },
 
-  earn(p, amount) {
+  earn(p, amount, why = 'other') {
     p.stardust += amount;
     this.save();
+    this.onDust?.(p, 'earn', amount, why);
   },
 
   givePowerup(p, id, n = 1) {

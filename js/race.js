@@ -14,9 +14,8 @@
 // race is shown and the game plays as it always has. Each player's week is
 // counted on the device all along and sent whenever the server answers.
 //
-// Racers' phones also send a record of each attempt at a level (casts used
-// and left, how it ended, and so on), to see how hard the levels really
-// play: see "Level records" below and the plays table in server/schema.sql.
+// Tuning data (js/tuning.js) goes to the same server; the race card tells it
+// which anonymous player is this racer, so their records carry the name.
 
 const RACE = {
   // The server's address, such as 'https://race.example.com/'. Empty: no race.
@@ -28,8 +27,6 @@ const RACE = {
   TOGETHER_PER: 75, // familiars per member in a group's weekly goal (at least two members' worth)
   NAME_MAX: 16,
   GROUP_NAME_MAX: 24,
-  PLAYS_KEPT: 300, // level records waiting on the phone; past this the oldest go
-  PLAYS_BATCH: 40, // level records sent in one call (the server takes up to 50)
 };
 
 class RaceError extends Error {
@@ -107,6 +104,7 @@ const Race = {
       week: r.week, stars: r.stars, wins: r.wins, freed: r.freed, sky: r.sky,
       level: p.unlocked, total: Store.totalStars(p),
       name: this.cleanName(p.name), sign: p.sign, global: r.global !== false,
+      anon: Tuning.enabled() ? Tuning.id(p) : '', // links this racer's tuning data to their name
     };
   },
 
@@ -172,8 +170,7 @@ const Race = {
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.check(); });
   },
 
-  // Send this week's card if it changed since the server last took it, then
-  // any level records waiting.
+  // Send this week's card if it changed since the server last took it.
   async sync(p) {
     if (!this.available() || !this.joined(p) || this.sending) return false;
     this.sending = true;
@@ -185,7 +182,6 @@ const Race = {
         p.race.sent = json;
         Store.save();
       }
-      await this.sendPlays(p);
       return true;
     } catch {
       return false;
@@ -209,7 +205,7 @@ const Race = {
   },
   forgetLocally(p) {
     if (!p.race) return;
-    Object.assign(p.race, { id: null, key: null, sent: null, plays: [] });
+    Object.assign(p.race, { id: null, key: null, sent: null });
     delete this.cache[p.id];
     Store.save();
   },
@@ -218,58 +214,6 @@ const Race = {
     this.ensure(p).global = on;
     Store.save();
     await this.sync(p);
-  },
-
-  // ---- Level records, for balancing the levels ----
-  // Each attempt at a level is one record: won, lost or quit. A lost level
-  // can be continued and end again, so a record carries its attempt's key and
-  // the later one replaces it, here or on the server if it went already.
-  // Only racers' attempts are kept: joining is when a player agrees to send
-  // anything, and leaving deletes their records with the rest.
-  playKey() {
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-    let k = '';
-    for (let i = 0; i < 10; i++) k += chars[Math.floor(Math.random() * chars.length)];
-    return k;
-  },
-  // attempt: { key, replay } from the level's start; cur: App.current; level:
-  // the level played; result: the game's end-of-level result (or, for a quit,
-  // its stats so far).
-  playRecord(attempt, cur, level, result, ended = null, now = new Date()) {
-    const won = !!result.won, forge = cur.mode === 'forge';
-    return {
-      k: attempt.key, at: now.getTime(), tz: now.getTimezoneOffset(),
-      mode: cur.mode, level: forge ? 0 : cur.n, code: forge ? level.code : '', difficulty: forge ? level.difficulty : '',
-      layout: level.layout, objective: level.objective,
-      ended: ended || (won ? 'won' : result.reason || 'lost'), replay: !!attempt.replay,
-      stars: won ? result.stars || 0 : 0, score: result.score || 0,
-      allowed: result.castsAllowed || 0, used: result.castsSpent || 0, left: result.castsLeft || 0,
-      orbsLeft: won ? 0 : result.orbsLeft || 0, familiarsLeft: won ? 0 : result.spiritsLeft || 0,
-      continues: result.continues || 0, powerups: result.powerupsUsed || 0, secs: result.playSecs || 0,
-    };
-  },
-  recordPlay(p, record) {
-    if (!this.joined(p)) return false;
-    const q = (p.race.plays ??= []);
-    const i = q.findIndex(x => x.k === record.k);
-    if (i >= 0) q[i] = record;
-    else q.push(record);
-    if (q.length > RACE.PLAYS_KEPT) q.splice(0, q.length - RACE.PLAYS_KEPT);
-    return true;
-  },
-  async sendPlays(p) {
-    const batch = (p.race.plays || []).slice(0, RACE.PLAYS_BATCH);
-    if (!batch.length) return;
-    try {
-      await this.call('plays', { plays: batch }, p);
-    } catch (e) {
-      // Refused outright (not just unreachable): let them go rather than
-      // offer them forever. Single bad records are skipped by the server.
-      if (e.code === 'offline' || e.status !== 400) throw e;
-    }
-    // Only what went is taken off: a record replaced meanwhile goes next time.
-    p.race.plays = (p.race.plays || []).filter(x => !batch.includes(x));
-    Store.save();
   },
 
   // ---- Boards ----

@@ -13,7 +13,7 @@ const SHELL = [
   'img/icon-maskable-512.png',
   'img/apple-touch-icon.png',
   'js/icons.js', 'js/util.js', 'js/board.js', 'js/solver.js', 'js/calibration.js', 'js/levels.js',
-  'js/themes.js', 'js/content.js', 'js/seasons.js', 'js/storage.js', 'js/grimoire.js', 'js/race.js', 'js/audio.js',
+  'js/themes.js', 'js/content.js', 'js/seasons.js', 'js/storage.js', 'js/grimoire.js', 'js/tuning.js', 'js/race.js', 'js/audio.js',
   'js/constellations.js', 'js/render.js', 'js/game.js', 'js/ui.js',
 ];
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
