@@ -776,8 +776,22 @@ h1, h2, h3, p { margin: 0; }
 .sigil-lore { font-style: italic; color: var(--muted); font-weight: 700; }
 .sigil-tiers { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-top: 4px; text-align: left; }
 .sigil-tier { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 6px; background: var(--card2); }
-.sigil-tier:not(.done) .sigil { filter: grayscale(0.6) brightness(0.7); }
-.sigil-tier.next { box-shadow: inset 0 0 0 2px var(--foil); }
+/* Reached: in its metal, ticked. Next: how far along. Locked: grey, dashed. */
+.sigil-tier.done .st-state { font-size: 1.1rem; }
+.sigil-tier.next, .sigil-tier.locked { background: transparent; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--muted) 35%, transparent); }
+.sigil-tier.locked { box-shadow: none; outline: 1.5px dashed color-mix(in srgb, var(--muted) 30%, transparent); outline-offset: -1.5px; }
+.sigil-tier.next .sigil, .sigil-tier.locked .sigil { filter: grayscale(1) brightness(0.6); opacity: 0.7; }
+.sigil-tier.locked .st-text, .sigil-tier.locked .st-state { opacity: 0.5; }
+.sigil-tier.next .st-state { color: var(--muted); }
+.sigil-tier.next .quest-bar { display: block; height: 6px; border-width: 1px; margin-top: 4px; }
+.sigil-tier.next .quest-fill { display: block; }
+/* Just reached: a glowing, pulsing frame and a tag. */
+.sigil-tier.fresh { box-shadow: inset 0 0 0 2px var(--foil); animation: freshTier 1.6s ease-in-out infinite; }
+@keyframes freshTier { 50% { box-shadow: inset 0 0 0 2px var(--foil), 0 0 14px 3px color-mix(in srgb, var(--foil) 55%, transparent); } }
+.st-text .st-new {
+  margin-left: 6px; padding: 1px 6px; border-radius: 4px; vertical-align: 1px;
+  background: var(--foil); color: var(--jet); font-size: 0.66rem; font-weight: 900; letter-spacing: 0.03em; text-transform: uppercase;
+}
 .st-text { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 0.85rem; line-height: 1.25; }
 .st-text span { color: var(--muted); font-size: 0.8rem; }
 .st-state { flex: none; font-weight: 900; font-size: 0.8rem; color: var(--foil); }
