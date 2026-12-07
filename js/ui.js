@@ -2140,7 +2140,7 @@ function renderRaceCard() {
       ? (s.next && s.next.stars === s.me.stars ? `Tied for 1st in ${g.name}` : `You lead ${g.name} · ★ ${s.me.stars}`)
       : `${ordinal(s.place)} in ${g.name} · ${s.gap} ★ behind ${s.ahead.name}`;
   } else if (board && board.stars.you.rank) line += ` · #${board.stars.you.rank} of everyone`;
-  if (chest) line = 'Together goal reached: a Star Chest is waiting!';
+  if (chest) line = 'Together: a reward is waiting for you!';
   card.replaceChildren(
     el('span', { class: 'race-card-icon', 'aria-hidden': 'true', text: '🏁' }),
     el('span', { class: 'race-card-main' }, [title(`Star Race · ${Race.endsText()}`), el('span', { class: 'race-card-line', plain: line })]),
@@ -2250,31 +2250,85 @@ function raceGroupCard(p, g) {
   ]);
 }
 
-// The Together race: the group's familiars against its goal, and the chest.
+// The Together race: the group's familiars on a ladder of rewards up to a
+// grand goal, and a step at a time past it. Rewards are claimed once a week,
+// from whichever of your groups has gone furthest.
 function raceTogether(p, g) {
   const t = Race.together(g);
-  return el('div', { class: `race-together${t.done ? ' done' : ''}` }, [
-    el('p', { class: 'race-together-title', text: `🐾 Together: free ${U.fmtNum(t.goal)} familiars between you` }),
-    el('div', { class: 'quest-bar' }, el('div', { class: 'quest-fill', style: { width: `${Math.min(100, (t.freed / t.goal) * 100)}%` } })),
-    el('p', { class: 'race-together-count', text: `${U.fmtNum(t.freed)} / ${U.fmtNum(t.goal)}${t.done ? ' · goal reached!' : ' · a Star Chest each at the goal'}` }),
-    t.done && Race.chestReady(p) ? el('button', { type: 'button', class: 'btn btn-small btn-primary', onclick: () => claimTogetherChest(p, g) }, '🎁 Open your Star Chest') : null,
-    t.done && Race.chestClaimed(p) ? el('p', { class: 'race-together-count', text: 'Your Together chest is open for this week.' }) : null,
+  const best = Race.togetherBest(Race.cached(p, 'groups') || [g]);
+  const pending = best && best.g === g ? Race.togetherPending(p) : [];
+  const claimed = Race.togetherClaimed(p);
+  const chip = (step, k) => {
+    const state = k < t.reached ? (k < claimed ? 'claimed' : 'ready') : 'locked';
+    const what = step.grand ? '👑' : step.chest ? '🎁' : step.powerups ? '🧪' : `${step.stardust}✨`;
+    return el('span', { class: `tg-step ${state}${step.grand ? ' grand' : ''}`, title: togetherText(step) }, [
+      el('span', { class: 'tg-what', text: state === 'claimed' ? `✓` : what }),
+      el('span', { class: 'tg-at', text: U.fmtNum(step.at) }),
+    ]);
+  };
+  // Up to the grand goal the bar is the whole ladder; past it, the next step.
+  const prev = t.reached ? Race.togetherStep(t.goal, t.reached - 1).at : 0;
+  const fill = t.done ? (t.freed - prev) / (t.next.at - prev) : t.freed / t.goal;
+  const bar = el('div', { class: 'quest-bar tg-bar' }, [
+    el('div', { class: 'quest-fill', style: { width: `${Math.min(1, fill) * 100}%` } }),
+    ...(t.done ? [] : t.steps.slice(0, -1).map(st => el('span', { class: 'tg-tick', style: { left: `${(st.at / t.goal) * 100}%` } }))),
+  ]);
+  const nextLine = t.done
+    ? `Grand goal reached! Next: ${togetherText(t.next)} at ${U.fmtNum(t.next.at)}`
+    : `Next: ${togetherText(t.next)} at ${U.fmtNum(t.next.at)}`;
+  return el('div', { class: `race-together${pending.length ? ' ready' : ''}${t.done ? ' done' : ''}` }, [
+    el('p', { class: 'race-together-title' }, [el('span', { text: '🐾 Together this week' }), el('span', { class: 'tg-freed', text: `${U.fmtNum(t.freed)} freed` })]),
+    bar,
+    t.done ? null : el('div', { class: 'tg-steps' }, t.steps.map(chip)),
+    el('p', { class: 'race-together-count', text: nextLine }),
+    pending.length ? el('button', { type: 'button', class: 'btn btn-small btn-primary', onclick: () => claimTogether(p, g) }, pending.length === 1 ? '🎁 Claim your reward' : `🎁 Claim ${pending.length} rewards`) : null,
+    el('p', { class: 'race-together-count', text: t.done
+      ? `Each step past the goal pays ${RACE.TOGETHER_ENCORE.stardust} ✨, and each is a little longer than the last.`
+      : `The grand goal grows with the group: ${U.fmtNum(t.goal)} familiars for ${Math.max(2, g.members.length)} of you.` }),
   ]);
 }
 
-function claimTogetherChest(p, g) {
-  if (!Race.claimChest(p)) return;
-  const reward = starChestReward(1);
+// A step's reward in words.
+function togetherText(step) {
+  if (step.grand) return 'the grand reward';
+  if (step.chest) return 'a Star Chest';
+  if (step.powerups) return `a powerup and ${step.stardust} ✨`;
+  return `${step.stardust} ✨`;
+}
+
+// The reward for a run of steps, all together.
+function togetherReward(steps) {
+  const r = { stardust: 0, powerups: {}, lives: 0 };
+  const add = id => { r.powerups[id] = (r.powerups[id] || 0) + 1; };
+  for (const s of steps) {
+    if (s.chest) {
+      const c = starChestReward(s.chest);
+      r.stardust += c.stardust;
+      r.lives += c.lives;
+      for (const [id, n] of Object.entries(c.powerups)) for (let i = 0; i < n; i++) add(id);
+    }
+    r.stardust += s.stardust || 0;
+    for (let i = 0; i < (s.powerups || 0); i++) add(U.pick(Math.random, POWERUP_IDS));
+  }
+  return r;
+}
+
+function claimTogether(p, g) {
+  const steps = Race.claimTogether(p);
+  if (!steps.length) return;
+  const reward = togetherReward(steps);
+  const grand = steps.some(s => s.grand);
   grant(p, reward, 'together_chest');
   Sound.powerup();
   Sound.coin(2);
-  Haptics.buzz([20, 40, 60]);
+  Haptics.buzz(grand ? [30, 50, 30, 50, 90] : [20, 40, 60]);
   updateResources();
+  const freed = U.fmtNum(Race.together(g).freed);
   openModal({
-    title: '🎁 Together chest!',
+    title: grand ? '👑 The grand reward!' : '🎁 Together rewards!',
     body: el('div', {}, [
-      el('p', { class: 'chest-burst', 'aria-hidden': 'true', text: '🎁' }),
-      el('p', { plain: `${g.name} freed ${U.fmtNum(Race.together(g).freed)} familiars between you. A Star Chest for everyone:` }),
+      el('p', { class: 'chest-burst', 'aria-hidden': 'true', text: grand ? '👑' : '🎁' }),
+      el('p', { plain: grand ? `${g.name} freed ${freed} familiars between you and reached the grand goal. For everyone in it:` : `${g.name} has freed ${freed} familiars between you this week. Your share:` }),
       rewardChips(reward),
     ]),
     actions: [{ label: 'Wonderful ✦', primary: true }],

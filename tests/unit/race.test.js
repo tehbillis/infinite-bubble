@@ -95,21 +95,53 @@ test('a group\'s boards, last week\'s crowns and where you stand', () => {
   assert.deepEqual([s.place, s.of, s.gap, s.ahead.name, s.next.name], [2, 3, 3, 'Rowan', 'Sage']);
 });
 
-test('Together: a goal of familiars that grows with the group, and one chest a week', () => {
-  assert.equal(Race.together(group({}, {}, {}, {})).goal, 4 * RACE.TOGETHER_PER);
-  assert.equal(Race.together(group({})).goal, 2 * RACE.TOGETHER_PER, 'a group of one still needs two members\' worth');
+test('Together: a grand goal that asks more of each member the bigger the group', () => {
+  assert.equal(Race.togetherGoal(2), 350);
+  assert.equal(Race.togetherGoal(1), 350, 'a group of one counts as two');
+  const each = n => Race.togetherGoal(n) / n;
+  for (let n = 3; n <= 8; n++) assert.ok(each(n) > each(n - 1), `each member of ${n} needs more than each of ${n - 1}`);
+  assert.equal(Race.together(group({}, {}, {}, {})).goal, Race.togetherGoal(4));
+});
+
+test('Together: small rewards first, the grand one at the goal, then steps that keep getting longer', () => {
+  const goal = Race.togetherGoal(2);
+  const steps = Array.from({ length: 9 }, (_, k) => Race.togetherStep(goal, k));
+  assert.deepEqual(steps.slice(0, 5).map(s => s.at), [35, 90, 160, 245, 350]); // steps: made here, so plain arrays
+  assert.equal(steps[0].stardust, 15, 'it starts with a little stardust');
+  assert.ok(steps[4].grand && steps[4].at === goal, 'the grand reward is at the goal');
+  const gaps = steps.slice(4).map((s, i, a) => (i ? s.at - a[i - 1].at : null)).slice(1);
+  for (let i = 1; i < gaps.length; i++) assert.ok(gaps[i] > gaps[i - 1], 'each step past the goal is longer than the last');
+  assert.ok(steps.slice(5).every(s => s.encore && s.stardust === RACE.TOGETHER_ENCORE.stardust));
+  const t = Race.together(group({ freed: 120 }, { freed: 51 }));
+  assert.deepEqual([t.freed, t.reached, t.next.at, t.done], [171, 3, 245, false]);
+});
+
+const ns = steps => [...steps].map(s => s.n);
+
+test('Together: claimed once a week from your best group, all that is waiting at once', () => {
   const p = player();
   Object.assign(Race.ensure(p), { id: 3, key: 'k' });
-  const short = group({ freed: 100, you: true }, { freed: 40 });
-  const there = group({ freed: 100, you: true }, { freed: 60 });
+  const short = group({ freed: 20, you: true }, { freed: 10 });
+  const further = group({ freed: 100, you: true }, { freed: 70 });
   assert.equal(Race.chestReady(p, [short]), false);
-  assert.equal(Race.chestReady(p, [short, there]), true);
-  Race.cache[p.id] = { groups: [short, there] };
+  assert.deepEqual(ns(Race.togetherPending(p, [short, further])), [1, 2, 3], 'the best group counts');
   saves = 0;
-  assert.equal(Race.claimChest(p), true);
+  assert.deepEqual(ns(Race.claimTogether(p, [short, further])), [1, 2, 3]);
   assert.equal(saves, 1);
-  assert.equal(Race.chestReady(p, [there]), false, 'claimed for this week, whichever group got there');
-  assert.equal(Race.claimChest(p), false);
+  assert.equal(Race.chestReady(p, [short, further]), false, 'nothing twice');
+  further.members[1].freed = 200; // 300: the Star Chest step
+  assert.deepEqual(ns(Race.claimTogether(p, [further])), [4]);
+  further.members[1].freed = 400; // 500: the grand goal and the first step past it
+  const last = Race.claimTogether(p, [further]);
+  assert.deepEqual(ns(last), [5, 6]);
+  assert.ok(last[0].grand && last[1].encore);
+  // A Together chest claimed this week before the ladder counts as its first three steps.
+  const q = player();
+  Object.assign(Race.ensure(q), { id: 4, key: 'k' });
+  q.race.chestWeek = q.race.week;
+  assert.deepEqual(ns(Race.togetherPending(q, [further])), [4, 5, 6]);
+  q.race.chestWeek = 'an old week';
+  assert.equal(Race.togetherPending(q, [further]).length, 6);
 });
 
 test('only the published copies use the server, each under its own name for tuning data', () => {
