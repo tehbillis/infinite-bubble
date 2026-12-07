@@ -18,8 +18,12 @@
 // which anonymous player is this racer, so their records carry the name.
 
 const RACE = {
-  // The server's address, such as 'https://race.example.com/'. Empty: no race.
-  API: '',
+  // The server (server/ in this repository). Empty: no race.
+  API: 'https://infinitebubbleapi.williamgreen.dev/',
+  // Only the published game uses it, so test runs and local copies never add
+  // to the real boards or tuning data. A test can point the game at a server
+  // of its own with window.IB_RACE_API (or '' for none).
+  HOME: 'https://tehbillis.github.io',
   TIMEOUT_MS: 6000,
   RECHECK_MS: 2 * 60 * 1000, // after the server didn't answer, try again this much later
   FRESH_MS: 60 * 1000, // boards fetched this recently are shown as they are
@@ -45,8 +49,11 @@ const Race = {
   listeners: [],
   cache: {}, // per player id: { groups, board, groupsAt, boardAt }
 
-  // A test may point the game at its own server with window.IB_RACE_API.
-  api() { return (typeof window !== 'undefined' && window.IB_RACE_API) || RACE.API; },
+  api() {
+    if (typeof window === 'undefined') return '';
+    if (window.IB_RACE_API !== undefined) return window.IB_RACE_API;
+    return location.origin === RACE.HOME ? RACE.API : '';
+  },
   available() { return this.state === 'online'; },
   joined(p) { return !!(p && p.race && p.race.id && p.race.key); },
 

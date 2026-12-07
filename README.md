@@ -87,7 +87,7 @@ The race runs on PHP 7.4+ and MySQL/MariaDB, so ordinary shared hosting (cPanel)
 | `server/race/.htaccess` | No folder listings |
 | `server/ib-race-config.sample.php` | Settings template. The real copy goes in the hosting account's home folder, above `public_html`, as `ib-race-config.php`; it is git-ignored because it holds the database password |
 
-The game finds the server through `RACE.API` in `js/race.js`. While it's empty the race stays off. Tests point the game at another server by setting `window.IB_RACE_API` before the page's scripts run (see `tests/layout/race.test.js`).
+The game finds the server through `RACE.API` in `js/race.js` (`https://infinitebubbleapi.williamgreen.dev/`), but only when it runs from its published address, `RACE.HOME`. Local copies and test runs leave the race off, so they never add to the real boards or tuning data. Tests point the game at a server of their own by setting `window.IB_RACE_API` before the page's scripts run (see `tests/layout/race.test.js`).
 
 To check a server end to end, run `node tools/race-smoke.js https://your-race-address/`. It makes three hidden test racers and an anonymous test player, runs every route (joining, cards, boards, groups, sharing rules, removing, deleting, tuning data), checks the server refuses bad input, and then deletes all of the test data again.
 

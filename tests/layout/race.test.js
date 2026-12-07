@@ -92,10 +92,11 @@ async function waitFor(ok, ms = 8000) {
 
 const raceCardShown = page => page.evaluate(() => !document.getElementById('raceCard').hidden);
 
-test('with no race server set, nothing about the race shows and nothing is asked', async () => {
+test('a copy of the game anywhere but its published address leaves the race off: nothing shows, nothing is sent', async () => {
   const { page, context, errors } = await openGame();
   try {
     assert.equal(await page.evaluate(() => Race.state), 'off');
+    assert.equal(await page.evaluate(() => [Race.api(), RACE.API.startsWith('https://')]).then(([api, real]) => api === '' && real), true);
     assert.equal(await raceCardShown(page), false);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
