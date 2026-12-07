@@ -4,8 +4,9 @@
 // phone's clock):
 //   Stars       new Star Map stars won this week, for effort
 //   Weekly Sky  one Star Forge level, the same for everyone; best score wins
-//   Together    each group frees familiars towards a shared goal, and when it
-//               gets there everyone in it opens a Star Chest
+//   Together    each group frees familiars towards a shared grand goal, with
+//               rewards on the way, the grand one at the goal, and a smaller
+//               one at each step past it
 // A fourth board, all time, shows how far along the Star Map each racer is.
 // A small server keeps the boards: see server/ in this repository.
 //
@@ -33,7 +34,24 @@ const RACE = {
   RECHECK_MS: 2 * 60 * 1000, // after the server didn't answer, try again this much later
   FRESH_MS: 60 * 1000, // boards fetched this recently are shown as they are
   SKY_DIFFICULTY: 'mystic',
-  TOGETHER_PER: 75, // familiars per member in a group's weekly goal (at least two members' worth)
+  // Together: the grand goal is this many familiars per member in a group of
+  // two (a regular player frees about 70 a week), and each member past two
+  // adds GROWTH to every member's share, so a bigger group works harder each.
+  // A group of one counts as two.
+  TOGETHER_PER: 175,
+  TOGETHER_GROWTH: 0.1,
+  // The rewards on the way, at a share of the grand goal: dust first, then a
+  // powerup, a Star Chest, and the grand reward (a Grand Star Chest and more).
+  TOGETHER_LADDER: [
+    { at: 0.1, stardust: 15 },
+    { at: 0.25, stardust: 30 },
+    { at: 0.45, stardust: 40, powerups: 1 },
+    { at: 0.7, chest: 1 },
+    { at: 1, chest: 3, stardust: 120, grand: true },
+  ],
+  // Past the grand goal: a smaller reward each step, and each step longer
+  // than the last (a share of the grand goal: FIRST, then GROW more each time).
+  TOGETHER_ENCORE: { first: 0.25, grow: 0.05, stardust: 35 },
   NAME_MAX: 16,
   GROUP_NAME_MAX: 24,
 };
@@ -293,22 +311,66 @@ const Race = {
     const top = k => members.reduce((best, m) => (m[k] > (best ? best[k] : 0) ? m : best), null);
     return { stars: top('lastStars'), sky: top('lastSky') };
   },
-  // The Together race: a group's familiars this week against its goal.
+  // ---- Together ----
+  // The grand goal for a group of n.
+  togetherGoal(n) {
+    const m = Math.max(2, n);
+    return Math.round((RACE.TOGETHER_PER * m * (1 + RACE.TOGETHER_GROWTH * (m - 2))) / 25) * 25;
+  },
+  // Step k of the ladder (0-based), past the grand goal as far as needed:
+  // { n, at (familiars), stardust, powerups, chest, grand, encore }.
+  togetherStep(goal, k) {
+    const L = RACE.TOGETHER_LADDER, E = RACE.TOGETHER_ENCORE;
+    const at5 = x => Math.max(5, Math.round(x / 5) * 5);
+    if (k < L.length) return { ...L[k], n: k + 1, at: at5(goal * L[k].at) };
+    const j = k - L.length + 1; // the jth step past the goal
+    const share = 1 + j * E.first + (E.grow * j * (j - 1)) / 2;
+    return { n: k + 1, at: at5(goal * share), stardust: E.stardust, encore: true };
+  },
+  // A group's week: its familiars, the grand goal, the ladder's steps on the
+  // way, how many steps it has reached, and the next one.
   together(group) {
     const freed = group.members.reduce((s, m) => s + m.freed, 0);
-    const goal = RACE.TOGETHER_PER * Math.max(2, group.members.length);
-    return { freed, goal, done: freed >= goal };
+    const goal = this.togetherGoal(group.members.length);
+    const steps = RACE.TOGETHER_LADDER.map((_, k) => this.togetherStep(goal, k));
+    let reached = 0;
+    while (this.togetherStep(goal, reached).at <= freed) reached++;
+    return { freed, goal, steps, reached, done: freed >= goal, next: this.togetherStep(goal, reached) };
   },
-  // One Together chest a week, however many groups reach their goal.
-  chestClaimed(p) { return p.race?.chestWeek === this.ensure(p).week; },
-  chestReady(p, groups = this.cached(p, 'groups') || []) {
-    return this.joined(p) && !this.chestClaimed(p) && groups.some(g => this.together(g).done);
+  // The player's best group this week (the most steps reached).
+  togetherBest(groups) {
+    let best = null;
+    for (const g of groups) {
+      const t = this.together(g);
+      if (!best || t.reached > best.t.reached) best = { g, t };
+    }
+    return best;
   },
-  claimChest(p) {
-    if (!this.chestReady(p)) return false;
-    p.race.chestWeek = p.race.week;
+  // Steps already claimed this week. Each player claims once a week, from
+  // their best group. (A chest claimed before the ladder counts as its first three.)
+  togetherClaimed(p) {
+    const r = this.ensure(p);
+    if (r.togetherWeek === r.week) return r.together;
+    return r.chestWeek === r.week ? 3 : 0;
+  },
+  // The steps waiting to be claimed.
+  togetherPending(p, groups = this.cached(p, 'groups') || []) {
+    const best = this.joined(p) && this.togetherBest(groups);
+    if (!best) return [];
+    const out = [];
+    for (let k = this.togetherClaimed(p); k < best.t.reached; k++) out.push(this.togetherStep(best.t.goal, k));
+    return out;
+  },
+  chestReady(p, groups) { return this.togetherPending(p, groups).length > 0; },
+  // Claim what is waiting; returns the steps claimed (none if nothing was).
+  claimTogether(p, groups = this.cached(p, 'groups') || []) {
+    const steps = this.togetherPending(p, groups);
+    if (!steps.length) return [];
+    const r = this.ensure(p);
+    r.togetherWeek = r.week;
+    r.together = steps[steps.length - 1].n;
     Store.save();
-    return true;
+    return steps;
   },
 
   // Where this player stands in a group's star race, for the home screen.
