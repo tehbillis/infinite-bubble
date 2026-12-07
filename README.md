@@ -66,7 +66,68 @@ Installed copies update themselves: when a new version is live, a "New version r
 - **Constellations.** Each chapter's zodiac constellation is drawn into the sky while you play, sits behind that chapter on the Star Map, and draws itself in when you beat the Full Moon.
 - **Big screens.** On desktops and landscape tablets, side panels beside the game show the level goal, the constellation, today's reading and your Moon Tasks.
 - **Themes.** Midnight Zodiac, Haunted Hollow, Crystal Tarot and Blood Moon, plus a theme for each festival (Yule Night, Brigid's Flame, Samhain Veil…). Each theme restyles the orbs, the animated sky, the UI and the words of praise. Orbs differ by symbol as well as colour, so the game stays playable for colour-blind players.
+- **The Star Race.** Weekly races against friends and everyone else, run from a small server (see *The Star Race server* below). Three races run each week, Monday to Sunday by the phone's date:
+  - **Stars this week:** new Star Map stars won;
+  - **The Weekly Sky:** one Mystic Star Forge level, the same for everyone, worked out from the week. Your best score counts;
+  - **Together:** each group shares a goal of familiars freed, 75 per member (at least two members' worth). Reaching it pays everyone a Star Chest.
+
+  Players race in groups of friends (up to 30 each, joined by invite link or a 6-letter code) and on a global board, which also ranks how far along the Star Map everyone is. Groups get last week's winners crowned. Whoever makes a group can remove people (they can't rejoin with its invite), make a new invite code, delete the group, and choose whether members may share the invite. A player who leaves the Star Race, or is deleted, is removed from the server. Joining is opt-in for each player; the global board is optional too.
+
+  For the race, only names, signs and race numbers are sent: no email or password. Each player gets a random key stored on the phone. If the server isn't set up or can't be reached, nothing about the race shows and the game plays as before; numbers are kept on the phone and sent when it's back.
 - **Players.** Like Memory Snap 2: pick who's playing, or create a player with a name and a zodiac sign. Progress is saved in the browser (`localStorage`).
+
+## The Star Race server
+
+The race runs on PHP 7.4+ and MySQL/MariaDB, so ordinary shared hosting (cPanel) works:
+
+| File | What it does |
+| --- | --- |
+| `server/schema.sql` | The tables. Import once in phpMyAdmin |
+| `server/race/index.php` | The whole API: one file, routes as `?r=…` |
+| `server/race/.htaccess` | No folder listings |
+| `server/ib-race-config.sample.php` | Settings template. The real copy goes in the hosting account's home folder, above `public_html`, as `ib-race-config.php`; it is git-ignored because it holds the database password |
+
+The game finds the server through `RACE.API` in `js/race.js` (`https://infinitebubbleapi.williamgreen.dev/`), but only when it runs from its published address, `RACE.HOME`. Local copies and test runs leave the race off, so they never add to the real boards or tuning data. Tests point the game at a server of their own by setting `window.IB_RACE_API` before the page's scripts run (see `tests/layout/race.test.js`).
+
+To check a server end to end, run `node tools/race-smoke.js https://your-race-address/`. It makes three hidden test racers and an anonymous test player, runs every route (joining, cards, boards, groups, sharing rules, removing, deleting, tuning data), checks the server refuses bad input, and then deletes all of the test data again.
+
+### Tuning data
+
+To balance and fix the game, phones also send how it really plays (`js/tuning.js`) to the same server. It goes to the race server even for players who don't race, but only when that server answers. Each player on a phone gets a random id, and nothing else identifies them. A racer's id is linked to their race name while they race; leaving the race removes the link and keeps the numbers. Settings has a switch, **Share anonymous play data**, for the whole phone. It's on unless turned off, and turning it off stops collection and drops anything waiting to be sent.
+
+- **Attempts at levels:** each one won, lost (out of casts, or orbs reached the bottom) or quit from the pause menu after a cast. Each record holds:
+  - when it was played (on the player's own clock);
+  - the level: its campaign number, or the Star Forge code, difficulty and kind;
+  - casts allowed, used (powerups launch free) and left (a win's leftovers are counted before the celebration spends them);
+  - stars and score, or on a loss how many orbs and familiars were left;
+  - continues bought, powerups used, seconds of play, whether it was a replay of a level already beaten, and the release.
+
+  A lost level that's continued updates its record rather than adding one.
+- **Stardust:** each day's total earned from each source (wins, first wins, sky bonuses, chests, festivals, the Grimoire, Moon Tasks, fortunes) and spent on each thing (lives, continues, each powerup in the shop or mid-level).
+- **Feature use:** how often each day a player opens the game, visits each screen, starts each kind of level, uses each powerup, changes theme, draws a fortune, claims a Moon Task, opens the Grimoire or Settings, reads How to Play, or runs out of lives.
+- **Progress:** each player's furthest level, stars, stardust and powerups held, the device (e.g. `Android · Chrome 131 · phone`), and whether they play from the installed app.
+- **Errors:** script errors with where they happened (file, line, screen, release, device), one row per error a day with a count. Kept 180 days.
+
+Everything waits on the phone, in its own storage (`infinite-bubble-tuning`), and is sent in batches at most once a minute: after a level, when the game goes to the background, and every few minutes. A day's counts are sent whole, so a repeat changes nothing. With no server, records wait, up to a limit.
+
+In phpMyAdmin, these views read it, listed with the tables:
+
+| View | Shows |
+| --- | --- |
+| `play_log` | every attempt, with the player |
+| `level_summary` | one row per campaign level: win rate, first-try win rate, quits, casts to win, casts left on a win, orbs left on a loss, continues, time |
+| `forge_summary` | the same for Star Forge, by difficulty and kind of level |
+| `stardust_sources` | stardust by where it comes from and what it buys, with the average a day |
+| `stardust_by_day` | stardust earned and spent each day, across everyone |
+| `feature_use` | each feature: how many players use it (and what share), how often |
+| `player_summary` | each player: days played, progress, attempts, wins, device |
+| `error_summary` | each error: how often, on which days, where, with its stack |
+
+Click a column to sort; **Export** saves any of them as CSV. Players show as their race name, or as `#` and the start of their random id. Deleting a row in `players` deletes everything from that player. After an update, import `server/schema.sql` again: it adds what's new and keeps every row.
+
+**Releases:** bump `CACHE` in `sw.js` and `TUNING.VERSION` in `js/tuning.js` together (a test checks they match), so the data says which release it came from.
+
+To hide an unsuitable name, set `hidden` to 1 on that row of `racers` in phpMyAdmin. The racer stays in their groups but leaves the global boards.
 
 ## How levels are balanced
 
@@ -110,6 +171,8 @@ GitHub Actions runs all three on every pull request and every push to `main` (`.
 | `js/seasons.js` | Wheel of the Year festivals, moon phase, full moons and sun signs |
 | `js/storage.js` | Players, lives, stardust, powerups and daily rewards |
 | `js/grimoire.js` | Grimoire sigils, their tiers and goals |
+| `js/race.js` | The Star Race: weeks, the Weekly Sky, counting, and talking to the race server |
+| `js/tuning.js` | Tuning data: attempts at levels, stardust, feature use, progress and errors, sent anonymously |
 | `js/audio.js` | Synthesised sound effects and music (Web Audio, no files) |
 | `js/content.js` | Horoscopes, tarot fortunes, Moon Tasks and tutorial tips |
 | `js/constellations.js` | Zodiac constellation star patterns |
@@ -118,8 +181,10 @@ GitHub Actions runs all three on every pull request and every push to `main` (`.
 | `sw.js` | Service worker: offline play and app install |
 | `manifest.webmanifest` | App name, icons and colours for installing |
 | `tools/sim.js` | Balance simulator and the calibration bake |
+| `tools/race-smoke.js` | End-to-end check of a Star Race server |
 | `tools/load.js` | Runs the logic files in Node, for the simulator and the tests |
 | `tests/unit/` | Unit tests (`npm test`) |
+| `server/` | The Star Race server (PHP + MySQL) |
 | `tests/layout/` | Phone and desktop layout check in a real browser (`npm run test:layout`) |
 
 ## License

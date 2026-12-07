@@ -152,7 +152,7 @@ h1, h2, h3, p { margin: 0; }
 /* ---------- Cards, buttons, inputs ---------- */
 /* Every card: black stock, one dim foil rule, a hard shadow. */
 .panel, .festival-banner, .prog-card, .quests, .grimoire-strip, .tile, .shop-item, .theme-card,
-.sigil-card, .chapter-head, .player-pick, .side-panel {
+.sigil-card, .chapter-head, .player-pick, .side-panel, .race-card, .race-sky, .race-group {
   background: var(--card);
   border: 2px solid var(--rule);
   border-radius: var(--radius);
@@ -785,3 +785,68 @@ h1, h2, h3, p { margin: 0; }
 .sigil-row-icons .sigil + .sigil { margin-left: -8px; }
 .sigil-row-sub { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
 .sigil-awaken { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 12px 0 6px; }
+
+/* ---------- The Star Race (js/race.js): shown only while its server answers ---------- */
+.race-card { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; text-align: left; color: var(--text); }
+.race-card.ready { border-color: var(--seal); box-shadow: inset 0 0 0 2px var(--seal), var(--lift); }
+.race-card-icon { font-size: 1.7rem; flex: none; }
+.race-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.race-card-title { font-family: var(--serif); color: var(--foil); font-size: 1.1rem; }
+.race-card-line { font-size: 0.88rem; color: var(--muted); font-weight: 800; }
+.race-card-go { font-size: 1.6rem; line-height: 1; color: var(--foil); flex: none; }
+.race-card .btn { flex: none; pointer-events: none; }
+
+.race { display: flex; flex-direction: column; gap: 12px; padding-bottom: 24px; }
+.race-ends { text-align: center; color: var(--muted); font-size: 0.9rem; }
+.race-sky { display: flex; align-items: center; gap: 12px; padding: 14px; }
+.race-sky-main { flex: 1; min-width: 0; }
+.race-sky-title { font-family: var(--serif); color: var(--foil); font-size: 1.2rem; }
+.race-sky-line { font-size: 0.85rem; }
+.race-sky-best { font-size: 0.8rem; color: var(--muted); }
+.race-sky .btn { flex: none; }
+.race-tabs, .race-by { justify-content: center; }
+.race-by .chip { font-size: 0.85rem; padding: 7px 11px; }
+
+.race-groups, .race-everyone { display: flex; flex-direction: column; gap: 12px; }
+.race-group { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.race-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.race-group-name { font-family: var(--serif); font-weight: 400; color: var(--foil); font-size: 1.3rem; min-width: 0; overflow-wrap: anywhere; }
+.race-group-meta { font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
+.race-group-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.race-group-new { margin-top: 0; }
+
+.race-board { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.race-row { display: grid; grid-template-columns: 1.7em 30px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 6px; background: var(--card2); border: 2px solid transparent; }
+.race-row.you { border-color: var(--seal); }
+.race-rank { font-weight: 900; color: var(--foil); text-align: center; font-variant-numeric: tabular-nums; }
+.race-avatar { --size: 30px; }
+.race-name { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 800; }
+.race-name > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.race-crown, .race-you { flex: none; }
+.race-you { font-size: 0.7rem; font-weight: 900; padding: 1px 6px; border-radius: 4px; background: var(--seal); color: var(--text); }
+.race-value { font-weight: 900; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.race-together { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 6px; background: var(--card2); }
+.race-together.done { box-shadow: inset 0 0 0 2px var(--seal); }
+.race-together-title { font-size: 0.88rem; font-weight: 900; }
+.race-together-count { font-size: 0.8rem; color: var(--muted); }
+.race-together .btn { align-self: center; }
+.race-sums { font-size: 0.82rem; color: var(--muted); text-align: center; }
+.race-crowns { font-size: 0.82rem; color: var(--foil); text-align: center; }
+.race-you-line { text-align: center; font-weight: 900; color: var(--foil); }
+.race-leave { align-self: center; margin-top: 10px; opacity: 0.8; }
+
+.race-join { display: flex; flex-direction: column; gap: 10px; text-align: left; }
+.race-join .panel-title { margin-bottom: 0; }
+.race-join-list { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; }
+.race-join-who { display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 900; font-size: 1.1rem; }
+.race-join-who .avatar { --size: 40px; }
+.race-invite-name { font-family: var(--serif); color: var(--foil); font-size: 1.5rem; }
+.race-form, .race-manage { display: flex; flex-direction: column; gap: 10px; text-align: left; }
+.race-form .field-label { margin: 0; }
+.race-code-input { text-transform: uppercase; letter-spacing: 0.3em; text-align: center; font-size: 1.3rem; font-weight: 900; }
+.race-code { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 6px; background: var(--card2); }
+.race-code b { letter-spacing: 0.2em; color: var(--foil); }
+.race-manage .field-label { margin: 6px 0 0; }
+.race-members { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.race-members li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; background: var(--card2); }

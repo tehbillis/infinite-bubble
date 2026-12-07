@@ -59,6 +59,8 @@ class Game {
     this.idleT = 0;
     this.hint = null;
     this.shotsFired = 0;
+    this.castsSpent = 0; // casts taken from the level's allowance (powerups launch free)
+    this.playT = 0; // seconds spent playing: not the intro, the pause menu or the win
     this.sinceDescend = 0;
     this.foresight = 0;
     this.loaded = null; // powerup loaded into the launcher
@@ -322,6 +324,7 @@ class Game {
       this.current = this.next;
       this.next = this.makeShot();
       this.shots--;
+      this.castsSpent++;
     }
     this.usedShot = true;
     this.shotsFired++;
@@ -850,6 +853,11 @@ class Game {
       maxDrop: this.maxDrop, goldens: this.goldens, powerupsUsed: this.powerupsUsed,
       spiritsLeft: this.spiritsTotal - this.freed, spiritsTotal: this.spiritsTotal,
       orbsLeft: this.board.count(), orbsTotal: this.orbsTotal, tokens: this.tokens,
+      // For the level records (js/race.js): a win's leftover casts are counted
+      // before the celebration spends them.
+      castsAllowed: this.shotsTotal, castsSpent: this.castsSpent, castsLeft: this.won ? this.frenzyShots : this.shots,
+      continues: this.continues,
+      playSecs: Math.round(this.playT),
     };
   }
 
@@ -994,6 +1002,7 @@ class Game {
 
   update(dt) {
     this.t += dt;
+    if (this.phase === 'aim' || this.phase === 'fly' || this.phase === 'settle') this.playT += dt;
     const target = this.targetScroll();
     if (this.phase === 'intro') {
       this.introT += dt;

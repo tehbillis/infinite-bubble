@@ -1,0 +1,3 @@
+# The Star Race server: only index.php answers here.
+Options -Indexes
+DirectoryIndex index.php
