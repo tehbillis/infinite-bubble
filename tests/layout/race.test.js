@@ -1,0 +1,128 @@
+'use strict';
+// The Star Race must never get in the way: with no server set, or a server
+// that doesn't answer, nothing about it shows and the game plays as before.
+// When a server does answer (a stand-in here, in the test itself), the home
+// screen gets its card and a player can join. The real server has its own
+// end-to-end check: node tools/race-smoke.js <address>.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require('playwright');
+
+const ROOT = process.env.GAME_ROOT || path.join(__dirname, '..', '..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const API = 'http://race.test/';
+
+let browser;
+test.before(async () => { browser = await chromium.launch(); });
+test.after(async () => { await browser?.close(); });
+
+// A stand-in race server: just enough to join and read a group's board.
+function standIn() {
+  const server = { up: true, calls: [] };
+  server.handle = route => {
+    if (!server.up) return route.abort('connectionrefused');
+    const url = new URL(route.request().url());
+    const r = url.searchParams.get('r');
+    const body = JSON.parse(route.request().postData() || '{}');
+    server.calls.push(r);
+    const week = body.week || '2026-W49';
+    const me = { id: 1, name: body.name || 'Tester', sign: 'leo', level: 7, stars: 3, wins: 2, freed: 6, sky: 0, lastStars: 0, lastSky: 0, you: true, owner: true };
+    const replies = {
+      ping: { week },
+      join: { id: 1, key: 'a'.repeat(48) },
+      card: {},
+      groups: { groups: [{ id: 5, name: 'Hollow Oak', owner: true, membersCanShare: false, code: 'K7Q2MX', members: [me, { ...me, id: 2, name: 'Rowan', sign: 'aquarius', stars: 5, you: false, owner: false }] }] },
+      board: { board: { week, stars: { top: [{ rank: 1, id: 2, name: 'Rowan', sign: 'aquarius', value: 5, you: false }], you: { value: 3, rank: 2 } }, sky: { top: [], you: { value: 0, rank: null } }, level: { top: [], you: { value: 7, rank: 1 } }, totals: { racers: 2, stars: 8, wins: 4, freed: 12, allTime: 2 } } },
+    };
+    return route.fulfill({
+      status: replies[r] ? 200 : 404,
+      contentType: 'application/json',
+      headers: { 'Access-Control-Allow-Origin': 'http://game.test' },
+      body: JSON.stringify(replies[r] ? { ok: true, ...replies[r] } : { ok: false, error: 'no_route' }),
+    });
+  };
+  return server;
+}
+
+async function openGame({ api = '', server = null } = {}) {
+  const context = await browser.newContext({ viewport: { width: 393, height: 851 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+  if (api) await context.addInitScript(`window.IB_RACE_API = ${JSON.stringify(api)};`);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.hostname === 'race.test') return server ? server.handle(route) : route.abort('connectionrefused');
+    if (url.hostname !== 'game.test') return route.abort(); // fonts: the fallbacks are fine here
+    const file = path.join(ROOT, decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
+    if (!fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+    return route.fulfill({ status: 200, body: fs.readFileSync(file), contentType: TYPES[path.extname(file)] || 'application/octet-stream' });
+  });
+  await page.goto('http://game.test/');
+  await page.waitForFunction(() => typeof App !== 'undefined' && App.screen === 'playersScreen');
+  await page.evaluate(() => {
+    const p = Store.addPlayer('Tester', 'leo');
+    p.unlocked = 7;
+    for (let n = 1; n < 7; n++) p.levels[n] = { stars: 2, score: 1000 };
+    Grimoire.check(p); // no first-visit greetings in the way
+    const fest = Seasons.current();
+    if (fest) Store.festival(p, fest).greeted = true;
+    Store.save();
+    selectPlayer(p);
+  });
+  // Close anything that greets the player (such as a festival), then wait for the race's answer.
+  await page.evaluate(() => { if (!document.getElementById('modal').hidden) closeModal(); });
+  await page.waitForFunction(() => Race.state !== 'checking');
+  return { page, context, errors };
+}
+
+const raceCardShown = page => page.evaluate(() => !document.getElementById('raceCard').hidden);
+
+test('with no race server set, nothing about the race shows and nothing is asked', async () => {
+  const { page, context, errors } = await openGame();
+  try {
+    assert.equal(await page.evaluate(() => Race.state), 'off');
+    assert.equal(await raceCardShown(page), false);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('a race server that does not answer keeps the race hidden, and the game plays', async () => {
+  const { page, context, errors } = await openGame({ api: API });
+  try {
+    assert.equal(await page.evaluate(() => Race.state), 'offline');
+    assert.equal(await raceCardShown(page), false);
+    await page.click('.btn-play', { force: true });
+    await page.waitForFunction(() => App.screen === 'gameScreen');
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('a race server that answers: the card shows, a player joins and sees their group', async () => {
+  const server = standIn();
+  const { page, context, errors } = await openGame({ api: API, server });
+  try {
+    assert.equal(await page.evaluate(() => Race.state), 'online');
+    assert.equal(await raceCardShown(page), true);
+    await page.click('#raceCard');
+    await page.waitForFunction(() => App.screen === 'raceScreen');
+    await page.click('.race-join-go');
+    await page.waitForSelector('.race-group');
+    const seen = await page.evaluate(() => ({
+      joined: Race.joined(App.player),
+      group: document.querySelector('.race-group-name').textContent,
+      rows: [...document.querySelectorAll('.race-group .race-row')].map(r => r.querySelector('.race-name').textContent),
+    }));
+    assert.deepEqual(seen, { joined: true, group: 'Hollow Oak', rows: ['Rowan', 'Testeryou'] }); // ranked by stars; 'you' marks the player
+    assert.ok(server.calls.includes('join') && server.calls.includes('card'), `calls: ${server.calls}`);
+
+    // The server goes away: the race screen closes and the card hides.
+    server.up = false;
+    await page.evaluate(() => Race.check(true));
+    await page.waitForFunction(() => App.screen === 'homeScreen');
+    assert.equal(await raceCardShown(page), false);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});

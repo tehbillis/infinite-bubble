@@ -51,6 +51,14 @@ const ICON_SET = {
   heart: '<path class="a" d="M12 20.5S3.5 15.2 3.5 9.2A4.6 4.6 0 0 1 12 6.6a4.6 4.6 0 0 1 8.5 2.6c0 6-8.5 11.3-8.5 11.3z"/><path class="k" d="M18.6 10.4c-.2 2.2-1.6 4.4-3.8 6.4M16.6 11.6c-.3 1.6-1.3 3.2-2.9 4.7M14.5 12.9c-.3 1.1-.9 2.1-1.9 3.1"/><path class="f star" d="' + star4(12, 3.4, 2.1, 0.6) + '"/>',
   // Stardust: a compass star with rays and a seal at its heart.
   dust: '<path class="l" style="stroke-width:1.2" d="M5.6 5.6l2 2M18.4 5.6l-2 2M5.6 18.4l2-2M18.4 18.4l-2-2"/><path d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z"/><path class="l" style="stroke-width:.6" d="M12 5.2v3.6M12 15.2v3.6M5.2 12h3.6M15.2 12h3.6"/><circle class="a" style="stroke:var(--ic-ink);stroke-width:.6" cx="12" cy="12" r="1.7"/>',
+  // The Star Race: a pennant with a star on it.
+  flag: '<path class="l" d="M5.5 21.5V3"/><path d="M5.5 4.2c3.2-1.7 5.6 1.5 8.6 0s4.4-1 5.4-.4v8.8c-1-.6-2.6-1-5.4.4s-5.4-1.7-8.6 0z"/><path class="f" d="' + star4(12.6, 8.6, 2.6) + '"/>',
+  // Last week's winners.
+  crown: '<path d="M3.6 8.4l4.3 3.8L12 5.4l4.1 6.8 4.3-3.8-1.7 10H5.3z"/><path class="l" d="M5.3 21h13.4"/><circle class="a" cx="12" cy="14.6" r="1.7"/><circle class="f" cx="3.6" cy="8.4" r="1.3"/><circle class="f" cx="12" cy="5.4" r="1.3"/><circle class="f" cx="20.4" cy="8.4" r="1.3"/>',
+  // A group of friends.
+  people: '<circle cx="15.6" cy="7.6" r="3"/><path d="M10.2 20.5c0-3.6 2.4-6 5.4-6s5.4 2.4 5.4 6z"/><circle class="a" cx="8.4" cy="9.4" r="3"/><path class="a" d="M3 20.5c0-3.4 2.4-5.6 5.4-5.6s5.4 2.2 5.4 5.6z"/>',
+  // An invite link.
+  link: '<path class="l" d="M10.2 13.8a4 4 0 0 0 5.6 0l3.3-3.3a4 4 0 0 0-5.6-5.6l-1.6 1.6"/><path class="l" d="M13.8 10.2a4 4 0 0 0-5.6 0l-3.3 3.3a4 4 0 0 0 5.6 5.6l1.6-1.6"/>',
   // The Moon Bomb: an eclipse, as it looks in the launcher.
   bomb: '<path class="f" style="stroke:var(--ic-ink);stroke-width:.6" d="' + corona() + '"/><circle class="j" style="stroke:var(--ic-line);stroke-width:.8" cx="12" cy="12" r="7"/><circle class="l" style="stroke:var(--ic-acc);stroke-width:1.1" cx="12" cy="12" r="5.9"/><path style="fill:#fff;stroke:none" d="' + star4(7.4, 7.4, 2.8, 0.6) + '"/>',
   comet: '<path class="l" style="stroke-width:1.6" d="M11.6 11.6L3 3"/><path class="l" style="stroke-width:1" d="M14 10.2L8.2 4.4M10.2 14L4.4 8.2"/><circle class="a" cx="15.5" cy="15.5" r="4.6"/><path class="k" d="M19 14.2a3.7 3.7 0 0 1-4.8 4.8M17.7 15.4a2.3 2.3 0 0 1-2.3 2.3"/>',
@@ -115,6 +123,7 @@ const ICON_EMOJI = {
   '🧿': 'eye', '🪞': 'mirror', '🍄': 'mushroom', '🦇': 'bat', '🌑': 'eclipse', '🌌': 'stars', '🗼': 'tower',
   '🧹': 'broom', '🥚': 'egg', '🌻': 'sunflower', '🌾': 'wheat', '🍎': 'apple', '🎃': 'pumpkin', '☀️': 'sun',
   '🌸': 'blossom', '🍪': 'soulcake', '💣': 'bomb',
+  '🏁': 'flag', '👑': 'crown', '👥': 'people', '🔗': 'link',
 };
 const ICON_RE = new RegExp(`(${Object.keys(ICON_EMOJI).sort((a, b) => b.length - a.length).map(k => k.replace(/[*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\uFE0F?`, 'u');
 

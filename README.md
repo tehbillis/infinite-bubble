@@ -66,7 +66,32 @@ Installed copies update themselves: when a new version is live, a "New version r
 - **Constellations.** Each chapter's zodiac constellation is drawn into the sky while you play, sits behind that chapter on the Star Map, and draws itself in when you beat the Full Moon.
 - **Big screens.** On desktops and landscape tablets, side panels beside the game show the level goal, the constellation, today's reading and your Moon Tasks.
 - **Themes.** Midnight Zodiac, Haunted Hollow, Crystal Tarot and Blood Moon, plus a theme for each festival (Yule Night, Brigid's Flame, Samhain Veil…). Each theme restyles the orbs, the animated sky, the UI and the words of praise. Orbs differ by symbol as well as colour, so the game stays playable for colour-blind players.
+- **The Star Race.** Weekly races against friends and everyone else, run from a small server (see *The Star Race server* below). Three races run each week, Monday to Sunday by the phone's date:
+  - **Stars this week:** new Star Map stars won;
+  - **The Weekly Sky:** one Mystic Star Forge level, the same for everyone, worked out from the week. Your best score counts;
+  - **Together:** each group shares a goal of familiars freed, 75 per member (at least two members' worth). Reaching it pays everyone a Star Chest.
+
+  Players race in groups of friends (up to 30 each, joined by invite link or a 6-letter code) and on a global board, which also ranks how far along the Star Map everyone is. Groups get last week's winners crowned. Whoever makes a group can remove people (they can't rejoin with its invite), make a new invite code, delete the group, and choose whether members may share the invite. A player who leaves the Star Race, or is deleted, is removed from the server. Joining is opt-in for each player; the global board is optional too.
+
+  Only names, signs and race numbers are sent: no email or password. Each player gets a random key stored on the phone. If the server isn't set up or can't be reached, nothing about the race shows and the game plays as before; numbers are kept on the phone and sent when it's back.
 - **Players.** Like Memory Snap 2: pick who's playing, or create a player with a name and a zodiac sign. Progress is saved in the browser (`localStorage`).
+
+## The Star Race server
+
+The race runs on PHP 7.4+ and MySQL/MariaDB, so ordinary shared hosting (cPanel) works:
+
+| File | What it does |
+| --- | --- |
+| `server/schema.sql` | The tables. Import once in phpMyAdmin |
+| `server/race/index.php` | The whole API: one file, routes as `?r=…` |
+| `server/race/.htaccess` | No folder listings |
+| `server/ib-race-config.sample.php` | Settings template. The real copy goes in the hosting account's home folder, above `public_html`, as `ib-race-config.php`; it is git-ignored because it holds the database password |
+
+The game finds the server through `RACE.API` in `js/race.js`. While it's empty the race stays off. Tests point the game at another server by setting `window.IB_RACE_API` before the page's scripts run (see `tests/layout/race.test.js`).
+
+To check a server end to end, run `node tools/race-smoke.js https://your-race-address/`. It makes three hidden test racers, runs every route (joining, cards, boards, groups, sharing rules, removing, deleting), checks the server refuses bad input, and then deletes the racers again.
+
+To hide an unsuitable name, set `hidden` to 1 on that row of `racers` in phpMyAdmin. The racer stays in their groups but leaves the global boards.
 
 ## How levels are balanced
 
@@ -110,6 +135,7 @@ GitHub Actions runs all three on every pull request and every push to `main` (`.
 | `js/seasons.js` | Wheel of the Year festivals, moon phase, full moons and sun signs |
 | `js/storage.js` | Players, lives, stardust, powerups and daily rewards |
 | `js/grimoire.js` | Grimoire sigils, their tiers and goals |
+| `js/race.js` | The Star Race: weeks, the Weekly Sky, counting, and talking to the race server |
 | `js/audio.js` | Synthesised sound effects and music (Web Audio, no files) |
 | `js/content.js` | Horoscopes, tarot fortunes, Moon Tasks and tutorial tips |
 | `js/constellations.js` | Zodiac constellation star patterns |
@@ -118,8 +144,10 @@ GitHub Actions runs all three on every pull request and every push to `main` (`.
 | `sw.js` | Service worker: offline play and app install |
 | `manifest.webmanifest` | App name, icons and colours for installing |
 | `tools/sim.js` | Balance simulator and the calibration bake |
+| `tools/race-smoke.js` | End-to-end check of a Star Race server |
 | `tools/load.js` | Runs the logic files in Node, for the simulator and the tests |
 | `tests/unit/` | Unit tests (`npm test`) |
+| `server/` | The Star Race server (PHP + MySQL) |
 | `tests/layout/` | Phone and desktop layout check in a real browser (`npm run test:layout`) |
 
 ## License
