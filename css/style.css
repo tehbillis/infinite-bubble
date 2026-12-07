@@ -785,6 +785,32 @@ h1, h2, h3, p { margin: 0; }
 .sigil-row-icons .sigil + .sigil { margin-left: -8px; }
 .sigil-row-sub { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
 .sigil-awaken { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 12px 0 6px; }
+/* Win-screen rows that open more: a sigil's page, the Moon Tasks. */
+button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; transition: transform 0.12s, border-color 0.2s; }
+.tap-row .chest-main > span { display: block; }
+.tap-row .chest-title { margin-bottom: 0; }
+.tap-row:hover, .tap-row:focus-visible { border-color: var(--foil2); outline: none; }
+.tap-row:active { transform: scale(0.98); }
+.tap-go { flex: none; font-size: 1.6rem; line-height: 1; color: var(--foil); margin-left: -4px; }
+.toast.tappable { cursor: pointer; }
+/* Several sigils: swipe, or the arrows beside the sigil, and dots for where you are. */
+.sigil-carousel { position: relative; touch-action: pan-y; }
+.sigil-nav {
+  position: absolute; top: 18px; width: 44px; height: 56px; z-index: 1;
+  background: none; border: 0; color: var(--foil); font: inherit; font-size: 2.4rem; line-height: 1; cursor: pointer;
+}
+.sigil-nav.prev { left: 0; }
+.sigil-nav.next { right: 0; }
+.sigil-nav:disabled { opacity: 0.2; cursor: default; }
+.sigil-page.from-right { animation: pageFromRight 0.28s cubic-bezier(.2, .9, .3, 1); }
+.sigil-page.from-left { animation: pageFromLeft 0.28s cubic-bezier(.2, .9, .3, 1); }
+@keyframes pageFromRight { from { opacity: 0; transform: translateX(48px); } }
+@keyframes pageFromLeft { from { opacity: 0; transform: translateX(-48px); } }
+.sigil-dots { display: flex; justify-content: center; gap: 8px; margin-top: 14px; }
+.sigil-dots span { width: 7px; height: 7px; border-radius: 50%; background: var(--foil2); opacity: 0.6; transition: transform 0.2s, background 0.2s; }
+.sigil-dots span.on { background: var(--foil); opacity: 1; transform: scale(1.35); }
+.quests-list { display: flex; flex-direction: column; gap: 12px; text-align: left; }
+.quests-list > .quests-sub { text-align: center; }
 
 /* ---------- The Star Race (js/race.js): shown only while its server answers ---------- */
 .race-card { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; text-align: left; color: var(--text); }
