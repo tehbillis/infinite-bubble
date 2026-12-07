@@ -20,7 +20,7 @@ const SIGNS = [
 const signGlyph = sign => sign.glyph + '︎';
 
 const DIFFICULTIES = {
-  gentle: { id: 'gentle', label: 'Gentle', icon: '☾', heat: 0.08, blurb: 'A calm night sky. Few colours, generous casts.' },
+  gentle: { id: 'gentle', label: 'Gentle', icon: '🌙', heat: 0.08, blurb: 'A calm night sky. Few colours, generous casts.' },
   mystic: { id: 'mystic', label: 'Mystic', icon: '✦', heat: 0.38, blurb: 'More colours, tombstones and one special orb.' },
   // locks: thorn-locked orbs; shifters: orbs that change colour every cast;
   // casts: multiplier on the casts the calibration bot would allow;

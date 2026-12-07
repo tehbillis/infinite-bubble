@@ -119,6 +119,7 @@ const CONFIG = {
   STREAK_METER: [0, 0.25, 0.5, 0.99],
   STAR_CHEST: 15, // campaign stars that fill a Star Chest
   FIRST_WIN_BONUS: 25, // stardust for the first win of each day
+  HINTS_UNTIL: 30, // aiming hints switch themselves off once past this level
 };
 
 if (typeof module !== 'undefined') module.exports = { U, CONFIG };

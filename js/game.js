@@ -98,6 +98,7 @@ class Game {
     this.introT = 0;
     this.introHold = !!opts.holdIntro; // wait for "Got it" before play starts
     this.introWait = false; // a lesson is up first: the intro's clock waits for it
+    this.hints = opts.hints !== false; // a suggested cast after a pause (a setting)
     this.introLen = level.layout === 'reveal' ? 2.6 : 1.4;
     this.current = this.makeShot();
     this.next = this.makeShot();
@@ -930,12 +931,30 @@ class Game {
       value -= (tr.points.length - 2) * 0.05;
       if (!best || value > best.value) best = { value, angle: a, trace: tr };
     }
-    this.hint = best && best.value > 0.5 ? best : { none: true };
+    this.hint = best && best.value > 0.5 ? { ...best, t0: this.t } : { none: true };
+  }
+
+  // The point a fraction f of the way along a path of points.
+  along(points, f) {
+    const seg = [];
+    let total = 0;
+    for (let i = 1; i < points.length; i++) { const d = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y); seg.push(d); total += d; }
+    let left = U.clamp(f, 0, 1) * total;
+    for (let i = 0; i < seg.length; i++) {
+      if (left <= seg[i] || i === seg.length - 1) {
+        const k = seg[i] ? Math.min(1, left / seg[i]) : 0, a = points[i], b = points[i + 1];
+        return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, i };
+      }
+      left -= seg[i];
+    }
+    return points[0];
   }
 
   drawHint(off) {
     const h = this.hint;
-    if (!h || h.none || this.phase !== 'aim' || this.aim.down) return;
+    if (!this.hints || !h || h.none || this.phase !== 'aim' || this.aim.down) return;
+    // Early levels: a hand shows how a cast is made instead.
+    if (this.level.n && this.level.n <= 2 && this.shotsFired < 2) { this.drawHowToCast(h, off); return; }
     const g = this.ctx;
     const pulse = 0.35 + 0.35 * Math.sin(this.t * 5);
     g.save();
@@ -955,18 +974,97 @@ class Game {
       g.arc(this.board.x(r, c), this.board.y(r) + off, GRID.R * (1 + 0.1 * Math.sin(this.t * 5)), 0, Math.PI * 2);
       g.stroke();
     }
-    // A little hand showing the drag on early levels.
-    if (this.level.n && this.level.n <= 2 && this.shotsFired < 2) {
-      const k = (this.t * 0.7) % 1;
-      const dist = 40 + U.easeOutCubic(k) * 120;
-      const hx = this.shooterX + Math.cos(h.angle) * dist, hy = this.shooterY - Math.sin(h.angle) * dist;
-      g.globalAlpha = k < 0.85 ? 1 : (1 - k) / 0.15;
-      g.font = `34px ${EMOJI_FONT}`;
-      g.textAlign = 'center';
-      g.textBaseline = 'top';
-      g.fillText('👆', hx, hy);
-    }
     g.restore();
+  }
+
+  // How to cast, on a loop: a hand presses on the sky along the suggested
+  // line, holds while the aim guide draws out, then lets go, and a ghost orb
+  // flies the path. (Press, hold, let go: not a swipe.)
+  drawHowToCast(h, off) {
+    const g = this.ctx, ui = this.theme.ui, pts = h.trace.points;
+    const T = 2.8, k = ((this.t - h.t0) % T + T) % T;
+    const first = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+    const d = U.clamp(first * 0.55, 70, 150);
+    const tip = { x: pts[0].x + Math.cos(h.angle) * d, y: pts[0].y - Math.sin(h.angle) * d };
+    const span = (a, b) => U.clamp((k - a) / (b - a), 0, 1);
+    const down = span(0.35, 0.5) - span(1.55, 1.7); // 1 while pressed
+    const shown = span(0, 0.3) * (1 - span(2.4, 2.8));
+    g.save();
+    g.lineCap = 'round';
+    // The aim guide, drawing out while the finger is held down.
+    const grow = U.easeOutCubic(span(0.5, 1.4));
+    if (grow > 0 && k < 2.5) {
+      const end = this.along(pts, grow);
+      g.globalAlpha = 0.85 * (1 - span(2.2, 2.5));
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = 3;
+      g.setLineDash([2, 10]);
+      g.beginPath();
+      g.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i <= end.i; i++) g.lineTo(pts[i].x, pts[i].y);
+      g.lineTo(end.x, end.y);
+      g.stroke();
+      g.setLineDash([]);
+    }
+    // Let go: a ghost orb flies the path to its spot.
+    const fly = span(1.7, 2.2);
+    if (fly > 0 && fly < 1) {
+      const at = this.along(pts, fly * fly * (3 - 2 * fly));
+      g.globalAlpha = 0.75;
+      g.fillStyle = this.loaded ? '#ffffff' : this.theme.orbs[this.current.color]?.fill || '#ffffff';
+      g.beginPath(); g.arc(at.x, at.y, GRID.R * 0.8, 0, Math.PI * 2); g.fill();
+    }
+    if (h.trace.cell && k > 0.5) {
+      const [r, c] = h.trace.cell;
+      g.globalAlpha = 0.4 + 0.5 * span(2.15, 2.25) * (1 - span(2.3, 2.6));
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = 3;
+      g.beginPath(); g.arc(this.board.x(r, c), this.board.y(r) + off, GRID.R, 0, Math.PI * 2); g.stroke();
+    }
+    // The press: a ring spreads from the fingertip, and stays while held.
+    const ring = span(0.4, 0.75);
+    if (ring > 0 && ring < 1) {
+      g.globalAlpha = (1 - ring) * shown;
+      g.strokeStyle = ui.foil;
+      g.lineWidth = 2.5;
+      g.beginPath(); g.arc(tip.x, tip.y, 6 + 18 * U.easeOutCubic(ring), 0, Math.PI * 2); g.stroke();
+    }
+    if (down > 0) {
+      g.globalAlpha = down * 0.55 * shown;
+      g.fillStyle = ui.foil;
+      g.beginPath(); g.arc(tip.x, tip.y, 7 + Math.sin(this.t * 8), 0, Math.PI * 2); g.fill();
+    }
+    // The hand: the engraved pointer (js/icons.js), pressing down, then lifting.
+    const S = 56 / 24, lift = (1 - down) * 10, scale = 1 + (1 - down) * 0.08;
+    const hand = this.handPaths ??= { body: new Path2D(Icons.HAND.body), lines: new Path2D(Icons.HAND.lines) };
+    g.globalAlpha = shown;
+    g.translate(tip.x + lift * 0.5, tip.y + lift);
+    g.scale(S * scale, S * scale);
+    g.translate(-Icons.HAND.tip[0], -Icons.HAND.tip[1]);
+    g.lineJoin = 'round';
+    g.fillStyle = ui.card2;
+    g.strokeStyle = ui.foil;
+    g.lineWidth = 1.5;
+    g.fill(hand.body);
+    g.stroke(hand.body);
+    g.lineWidth = 1;
+    g.stroke(hand.lines);
+    g.restore();
+    // What to do, beside the hand.
+    const say = k > 0.45 && k < 1.6 ? 'Hold to aim…' : k >= 1.6 && k < 2.3 ? 'Let go!' : null;
+    if (say) {
+      g.save();
+      g.globalAlpha = shown;
+      g.font = '800 16px Nunito, system-ui, sans-serif';
+      g.textAlign = tip.x > this.W / 2 ? 'right' : 'left';
+      g.textBaseline = 'middle';
+      const tx = tip.x + (tip.x > this.W / 2 ? -38 : 64), ty = tip.y + 34;
+      g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = 'rgba(10,6,20,0.85)';
+      g.strokeText(say, tx, ty);
+      g.fillStyle = '#ffffff';
+      g.fillText(say, tx, ty);
+      g.restore();
+    }
   }
 
   // ---------- Effects ----------
@@ -1049,7 +1147,7 @@ class Game {
     if (this.phase === 'aim' && !this.aim.down) {
       this.idleT += dt;
       const wait = this.level.n === 1 && this.shotsFired === 0 ? 0.6 : this.shotsFired < 3 && this.level.n <= 3 ? 4 : 8;
-      if (this.idleT > wait && !this.hint) this.findHint();
+      if (this.hints && this.idleT > wait && !this.hint) this.findHint();
     }
     if (this.phase === 'settle') {
       this.settleT += dt;

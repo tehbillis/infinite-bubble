@@ -121,3 +121,19 @@ test('volumes: a new player starts at the usual loudness, and an old save keeps 
   const old = Store.load().players[0];
   assert.deepEqual([old.settings.soundVol, old.settings.musicVol], [0.7, 0], 'music that was off stays off');
 });
+
+test('aiming hints turn themselves off once, past level 30, and stay on if turned back on', () => {
+  const { Store, CONFIG, mem } = game();
+  const p = Store.newPlayer('Ada', 'leo');
+  assert.equal(p.settings.hints, true, 'a new player starts with hints');
+  for (let n = 1; n < CONFIG.HINTS_UNTIL; n++) Store.recordWin(p, n, 3, 100);
+  assert.equal(p.settings.hints, true, 'still on before the last of the first 30');
+  Store.recordWin(p, CONFIG.HINTS_UNTIL, 3, 100);
+  assert.equal(p.settings.hints, false, 'off once level 30 is beaten');
+  p.settings.hints = true; // the player turns them back on
+  Store.recordWin(p, CONFIG.HINTS_UNTIL + 1, 3, 100);
+  assert.equal(p.settings.hints, true, 'and they stay on');
+  // A save already past level 30 is switched off when it loads, once.
+  mem.set(CONFIG.STORAGE_KEY, JSON.stringify({ version: 1, lastPlayer: null, players: [{ name: 'Old', sign: 'leo', unlocked: 45 }] }));
+  assert.equal(Store.load().players[0].settings.hints, false);
+});
