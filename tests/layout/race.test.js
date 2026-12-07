@@ -175,7 +175,7 @@ test('tuning data: every player\'s attempts, counts and errors go anonymously; t
     assert.ok(quit.allowed > 0 && quit.orbsLeft > 0 && quit.secs >= 0, JSON.stringify(quit));
     assert.ok(server.tune.every(b => b.id === undefined && b.key === undefined), 'sent without any racer\'s key');
     const uses = sent('counts').filter(c => c.kind === 'use').map(c => c.what);
-    for (const what of ['session', 'play:campaign', 'screen:map']) assert.ok(uses.includes(what), `${what} in ${uses}`);
+    for (const what of ['session', 'site:other', 'play:campaign', 'screen:map']) assert.ok(uses.includes(what), `${what} in ${uses}`);
     const err = sent('errors')[0];
     assert.deepEqual([err.msg, err.a, err.screen, err.v], ['Uncaught Error: tuning test error', anon, 'gameScreen', 'v3']);
     assert.equal(sent('snapshots')[0].a, anon);

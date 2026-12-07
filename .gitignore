@@ -4,3 +4,4 @@ node_modules/
 
 # The race server's settings hold the database password: never commit them.
 ib-race-config.php
+/site/

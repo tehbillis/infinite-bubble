@@ -13,7 +13,7 @@ Opening `index.html` directly also works.
 
 ## Install it on your phone
 
-Infinite Bubble is a Progressive Web App (PWA), so you can install it from https://tehbillis.github.io/infinite-bubble/ and it opens full screen like a normal app, even offline.
+Infinite Bubble is a Progressive Web App (PWA), so you can install it from https://infinitebubble.williamgreen.dev/ or https://tehbillis.github.io/infinite-bubble/ and it opens full screen like a normal app, even offline. Both are the same game and race together on one server. Each keeps its own players and progress on the phone, though, as every web address has its own storage.
 
 - **Android (Chrome):** tap ⚙️ Settings → 📲 Install app, or use the browser menu → *Install app*.
 - **iPhone / iPad (Safari):** tap Share → *Add to Home Screen*. Settings → 📲 Install app shows the same steps.
@@ -85,9 +85,10 @@ The race runs on PHP 7.4+ and MySQL/MariaDB, so ordinary shared hosting (cPanel)
 | `server/schema.sql` | The tables. Import once in phpMyAdmin |
 | `server/race/index.php` | The whole API: one file, routes as `?r=…` |
 | `server/race/.htaccess` | No folder listings |
+| `server/site/.htaccess` | For the game's own address, not the race: HTTPS only, no folder listings, the manifest's type, and no stale copies (see Publishing) |
 | `server/ib-race-config.sample.php` | Settings template. The real copy goes in the hosting account's home folder, above `public_html`, as `ib-race-config.php`; it is git-ignored because it holds the database password |
 
-The game finds the server through `RACE.API` in `js/race.js` (`https://infinitebubbleapi.williamgreen.dev/`), but only when it runs from its published address, `RACE.HOME`. Local copies and test runs leave the race off, so they never add to the real boards or tuning data. Tests point the game at a server of their own by setting `window.IB_RACE_API` before the page's scripts run (see `tests/layout/race.test.js`).
+The game finds the server through `RACE.API` in `js/race.js` (`https://infinitebubbleapi.williamgreen.dev/`), but only when it runs from one of its published addresses, `RACE.HOMES`. The server must let those same addresses in: `origins` in `ib-race-config.php`. Local copies and test runs leave the race off, so they never add to the real boards or tuning data. Tests point the game at a server of their own by setting `window.IB_RACE_API` before the page's scripts run (see `tests/layout/race.test.js`).
 
 To check a server end to end, run `node tools/race-smoke.js https://your-race-address/`. It makes three hidden test racers and an anonymous test player, runs every route (joining, cards, boards, groups, sharing rules, removing, deleting, tuning data), checks the server refuses bad input, and then deletes all of the test data again.
 
@@ -105,6 +106,7 @@ To balance and fix the game, phones also send how it really plays (`js/tuning.js
   A lost level that's continued updates its record rather than adding one.
 - **Stardust:** each day's total earned from each source (wins, first wins, sky bonuses, chests, festivals, the Grimoire, Moon Tasks, fortunes) and spent on each thing (lives, continues, each powerup in the shop or mid-level).
 - **Feature use:** how often each day a player opens the game, visits each screen, starts each kind of level, uses each powerup, changes theme, draws a fortune, claims a Moon Task, opens the Grimoire or Settings, reads How to Play, or runs out of lives.
+- **Where:** which published address a player opens the game from, counted with feature use as `site:github_pages` or `site:williamgreen_dev`.
 - **Progress:** each player's furthest level, stars, stardust and powerups held, the device (e.g. `Android · Chrome 131 · phone`), and whether they play from the installed app.
 - **Errors:** script errors with where they happened (file, line, screen, release, device), one row per error a day with a count. Kept 180 days.
 
@@ -158,6 +160,23 @@ npm run check                    # all three
 
 GitHub Actions runs all three on every pull request and every push to `main` (`.github/workflows/checks.yml`).
 
+## Publishing
+
+`main` is published to two addresses:
+
+- **https://tehbillis.github.io/infinite-bubble/**: GitHub Pages builds it from the root of `main` by itself.
+- **https://infinitebubble.williamgreen.dev/**: the `deploy` job in `.github/workflows/checks.yml`, which runs after the checks pass on a push to `main`. It gathers the game's files into one folder (`node tools/site.js site`: what phones download, plus `server/site/.htaccess`, and no tests, tools or server code). It uploads what changed over FTPS. Then it checks that the address serves the new version. To publish again without a push, use **Actions → Checks → Run workflow** on `main`.
+
+The upload logs in with three repository secrets (**Settings → Secrets and variables → Actions**). Until they're set, the job only leaves a note:
+
+| Secret | Value |
+| --- | --- |
+| `FTP_SERVER` | The hosting server's own name, `premium267-4.web-hosting.com`. Its certificate is for `*.web-hosting.com`, so `ftp.williamgreen.dev` fails the TLS check |
+| `FTP_USERNAME` | `deploy@infinitebubble.williamgreen.dev`, an FTP account whose folder is the subdomain's own folder (its Path ends in `infinitebubble.williamgreen.dev`, with no folder after it) |
+| `FTP_PASSWORD` | That account's password |
+
+The upload keeps a record of what it sent (`.ftp-deploy-sync-state.json`, refused to visitors), so later uploads only send changes and delete files that left the game. It leaves alone anything else in the folder, such as `cgi-bin`.
+
 ## Code map
 
 | File | What it does |
@@ -182,6 +201,7 @@ GitHub Actions runs all three on every pull request and every push to `main` (`.
 | `manifest.webmanifest` | App name, icons and colours for installing |
 | `tools/sim.js` | Balance simulator and the calibration bake |
 | `tools/race-smoke.js` | End-to-end check of a Star Race server |
+| `tools/site.js` | Gathers the game's files to upload to its own address |
 | `tools/load.js` | Runs the logic files in Node, for the simulator and the tests |
 | `tests/unit/` | Unit tests (`npm test`) |
 | `server/` | The Star Race server (PHP + MySQL) |
