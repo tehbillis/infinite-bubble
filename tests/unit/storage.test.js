@@ -112,3 +112,12 @@ test('a reward never gives a powerup the player cannot use yet', () => {
   assert.deepEqual([...Object.keys(r.powerups).filter(id => !['bomb', 'comet'].includes(id))], []);
   assert.equal(Object.values(r.powerups).reduce((a, b) => a + b, 0), 3, 'as many as before');
 });
+
+test('volumes: a new player starts at the usual loudness, and an old save keeps its sound on or off', () => {
+  const { Store, CONFIG, mem } = game();
+  const p = Store.newPlayer('Ada', 'leo');
+  assert.deepEqual([p.settings.soundVol, p.settings.musicVol], [0.7, 0.7]);
+  mem.set(CONFIG.STORAGE_KEY, JSON.stringify({ version: 1, lastPlayer: null, players: [{ name: 'Old', sign: 'leo', settings: { sound: true, music: false, haptics: true } }] }));
+  const old = Store.load().players[0];
+  assert.deepEqual([old.settings.soundVol, old.settings.musicVol], [0.7, 0], 'music that was off stays off');
+});

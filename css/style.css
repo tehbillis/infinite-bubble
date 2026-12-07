@@ -885,3 +885,9 @@ h1, h2, h3, p { margin: 0; }
   .howto-item { flex-direction: row; align-items: center; gap: 14px; }
   .howto-item .lesson-demo { flex: 0 0 180px; margin: 0; }
 }
+
+/* Volume sliders (Settings and the pause menu), in columns so they line up. */
+.toggle.volume { display: grid; grid-template-columns: 5.6em minmax(0, 1fr) 3.1em; gap: 10px; }
+.toggle.volume > span:first-child { white-space: nowrap; }
+.toggle.volume input[type="range"] { width: 100%; min-width: 0; height: 28px; margin: 0; accent-color: var(--foil); cursor: pointer; }
+.volume-value { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.9rem; }
