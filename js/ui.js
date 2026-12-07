@@ -151,6 +151,18 @@ function replayCurrent() {
 }
 
 // Leaving a level after casting costs a life, like losing it.
+// A record of this attempt for balancing levels; kept only for racers (js/race.js).
+function notePlay(result, ended = null) {
+  if (!App.attempt || !App.game?.level) return;
+  Race.recordPlay(App.player, Race.playRecord(App.attempt, App.current, App.game.level, result, ended));
+}
+// Leaving a level after casting: recorded as a quit.
+function noteQuit(g) {
+  notePlay({ won: false, score: g.score, ...g.statsSnapshot() }, 'quit');
+  App.attempt = null;
+  Race.sync(App.player);
+}
+
 function forfeitLevel(p) {
   Store.loseLife(p);
   Store.recordLoss(p);
@@ -871,6 +883,8 @@ function startLevel(level) {
   $('hudTitle').textContent = App.current.mode === 'campaign' ? `${App.current.n} · ${level.title}` : `Forge · ${level.title}`;
   const meterStart = CONFIG.STREAK_METER[Store.streakTier(p)];
   App.reported = null;
+  // This attempt, for its level record (js/race.js): a replay is a campaign level already beaten.
+  App.attempt = { key: Race.playKey(), replay: App.current.mode === 'campaign' && !!p.levels[App.current.n]?.stars };
   lastHud = {}; // the HUD diffs against the previous update: not the last level's
   // During a festival a few orbs carry its collectible: more in longer levels,
   // sometimes a great one (always on a Full Moon), double on a blessed win.
@@ -1076,6 +1090,7 @@ function onLevelEnd(result) {
   p.stats.bestDrop = Math.max(p.stats.bestDrop, result.maxDrop || 0);
   App.reported = result;
   Race.count(p, { freed: d('freed') });
+  notePlay(result);
   App.questStats = {
     orbs: d('popped') + d('dropped'), freed: d('freed'), golden: d('goldens'), powerups: d('powerupsUsed'),
     combo: result.bestCombo || 0, bigDrop: result.maxDrop || 0, wins: result.won ? 1 : 0, stars: result.won ? result.stars : 0,
@@ -1310,8 +1325,8 @@ function pauseGame() {
     title: 'Paused',
     body: el('div', {}, [settings, costs ? el('p', { class: 'muted', style: { marginTop: '12px' }, text: 'Leaving or restarting now will cost a life.' }) : null]),
     actions: [
-      { label: 'Quit', onClick: () => { if (costs) forfeitLevel(p); g.stop(); if (App.current.mode === 'campaign') openMap(); else goHome(); } },
-      { label: 'Restart', onClick: () => { if (costs) forfeitLevel(p); replayCurrent(); } },
+      { label: 'Quit', onClick: () => { if (costs) { noteQuit(g); forfeitLevel(p); } g.stop(); if (App.current.mode === 'campaign') openMap(); else goHome(); } },
+      { label: 'Restart', onClick: () => { if (costs) { noteQuit(g); forfeitLevel(p); } replayCurrent(); } },
       { label: 'Resume', primary: true, onClick: () => { g.paused = false; } },
     ],
     onClose: () => { g.paused = false; },
@@ -2051,7 +2066,7 @@ function raceJoinPanel(p) {
     ]),
     el('div', { class: 'race-join-who' }, [avatarEl(p.sign), el('span', { plain: Race.cleanName(p.name) })]),
     el('label', { class: 'toggle' }, [el('span', { text: 'Show me on the global board' }), global]),
-    el('p', { class: 'panel-hint', text: 'Your name, sign and race numbers are shared with your groups, and with everyone if that is ticked. No email, no password: this phone gets its own key.' }),
+    el('p', { class: 'panel-hint', text: 'Your name, sign and race numbers are shared with your groups, and with everyone if that is ticked. How each level goes (casts used, wins and losses) is sent too, to help balance the levels. No email, no password: this phone gets its own key.' }),
     go,
   ]);
 }

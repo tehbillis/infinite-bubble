@@ -107,3 +107,69 @@ test('Together: a goal of familiars that grows with the group, and one chest a w
   assert.equal(Race.chestReady(p, [there]), false, 'claimed for this week, whichever group got there');
   assert.equal(Race.claimChest(p), false);
 });
+
+test('a level record: what a win and a forge loss send', () => {
+  const now = new Date(2026, 11, 6, 20, 15);
+  const win = { won: true, stars: 3, score: 4200, castsAllowed: 24, castsSpent: 19, castsLeft: 5, orbsLeft: 0, spiritsLeft: 0, continues: 1, powerupsUsed: 2, playSecs: 133 };
+  const r = Race.playRecord({ key: 'AbCdEfGh12', replay: true }, { mode: 'campaign', n: 12 }, { layout: 'static', objective: 'clear' }, win, null, now);
+  assert.deepEqual({ ...r }, {
+    k: 'AbCdEfGh12', at: now.getTime(), tz: now.getTimezoneOffset(), mode: 'campaign', level: 12, code: '', difficulty: '',
+    layout: 'static', objective: 'clear', ended: 'won', replay: true, stars: 3, score: 4200,
+    allowed: 24, used: 19, left: 5, orbsLeft: 0, familiarsLeft: 0, continues: 1, powerups: 2, secs: 133,
+  });
+  const lost = { won: false, reason: 'danger', stars: 0, score: 800, castsAllowed: 30, castsSpent: 12, castsLeft: 18, orbsLeft: 14, spiritsLeft: 3, playSecs: 60 };
+  const f = Race.playRecord({ key: 'k', replay: false }, { mode: 'forge', opts: {} }, { layout: 'reveal', objective: 'rescue', code: 'K7Q2M', difficulty: 'wicked' }, lost, null, now);
+  assert.deepEqual([f.mode, f.level, f.code, f.difficulty, f.ended, f.stars, f.orbsLeft, f.familiarsLeft, f.continues], ['forge', 0, 'K7Q2M', 'wicked', 'danger', 0, 14, 3, 0]);
+  assert.equal(Race.playRecord({ key: 'k' }, { mode: 'campaign', n: 3 }, { layout: 'static', objective: 'clear' }, lost, 'quit').ended, 'quit');
+  assert.match(Race.playKey(), /^[A-Za-z0-9]{10}$/);
+});
+
+test('level records wait on the phone, only for racers, one per attempt', () => {
+  const p = player();
+  const rec = (k, ended = 'shots') => ({ k, ended });
+  assert.equal(Race.recordPlay(p, rec('a')), false, 'not a racer: nothing is kept');
+  assert.equal(p.race?.plays, undefined);
+  Object.assign(Race.ensure(p), { id: 3, key: 'k' });
+  Race.recordPlay(p, rec('a'));
+  Race.recordPlay(p, rec('b'));
+  Race.recordPlay(p, rec('a', 'won')); // continued, then won: replaces its first record
+  assert.deepEqual([...p.race.plays.map(x => `${x.k}:${x.ended}`)], ['a:won', 'b:shots']);
+  for (let i = 0; i < RACE.PLAYS_KEPT + 5; i++) Race.recordPlay(p, rec(`n${i}`));
+  assert.equal(p.race.plays.length, RACE.PLAYS_KEPT);
+  assert.equal(p.race.plays[0].k, 'n5', 'past the limit, the oldest go');
+});
+
+test('sending level records: kept while the server is away, let go if it refuses them', async () => {
+  const p = player();
+  Object.assign(Race.ensure(p), { id: 3, key: 'k', plays: [] });
+  const sent = [];
+  let answer = 'ok';
+  const call = Race.call;
+  Race.call = async (route, body) => {
+    if (answer === 'offline') throw Object.assign(new Error('offline'), { code: 'offline', status: 0 });
+    if (answer === 'refused') throw Object.assign(new Error('bad_plays'), { code: 'bad_plays', status: 400 });
+    sent.push(...body.plays.map(x => x.k));
+    // A record replaced while this batch was on its way.
+    if (answer === 'replaced') Race.recordPlay(p, { k: 'r0', ended: 'won' });
+    return { ok: true };
+  };
+  try {
+    for (let i = 0; i < RACE.PLAYS_BATCH + 3; i++) Race.recordPlay(p, { k: `r${i}` });
+    answer = 'offline';
+    await assert.rejects(Race.sendPlays(p));
+    assert.equal(p.race.plays.length, RACE.PLAYS_BATCH + 3, 'nothing lost while away');
+    answer = 'replaced';
+    await Race.sendPlays(p);
+    assert.equal(sent.length, RACE.PLAYS_BATCH, 'one batch at a time');
+    const B = RACE.PLAYS_BATCH;
+    assert.deepEqual([...p.race.plays.map(x => x.k)], ['r0', `r${B}`, `r${B + 1}`, `r${B + 2}`], 'the replaced record waits to go again');
+    answer = 'refused';
+    await Race.sendPlays(p);
+    assert.equal(p.race.plays.length, 0, 'refused records are let go, not offered forever');
+    Race.recordPlay(p, { k: 'z' });
+    Race.forgetLocally(p);
+    assert.equal(p.race.plays.length, 0, 'leaving the race clears what was waiting');
+  } finally {
+    Race.call = call;
+  }
+});

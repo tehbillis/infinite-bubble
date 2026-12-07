@@ -73,7 +73,7 @@ Installed copies update themselves: when a new version is live, a "New version r
 
   Players race in groups of friends (up to 30 each, joined by invite link or a 6-letter code) and on a global board, which also ranks how far along the Star Map everyone is. Groups get last week's winners crowned. Whoever makes a group can remove people (they can't rejoin with its invite), make a new invite code, delete the group, and choose whether members may share the invite. A player who leaves the Star Race, or is deleted, is removed from the server. Joining is opt-in for each player; the global board is optional too.
 
-  Only names, signs and race numbers are sent: no email or password. Each player gets a random key stored on the phone. If the server isn't set up or can't be reached, nothing about the race shows and the game plays as before; numbers are kept on the phone and sent when it's back.
+  Only names, signs, race numbers and level records (below) are sent: no email or password. Each player gets a random key stored on the phone. If the server isn't set up or can't be reached, nothing about the race shows and the game plays as before; numbers are kept on the phone and sent when it's back.
 - **Players.** Like Memory Snap 2: pick who's playing, or create a player with a name and a zodiac sign. Progress is saved in the browser (`localStorage`).
 
 ## The Star Race server
@@ -89,7 +89,21 @@ The race runs on PHP 7.4+ and MySQL/MariaDB, so ordinary shared hosting (cPanel)
 
 The game finds the server through `RACE.API` in `js/race.js`. While it's empty the race stays off. Tests point the game at another server by setting `window.IB_RACE_API` before the page's scripts run (see `tests/layout/race.test.js`).
 
-To check a server end to end, run `node tools/race-smoke.js https://your-race-address/`. It makes three hidden test racers, runs every route (joining, cards, boards, groups, sharing rules, removing, deleting), checks the server refuses bad input, and then deletes the racers again.
+To check a server end to end, run `node tools/race-smoke.js https://your-race-address/`. It makes three hidden test racers, runs every route (joining, cards, boards, groups, sharing rules, removing, deleting, level records), checks the server refuses bad input, and then deletes the racers and their records again.
+
+### Level records
+
+Racers' phones also record every attempt at a level, to show how hard each level really plays. An attempt can be won, lost (out of casts, or orbs reached the bottom) or quit from the pause menu after a cast. Each record holds:
+
+- when it was played (on the player's own clock) and who played it;
+- the level: its campaign number, or the Star Forge code, difficulty and kind;
+- casts allowed, used (powerups launch free) and left. A win's leftover casts are counted before the celebration spends them;
+- stars and score, or on a loss how many orbs and familiars were left;
+- continues bought, powerups used, seconds of play, and whether the level had been beaten before (a replay).
+
+Records wait on the phone (up to 300) and go with the race card, so offline play is counted later. A lost level that's continued updates its record rather than adding one. Players who haven't joined the race aren't recorded. Leaving the race deletes a player's records.
+
+In phpMyAdmin three views read them, listed with the tables: `play_log` (every attempt, with names), `level_summary` (one row per campaign level: win rate, first-try win rate, quits, casts to win, casts left, orbs left on a loss…) and `forge_summary` (by difficulty and kind of level). Click a column to sort; **Export** saves any of them as CSV. After an update, import `server/schema.sql` again: it adds what's new and keeps every row.
 
 To hide an unsuitable name, set `hidden` to 1 on that row of `racers` in phpMyAdmin. The racer stays in their groups but leaves the global boards.
 

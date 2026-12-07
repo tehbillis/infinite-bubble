@@ -23,6 +23,7 @@ const MAX_GROUPS = 10; // groups one racer can be in
 const MAX_MEMBERS = 30; // racers in one group
 // The largest numbers a week can plausibly hold; anything above is refused.
 const LIMITS = ['stars' => 3000, 'wins' => 5000, 'freed' => 200000, 'sky' => 50000000, 'level' => 100000, 'total' => 300000];
+const PLAYS_BATCH = 50; // level records taken in one call
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -34,7 +35,7 @@ allow_origin($config['origins'] ?? []);
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') fail(405, 'post_only');
 
-$raw = (string) file_get_contents('php://input', false, null, 0, 8192);
+$raw = (string) file_get_contents('php://input', false, null, 0, 65536);
 $in = $raw === '' ? [] : json_decode($raw, true);
 if (!is_array($in)) fail(400, 'bad_json');
 
@@ -171,6 +172,26 @@ function route(PDO $db, string $salt, string $r, array $in): void {
       $g = owned($db, $in['group'] ?? 0, (int) $me['id']);
       $db->prepare('DELETE FROM race_groups WHERE id = ?')->execute([$g['id']]);
       reply(['groups' => groups($db, (int) $me['id'], week($in['week'] ?? ''))]);
+
+    case 'plays': // level records, for balancing the levels (see plays in schema.sql)
+      $me = racer($db, $in);
+      limit($db, $salt, 'plays:' . $me['id'], 300, 3600);
+      $list = $in['plays'] ?? null;
+      if (!is_array($list) || count($list) > PLAYS_BATCH) fail(400, 'bad_plays');
+      $st = $db->prepare('INSERT INTO plays (racer_id, play_key, played_at, mode, level, code, difficulty, layout, objective, ended, replay,
+          stars, score, casts_allowed, casts_used, casts_left, orbs_left, familiars_left, continues, powerups, seconds)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE played_at = VALUES(played_at), ended = VALUES(ended), stars = VALUES(stars), score = VALUES(score),
+          casts_used = VALUES(casts_used), casts_left = VALUES(casts_left), orbs_left = VALUES(orbs_left),
+          familiars_left = VALUES(familiars_left), continues = VALUES(continues), powerups = VALUES(powerups), seconds = VALUES(seconds)');
+      $saved = 0;
+      foreach ($list as $p) {
+        $row = play_row($p);
+        if ($row === null) continue; // one odd record doesn't hold up the rest
+        $st->execute(array_merge([$me['id']], $row));
+        $saved++;
+      }
+      reply(['saved' => $saved, 'skipped' => count($list) - $saved]);
 
     case 'forget': // leave the race: every row about this racer goes, with the groups it owns
       $me = racer($db, $in);
@@ -368,6 +389,52 @@ function count_in($n, int $max): int {
   if (is_float($n) && floor($n) === $n) $n = (int) $n;
   if (!is_int($n) || $n < 0 || $n > $max) fail(400, 'bad_number');
   return $n;
+}
+
+// One level record as the phone sent it, as a row for plays (after racer_id),
+// or null if anything in it is off.
+function play_row($p): ?array {
+  if (!is_array($p)) return null;
+  $n = function ($v, int $max): ?int {
+    if (is_float($v) && floor($v) === $v) $v = (int) $v;
+    return is_int($v) && $v >= 0 && $v <= $max ? $v : null;
+  };
+  $word = function ($v): ?string {
+    return is_string($v) && preg_match('/^[a-z]{1,12}$/', $v) ? $v : null;
+  };
+  $key = $p['k'] ?? null;
+  if (!is_string($key) || !preg_match('/^[A-Za-z0-9]{10}$/', $key)) return null;
+  // When it ended, by the phone's clock: no more than 60 days old, nor a day ahead.
+  $at = $n($p['at'] ?? null, PHP_INT_MAX);
+  $tz = $p['tz'] ?? null;
+  if ($at === null || !is_int($tz) || $tz < -840 || $tz > 840) return null;
+  $at = intdiv($at, 1000);
+  if ($at < time() - 60 * 86400 || $at > time() + 86400) return null;
+  $mode = $p['mode'] ?? null;
+  $level = $code = $difficulty = null;
+  if ($mode === 'campaign') {
+    $level = $n($p['level'] ?? null, LIMITS['level']);
+    if (!$level) return null;
+  } elseif ($mode === 'forge') {
+    $code = $p['code'] ?? null;
+    $difficulty = $word($p['difficulty'] ?? null);
+    if (!is_string($code) || !preg_match('/^[A-Z0-9]{1,8}$/', $code) || $difficulty === null) return null;
+  } else {
+    return null;
+  }
+  $layout = $word($p['layout'] ?? null);
+  $objective = $word($p['objective'] ?? null);
+  $ended = $word($p['ended'] ?? null);
+  $nums = [];
+  foreach (['stars' => 3, 'score' => LIMITS['sky'], 'allowed' => 999, 'used' => 999, 'left' => 999, 'orbsLeft' => 9999,
+    'familiarsLeft' => 9999, 'continues' => 99, 'powerups' => 999, 'secs' => 86400] as $k => $max) {
+    $nums[$k] = $n($p[$k] ?? null, $max);
+    if ($nums[$k] === null) return null;
+  }
+  if ($layout === null || $objective === null || $ended === null || !is_bool($p['replay'] ?? null)) return null;
+  return [$key, gmdate('Y-m-d H:i:s', $at - $tz * 60), $mode, $level, $code, $difficulty, $layout, $objective, $ended, $p['replay'] ? 1 : 0,
+    $nums['stars'], $nums['score'], $nums['allowed'], $nums['used'], $nums['left'], $nums['orbsLeft'], $nums['familiarsLeft'],
+    $nums['continues'], $nums['powerups'], $nums['secs']];
 }
 
 // An ISO week ('2026-W49'), no further than a week from the server's own:

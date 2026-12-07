@@ -20,19 +20,21 @@ test.after(async () => { await browser?.close(); });
 
 // A stand-in race server: just enough to join and read a group's board.
 function standIn() {
-  const server = { up: true, calls: [] };
+  const server = { up: true, calls: [], plays: [] };
   server.handle = route => {
     if (!server.up) return route.abort('connectionrefused');
     const url = new URL(route.request().url());
     const r = url.searchParams.get('r');
     const body = JSON.parse(route.request().postData() || '{}');
     server.calls.push(r);
+    if (r === 'plays') server.plays.push(...body.plays);
     const week = body.week || '2026-W49';
     const me = { id: 1, name: body.name || 'Tester', sign: 'leo', level: 7, stars: 3, wins: 2, freed: 6, sky: 0, lastStars: 0, lastSky: 0, you: true, owner: true };
     const replies = {
       ping: { week },
       join: { id: 1, key: 'a'.repeat(48) },
       card: {},
+      plays: { saved: (body.plays || []).length, skipped: 0 },
       groups: { groups: [{ id: 5, name: 'Hollow Oak', owner: true, membersCanShare: false, code: 'K7Q2MX', members: [me, { ...me, id: 2, name: 'Rowan', sign: 'aquarius', stars: 5, you: false, owner: false }] }] },
       board: { board: { week, stars: { top: [{ rank: 1, id: 2, name: 'Rowan', sign: 'aquarius', value: 5, you: false }], you: { value: 3, rank: 2 } }, sky: { top: [], you: { value: 0, rank: null } }, level: { top: [], you: { value: 7, rank: 1 } }, totals: { racers: 2, stars: 8, wins: 4, freed: 12, allTime: 2 } } },
     };
@@ -76,6 +78,15 @@ async function openGame({ api = '', server = null } = {}) {
   await page.evaluate(() => { if (!document.getElementById('modal').hidden) closeModal(); });
   await page.waitForFunction(() => Race.state !== 'checking');
   return { page, context, errors };
+}
+
+// Wait for something on this side of the browser (such as what the stand-in got).
+async function waitFor(ok, ms = 8000) {
+  const end = Date.now() + ms;
+  while (!ok()) {
+    if (Date.now() > end) throw new Error('timed out waiting');
+    await new Promise(r => setTimeout(r, 50));
+  }
 }
 
 const raceCardShown = page => page.evaluate(() => !document.getElementById('raceCard').hidden);
@@ -123,6 +134,40 @@ test('a race server that answers: the card shows, a player joins and sees their 
     await page.evaluate(() => Race.check(true));
     await page.waitForFunction(() => App.screen === 'homeScreen');
     assert.equal(await raceCardShown(page), false);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('a racer\'s attempts at levels are recorded: a quit, then a loss', async () => {
+  const server = standIn();
+  const { page, context, errors } = await openGame({ api: API, server });
+  try {
+    await page.evaluate(() => Race.join(App.player, { global: false }));
+    const play = async () => {
+      await page.evaluate(() => startCampaign(3));
+      await page.evaluate(() => App.game.dismissIntro());
+      await page.waitForFunction(() => App.game.phase === 'aim');
+      // One cast, straight up.
+      await page.evaluate(() => { App.game.aim.angle = Math.PI / 2; App.game.fire(); });
+      await page.waitForFunction(() => App.game.phase === 'aim' || App.game.phase === 'over' || App.game.phase === 'frenzy');
+    };
+    // Leave partway, from the pause menu: a quit.
+    await play();
+    await page.evaluate(() => pauseGame());
+    await page.locator('#modalActions button', { hasText: 'Quit' }).click();
+    await page.waitForFunction(() => App.screen !== 'gameScreen');
+    await waitFor(() => server.plays.length >= 1);
+    // Then a loss: out of casts.
+    await play();
+    await page.evaluate(() => App.game.lose('shots'));
+    await waitFor(() => server.plays.length >= 2);
+    assert.equal(await page.evaluate(() => App.player.race.plays.length), 0, 'nothing left waiting on the phone');
+    const [quit, lost] = server.plays;
+    assert.equal(server.plays.length, 2, JSON.stringify(server.plays));
+    assert.deepEqual([quit.mode, quit.level, quit.ended, quit.used, quit.replay], ['campaign', 3, 'quit', 1, true], 'level 3 was beaten before: a replay');
+    assert.deepEqual([lost.ended, lost.used, lost.stars], ['shots', 1, 0]);
+    assert.notEqual(quit.k, lost.k, 'each attempt has its own key');
+    assert.ok(quit.allowed > 0 && quit.orbsLeft > 0 && quit.secs >= 0, JSON.stringify(quit));
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
