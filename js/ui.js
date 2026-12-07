@@ -693,7 +693,11 @@ function noteSigils() {
 }
 
 // Tapped: the inscribed sigils' pages, over whatever window is up.
-const openSigils = list => { const top = topTiers(list); sigilModal(top[0].sigil, top.map(x => x.sigil), { over: true }); };
+// Every tier just reached is marked on the pages ("id:tier").
+const openSigils = list => {
+  const top = topTiers(list);
+  sigilModal(top[0].sigil, top.map(x => x.sigil), { over: true, fresh: new Set(list.map(x => `${x.sigil.id}:${x.tier}`)) });
+};
 
 function sigilToast(list) {
   const top = topTiers(list);
@@ -791,25 +795,35 @@ function renderGrimoire() {
   );
 }
 
-// A sigil's page: its lore and the four tiers of the Work.
-function sigilDetail(s) {
+// A sigil's page: its lore and the four tiers of the Work. A tier reached is
+// in its metal with a tick; the next shows how far along it is; the rest are
+// grey and locked. fresh: tiers just reached ("id:tier"), which glow.
+function sigilDetail(s, fresh = new Set()) {
   const pr = Grimoire.progress(App.player, s);
   return el('div', { class: 'sigil-detail' }, [
     sigilEl(s.glyph, pr.tier, '88px'),
     el('p', { class: 'sigil-lore', text: s.lore }),
     el('p', { class: 'muted', text: pr.tier ? `${SIGIL_TIERS[pr.tier - 1].name} · ${SIGIL_TIERS[pr.tier - 1].stage}` : 'Not yet inscribed' }),
-    el('div', { class: 'sigil-tiers' }, SIGIL_TIERS.map((t, i) => el('div', { class: `sigil-tier${i < pr.tier ? ' done' : ''}${i === pr.tier ? ' next' : ''}` }, [
-      sigilEl(s.glyph, i + 1, '30px'),
-      el('span', { class: 'st-text' }, [el('b', { text: t.short || t.name }), el('span', { text: s.text(s.goals[i]) })]),
-      el('span', { class: 'st-state', text: i < pr.tier ? '✓' : i === pr.tier ? `${U.fmtNum(pr.value)}/${U.fmtNum(s.goals[i])}` : `+${t.reward} ✨` }),
-    ]))),
+    el('div', { class: 'sigil-tiers' }, SIGIL_TIERS.map((t, i) => {
+      const state = i < pr.tier ? 'done' : i === pr.tier ? 'next' : 'locked';
+      const isNew = state === 'done' && fresh.has(`${s.id}:${i + 1}`);
+      return el('div', { class: `sigil-tier ${state}${isNew ? ' fresh' : ''}` }, [
+        sigilEl(s.glyph, i + 1, '30px'),
+        el('span', { class: 'st-text' }, [
+          el('b', {}, [t.short || t.name, isNew ? el('span', { class: 'st-new', text: 'New!' }) : null]),
+          el('span', { text: s.text(s.goals[i]) }),
+          state === 'next' ? el('span', { class: 'quest-bar' }, el('span', { class: 'quest-fill', style: { width: `${Math.min(1, pr.value / s.goals[i]) * 100}%` } })) : null,
+        ]),
+        el('span', { class: 'st-state', text: state === 'done' ? '✓' : state === 'next' ? `${U.fmtNum(pr.value)}/${U.fmtNum(s.goals[i])}` : '🔒' }),
+      ]);
+    })),
     s.best ? el('p', { class: 'muted', text: `Your best: ${U.fmtNum(pr.value)}` }) : null,
   ]);
 }
 
 // One sigil's page, or several to swipe through (left and right, the arrows,
 // or the arrow keys), with dots for where you are.
-function sigilModal(s, list = [s], { over = false } = {}) {
+function sigilModal(s, list = [s], { over = false, fresh } = {}) {
   let i = Math.max(0, list.indexOf(s));
   const many = list.length > 1;
   const page = el('div', { class: 'sigil-page' });
@@ -825,7 +839,7 @@ function sigilModal(s, list = [s], { over = false } = {}) {
   const prev = many ? nav(-1, 'Previous sigil') : null, next = many ? nav(1, 'Next sigil') : null;
   const show = d => {
     Icons.setText($('modalTitle'), list[i].name);
-    page.replaceChildren(sigilDetail(list[i]));
+    page.replaceChildren(sigilDetail(list[i], fresh));
     page.classList.remove('from-left', 'from-right');
     if (d) { void page.offsetWidth; page.classList.add(d > 0 ? 'from-right' : 'from-left'); }
     if (!many) return;
