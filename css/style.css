@@ -101,6 +101,7 @@ h1, h2, h3, p { margin: 0; }
 /* An emptied heart: a life still to come back. */
 .ic.off { --ic-acc: var(--card2); --ic-line: var(--rule); }
 .ic.off .star { display: none; }
+.ic.off .rb { stroke: var(--rule) !important; }
 /* On a foil button the icon is printed in black. */
 .btn-primary .ic, .btn-play .ic, .update-banner .ic, .hud-tokens.blessed .ic { --ic-body: var(--jet); --ic-line: var(--jet); --ic-acc: var(--seal); --ic-ink: var(--foil); }
 
@@ -613,6 +614,7 @@ h1, h2, h3, p { margin: 0; }
   box-shadow: 0 3px 0 var(--jet); animation: float 2.4s ease-in-out infinite;
 }
 .progress-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.progress-row > :only-child { grid-column: 1 / -1; }
 .prog-card { padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; justify-content: center; min-width: 0; }
 .prog-card.hot { border-color: var(--foil2); }
 .prog-card.ready, .chest-row.ready { border-color: var(--seal); box-shadow: inset 0 0 0 2px var(--seal), var(--lift); }
@@ -850,3 +852,36 @@ h1, h2, h3, p { margin: 0; }
 .race-manage .field-label { margin: 6px 0 0; }
 .race-members { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .race-members li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; background: var(--card2); }
+
+/* Not open yet (js/storage.js OPENS): the Star Forge's tile says when. */
+.tile.locked { opacity: 0.62; }
+.tile-lock { font-size: 0.7rem; color: var(--muted); font-weight: 600; }
+.race-sky-lock { font-size: 0.75rem; color: var(--muted); max-width: 9rem; text-align: right; }
+.shop-next { grid-column: 1 / -1; margin: 4px 0 0; text-align: center; color: var(--muted); font-size: 0.85rem; }
+
+/* Lessons (js/lessons.js): a little looping picture of the game at work. */
+.lesson-demo {
+  display: block; width: 100%; max-width: 260px; aspect-ratio: 260 / 172; margin: 0 auto 10px;
+  border-radius: 14px; border: 2px solid var(--rule); background: var(--card);
+}
+.intro-card.has-lesson { top: 50%; max-height: calc(100dvh - 24px); overflow-y: auto; }
+.intro-card .lesson { display: flex; flex-direction: column; gap: 4px; }
+.intro-card .lesson .lesson-demo { max-width: 220px; margin-bottom: 6px; }
+.intro-card .lesson b { margin-bottom: 0; }
+.lesson-gift { color: var(--foil); font-weight: 700; margin-top: 4px; }
+.modal-body .lesson { text-align: center; }
+.modal-body .lesson p { margin-top: 4px; }
+
+.howto { display: flex; flex-direction: column; gap: 18px; text-align: left; }
+.howto-group h4 { font-family: var(--display); font-weight: 400; color: var(--foil); font-size: 1.25rem; margin-bottom: 8px; }
+.howto-group > p { color: var(--text); }
+.howto-item { display: flex; flex-direction: column; gap: 2px; padding: 10px 0; border-top: 1px solid var(--rule); }
+.howto-item:first-of-type { border-top: 0; padding-top: 0; }
+.howto-item .lesson-demo { max-width: 220px; margin-bottom: 6px; }
+.howto-item b { color: var(--text); }
+.howto-item p { color: var(--muted); font-size: 0.92rem; margin-top: 2px; }
+.howto-more { text-align: center; color: var(--muted); font-style: italic; }
+@media (min-width: 560px) {
+  .howto-item { flex-direction: row; align-items: center; gap: 14px; }
+  .howto-item .lesson-demo { flex: 0 0 180px; margin: 0; }
+}

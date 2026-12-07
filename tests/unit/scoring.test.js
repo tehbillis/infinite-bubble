@@ -7,10 +7,10 @@ const { load } = require('../../tools/load');
 const { Scoring, Solver, Board, U } = load(['util.js', 'board.js', 'solver.js']);
 const orb = color => ({ kind: 'n', color });
 
-test('a cast scores 10 per pop and 20 per drop, plus 10 more per drop from 5 drops up', () => {
+test('a cast scores 10 per pop and 30 per drop, 40 per drop from 5 drops up', () => {
   assert.equal(Scoring.cast(3, 0), 30);
-  assert.equal(Scoring.cast(3, 4), 30 + 80);
-  assert.equal(Scoring.cast(0, 5), 100 + 50);
+  assert.equal(Scoring.cast(3, 4), 30 + 120);
+  assert.equal(Scoring.cast(0, 5), 200);
 });
 
 test('the combo multiplier grows by a quarter from the second popping cast', () => {

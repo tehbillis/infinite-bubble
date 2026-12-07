@@ -84,3 +84,31 @@ test('the first-win bonus pays once a day, and the Lucky Streak tops out at tier
     assert.equal(Store.streakTier(p), tier);
   }
 });
+
+test('a new player starts with no powerups, and they open one at a time', () => {
+  const { Store } = game();
+  const p = Store.newPlayer('Ada', 'leo');
+  assert.deepEqual(Object.values(p.powerups).filter(Boolean), [], 'powerups come with their lessons');
+  const at = n => { p.unlocked = n; return Store.openPowerups(p).sort().join(' '); };
+  assert.equal(at(1), '');
+  assert.equal(at(4), 'bomb');
+  assert.equal(at(11), 'bomb comet');
+  assert.equal(at(21), 'bomb comet prism');
+  assert.equal(at(31), 'bomb comet crystal prism');
+  for (const [what, from] of [['meter', 5], ['festivals', 16], ['forge', 51]]) {
+    p.unlocked = from - 1;
+    assert.equal(Store.opens(p, what), false, `${what} before level ${from}`);
+    p.unlocked = from;
+    assert.equal(Store.opens(p, what), true, `${what} from level ${from}`);
+  }
+});
+
+test('a reward never gives a powerup the player cannot use yet', () => {
+  const { Store } = game();
+  const p = Store.newPlayer('Ada', 'leo');
+  assert.equal(JSON.stringify(Store.fitReward(p, { stardust: 10, powerups: { prism: 2 } })), JSON.stringify({ stardust: 50, powerups: {} }), 'none open: stardust instead');
+  p.unlocked = 12;
+  const r = Store.fitReward(p, { powerups: { prism: 1, crystal: 1, bomb: 1 } });
+  assert.deepEqual([...Object.keys(r.powerups).filter(id => !['bomb', 'comet'].includes(id))], []);
+  assert.equal(Object.values(r.powerups).reduce((a, b) => a + b, 0), 3, 'as many as before');
+});

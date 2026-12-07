@@ -11,7 +11,7 @@ const fresh = load(LOGIC.filter(f => f !== 'calibration.js'));
 
 // Every new obstacle's first level, each chapter's Full Moon up to 100, and
 // all of the first chapter, where most players are.
-const SAMPLE = [...Array.from({ length: 30 }, (_, i) => i + 1), 40, 50, 60, 61, 70, 80, 81, 90, 100, 101, 121, 141, 161, 181, 201, 221];
+const SAMPLE = [...Array.from({ length: 30 }, (_, i) => i + 1), 40, 41, 50, 51, 60, 61, 70, 71, 80, 81, 90, 91, 100, 101, 111, 121, 131, 141, 161, 181, 201, 221];
 
 const outcome = l => JSON.stringify({ seed: l.seed, shots: l.shots, botUsed: l.botUsed, stars: l.starScores, descendEvery: l.descendEvery });
 const sky = l => JSON.stringify(l.board.rows.map(row => row.map(o => (o ? [o.kind, o.color] : 0))));
@@ -51,4 +51,17 @@ test('every level allows at least 8 casts and its three-star score is above two 
     assert.ok(l.shots >= 8, `level ${n}: ${l.shots} casts`);
     assert.ok(l.starScores[2] > l.starScores[1], `level ${n}: ${l.starScores.join('/')}`);
   }
+});
+
+test('each special orb arrives with a constellation: alone on its first level, in all ten, then mixed in later', () => {
+  const { Levels, OBSTACLES, CONSTELLATION } = baked;
+  for (const o of OBSTACLES) {
+    const first = Levels.campaign(o.from);
+    assert.deepEqual(Object.keys(first.obstacles), [o.id], `level ${o.from} has ${o.id} alone`);
+    assert.equal(first.stones, false, `no tombstones on level ${o.from}`);
+    for (let n = o.from; n < o.from + CONSTELLATION; n++) assert.ok(Levels.campaign(n).obstacles[o.id], `${o.id} on level ${n}`);
+    const later = Array.from({ length: 60 }, (_, i) => Levels.campaign(o.from + CONSTELLATION + i));
+    assert.ok(later.some(l => l.obstacles[o.id]) && later.some(l => !l.obstacles[o.id]), `${o.id} now and then after its constellation`);
+  }
+  for (let n = 1; n < OBSTACLES[0].from; n++) assert.deepEqual(Object.keys(Levels.campaign(n).obstacles), [], `nothing special before level ${OBSTACLES[0].from}`);
 });

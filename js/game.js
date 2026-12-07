@@ -3,6 +3,7 @@
 // juicy animation. The UI talks to it through `hooks` and a few methods.
 
 const SHOT_SPEED = 2100; // board units per second
+const COMET_BOUNCES = 1; // wall bounces before a comet burns out
 const POP_STAGGER = 0.028;
 
 class Game {
@@ -27,11 +28,16 @@ class Game {
     this.board = level.board;
     for (const [r, , orb] of this.board.cells()) this.prepOrb(orb, r * 0.045 + Math.random() * 0.18);
     this.score = 0;
+    this.pendingPts = 0; // dropped orbs' points, shown as each one lands on the floor
     this.shots = level.shots;
     this.shotsTotal = level.shots;
     this.combo = 0;
     this.bestCombo = 0;
-    this.meter = opts.meterStart || 0;
+    // The powerups this player has opened (js/storage.js POWERUPS `from`), and
+    // whether the Cosmic Meter has opened for them yet.
+    this.open = opts.powerups || POWERUP_IDS;
+    this.meterOn = opts.meter !== false;
+    this.meter = this.meterOn ? opts.meterStart || 0 : 0;
     this.meterShown = this.meter; // the arc eases toward the meter
     this.spiritsTotal = level.spirits;
     this.orbsTotal = this.board.count();
@@ -307,14 +313,14 @@ class Game {
   fire() {
     if (!this.loaded && this.shots <= 0) return;
     const kind = this.loaded || this.current.kind;
-    const res = this.board.trace(this.shooterX, this.shooterY, this.aim.angle, this.offsetY(), { pierce: kind === 'comet' });
+    const res = this.board.trace(this.shooterX, this.shooterY, this.aim.angle, this.offsetY(), this.traceOpts(kind));
     if (kind !== 'comet' && !res.cell) return;
     let total = 0;
     for (let i = 1; i < res.points.length; i++) total += Math.hypot(res.points[i].x - res.points[i - 1].x, res.points[i].y - res.points[i - 1].y);
     this.proj = {
       points: res.points, total, dist: 0, seg: 1,
       x: this.shooterX, y: this.shooterY, kind, color: this.current.color,
-      cell: res.cell, hits: res.hits || [], trail: [], slips: res.slips || [], mirrors: res.mirrors || [],
+      cell: res.cell, hits: res.hits || [], trail: [], slips: res.slips || [], mirrors: res.mirrors || [], burnout: !!res.burnout,
     };
     if (this.loaded) {
       if (!this.loadedFree) { this.hooks.onPowerupUsed(this.loaded); this.powerupsUsed++; }
@@ -335,6 +341,11 @@ class Game {
     if (kind === 'comet') { Sound.comet(); this.shake = 6; } else Sound.shoot();
     Haptics.buzz(6);
     this.emitHud();
+  }
+
+  // A comet pierces orbs and bounces off one wall; at the next it burns out.
+  traceOpts(kind) {
+    return kind === 'comet' ? { pierce: true, walls: COMET_BOUNCES } : {};
   }
 
   updateFlight(dt) {
@@ -370,7 +381,10 @@ class Game {
       const off = this.offsetY();
       const due = p.hits.filter(([r, c]) => this.board.get(r, c) && Math.hypot(this.board.x(r, c) - p.x, this.board.y(r) + off - p.y) < GRID.D * 1.1);
       if (due.length) p.cometPopped = (p.cometPopped || 0) + this.popCells(due, 0, true);
-      if (Math.random() < 0.9) this.parts.push({ type: 'spark', x: p.x, y: p.y, vx: (Math.random() - 0.5) * 120, vy: 60 + Math.random() * 100, life: 0.6, max: 0.6, color: Math.random() < 0.5 ? '#ffd34d' : '#ff6a2b', size: 3 + Math.random() * 3 });
+      // Embers, shed behind it.
+      const prev = p.trail[p.trail.length - 3] || p.trail[0];
+      const back = Math.atan2(prev.y - p.y, prev.x - p.x) + (Math.random() - 0.5) * 0.9, v = 40 + Math.random() * 90;
+      if (Math.random() < 0.9) this.parts.push({ type: 'spark', x: p.x + Math.cos(back) * GRID.R, y: p.y + Math.sin(back) * GRID.R, vx: Math.cos(back) * v, vy: Math.sin(back) * v, life: 0.55, max: 0.55, color: Math.random() < 0.5 ? this.theme.ui.foil : '#ff7a3c', size: 2 + Math.random() * 2.5 });
     }
     if (p.dist >= p.total) { p.x = p.points[p.points.length - 1].x; p.y = p.points[p.points.length - 1].y; this.land(); }
   }
@@ -391,6 +405,12 @@ class Game {
     if (p.kind === 'comet') {
       popped = p.hits;
       poppedCount = this.popCells(p.hits.filter(([r, c]) => board.get(r, c)), 0, true) + (p.cometPopped || 0);
+      if (p.burnout) {
+        // Out of bounces: it burns out against the wall.
+        this.burst(p.x, p.y, '#ffd34d', 22, 260);
+        this.parts.push({ type: 'ring', x: p.x, y: p.y, r0: 6, r1: GRID.D * 1.4, life: 0.35, max: 0.35, color: '#ffb347', width: 4 });
+        Sound.tone({ freq: 420, slide: 0.4, dur: 0.3, vol: 0.09, type: 'triangle' });
+      }
     } else if (p.kind === 'bomb') {
       const [r, c] = p.cell;
       originX = board.x(r, c); originY = board.y(r) + off;
@@ -490,14 +510,18 @@ class Game {
     const mult = Scoring.combo(this.combo);
     const freedNow = this.freed - before.freed;
     const skill = p.slipped && p.kind !== 'comet' ? p.slipped : 0;
-    const pts = Math.round(Scoring.cast(poppedCount, droppedCount) * mult * (skill ? 1.5 : 1) + freedNow * Scoring.SPIRIT + (this.stardust - before.stardust) * 15 + skill * 150);
+    const boost = mult * (skill ? 1.5 : 1);
+    // Popped orbs score here; each dropped orb shows its points as it lands on the floor.
+    const popPts = Math.round(poppedCount * Scoring.POP * boost + freedNow * Scoring.SPIRIT + (this.stardust - before.stardust) * 15 + skill * 150);
+    const dropEach = droppedCount ? Math.round(Scoring.drop(droppedCount) * boost) : 0;
+    for (const f of droppedCount ? this.falls.slice(-droppedCount) : []) f.pts = dropEach;
+    this.pendingPts += dropEach * droppedCount;
+    const pts = popPts + dropEach * droppedCount;
     this.popped += poppedCount;
     this.dropped += droppedCount;
     this.maxDrop = Math.max(this.maxDrop, droppedCount);
-    if (pts > 0) {
-      this.score += pts;
-      this.floatText(originX, originY - 10, `+${pts}`, '#ffffff', 18 + Math.min(16, cleared));
-    }
+    if (pts > 0) this.score += pts;
+    if (popPts > 0) this.floatText(originX, originY - 10, `+${popPts}`, '#ffffff', 18 + Math.min(16, poppedCount));
     if (this.combo >= 2 && success) this.floatText(originX, originY - 38, `Combo ×${this.combo}`, this.theme.ui.accent, 16);
 
     const tier = cleared >= 25 ? 3 : cleared >= 16 ? 2 : cleared >= 10 ? 1 : cleared >= 6 ? 0 : -1;
@@ -517,11 +541,12 @@ class Game {
     }
 
     // The Cosmic Meter fills with every orb cleared; when full, a free powerup.
-    if (cleared > 0 && !this.loaded) {
+    const charges = ['bomb', 'prism', 'comet', 'prism', 'bomb'].filter(id => this.open.includes(id));
+    if (cleared > 0 && !this.loaded && this.meterOn && charges.length) {
       this.meter += cleared / CONFIG.METER_GOAL;
       if (this.meter >= 1) {
         this.meter = 0;
-        this.loaded = U.pick(Math.random, ['bomb', 'prism', 'comet', 'prism', 'bomb']);
+        this.loaded = U.pick(Math.random, charges);
         this.loadedFree = true;
         this.showBanner('Cosmic Charge!', 1, '#9ff3ff');
         Sound.powerup();
@@ -973,7 +998,7 @@ class Game {
     if (!this.level) return;
     const descendIn = this.level.descendEvery ? this.level.descendEvery - this.sinceDescend : 0;
     this.hooks.hud({
-      score: this.score, shots: this.shots, shotsTotal: this.shotsTotal,
+      score: this.score - this.pendingPts, shots: this.shots, shotsTotal: this.shotsTotal,
       objective: this.level.objective,
       spiritsLeft: this.spiritsTotal - this.freed, spiritsTotal: this.spiritsTotal,
       orbsLeft: this.board.count(),
@@ -1087,6 +1112,12 @@ class Game {
         f.y = this.H - 26;
         this.burst(f.x, f.y, this.orbColor(f.o), 8, 200);
         this.parts.push({ type: 'ring', x: f.x, y: f.y, r0: 4, r1: GRID.R * 1.6, life: 0.3, max: 0.3, color: this.orbColor(f.o), width: 3 });
+        if (f.pts) {
+          this.pendingPts -= f.pts;
+          this.floatText(f.x, this.H - 56 - Math.random() * 18, `+${f.pts}`, this.orbColor(f.o), 15);
+          f.pts = 0;
+          this.emitHud();
+        }
       }
       if (f.bounced) f.life -= dt * 2.2;
       if (!f.bounced && Math.random() < 0.35 && this.parts.length < 400) {
@@ -1130,7 +1161,7 @@ class Game {
 
   // ---------- Drawing ----------
   drawSprite(key, x, y, scale = 1, alpha = 1, rot = 0) {
-    const s = Sprites.get(this.theme, key);
+    const s = (this.sprites || Sprites).get(this.theme, key);
     const size = (s.canvas.width / (this.scale * this.dpr)) * scale;
     const g = this.ctx;
     if (alpha !== 1) g.globalAlpha = alpha;
@@ -1149,7 +1180,7 @@ class Game {
   // A sprite stretched by `along` in the direction `angle` and by `across`
   // at right angles to it. The art itself stays upright.
   drawStretched(key, x, y, scale, angle, along, across) {
-    const s = Sprites.get(this.theme, key);
+    const s = (this.sprites || Sprites).get(this.theme, key);
     const size = (s.canvas.width / (this.scale * this.dpr)) * scale;
     const g = this.ctx;
     g.save();
@@ -1165,6 +1196,7 @@ class Game {
     let s = scale;
     if (o.kind === 'spirit') { y += Math.sin(this.t * 3 + o.ph) * 1.5; s *= 1 + Math.sin(this.t * 4 + o.ph) * 0.03; }
     if (FIXED_BLOCKERS.has(o.kind)) { this.drawBlocker(o, x, y, s, alpha); return; }
+    if (o.kind === 'comet') { this.drawComet(x, y, o.ang ?? -Math.PI / 4, s, alpha, o.tail ?? 0.5); return; }
     if (o.wander) this.drawWings(x, y, s, alpha, o.ph || 0);
     if (o.veil) this.drawVeil(x, y, s, alpha, o.ph || 0);
     else this.drawSprite(Sprites.orbKey(o), x, y, s, alpha, rot);
@@ -1185,6 +1217,53 @@ class Game {
         this.sparkle(x + Math.cos(ang) * GRID.R * 0.95, y + Math.sin(ang) * GRID.R * 0.95, 4);
       }
     }
+  }
+
+  // The Comet, as its icon: a ball in the theme's seal colour, lit from within,
+  // two cuts engraved on its leading edge and three foil streaks behind it.
+  // `ang` is where it heads (canvas radians); `tail` stretches the streaks.
+  drawComet(x, y, ang, s = 1, alpha = 1, tail = 1) {
+    const g = this.ctx, R = GRID.R * s, ui = this.theme.ui;
+    const tint = (hex, a) => `rgba(${hexRgb(hex).join(',')},${a})`;
+    g.save();
+    g.globalAlpha = alpha;
+    const halo = g.createRadialGradient(x, y, R * 0.3, x, y, R * 2.2);
+    halo.addColorStop(0, tint(ui.foil, 0.5));
+    halo.addColorStop(0.5, tint(ui.seal, 0.22));
+    halo.addColorStop(1, tint(ui.seal, 0));
+    g.fillStyle = halo;
+    g.beginPath(); g.arc(x, y, R * 2.2, 0, Math.PI * 2); g.fill();
+    const bx = -Math.cos(ang), by = -Math.sin(ang);
+    g.lineCap = 'round';
+    // The icon's streaks: [offset across, start, end, width], in orb radii.
+    for (const [off, from, to, w] of [[0, 1.2, 3.85, 0.36], [0.58, 1.05, 2.83, 0.22], [-0.58, 1.05, 2.83, 0.22]]) {
+      const len = from + (to - from) * 1.35 * tail;
+      const x0 = x + (bx * from - by * off) * R, y0 = y + (by * from + bx * off) * R;
+      const x1 = x + (bx * len - by * off) * R, y1 = y + (by * len + bx * off) * R;
+      const gr = g.createLinearGradient(x0, y0, x1, y1);
+      gr.addColorStop(0, '#ffe9b0');
+      gr.addColorStop(0.35, ui.foil);
+      gr.addColorStop(0.75, tint(ui.seal, 0.6));
+      gr.addColorStop(1, tint(ui.seal, 0));
+      g.strokeStyle = gr;
+      g.lineWidth = w * R;
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+    }
+    g.restore();
+    this.drawSprite('comet', x, y, s, alpha);
+    g.save();
+    g.globalAlpha = alpha;
+    g.strokeStyle = jetOf(this.theme);
+    g.lineCap = 'round';
+    g.lineWidth = R * 0.11;
+    g.beginPath(); g.arc(x, y, R * 0.68, ang - 1.1, ang + 1.1); g.stroke();
+    g.lineWidth = R * 0.09;
+    g.beginPath(); g.arc(x, y, R * 0.42, ang - 0.85, ang + 0.85); g.stroke();
+    // Its shine stays on top, lit from the upper left whichever way it heads.
+    g.fillStyle = 'rgba(255,255,255,0.92)';
+    const r = R * 0.81;
+    g.beginPath(); g.ellipse(x - r * 0.4, y - r * 0.5, r * 0.24, r * 0.12, -0.7, 0, Math.PI * 2); g.fill();
+    g.restore();
   }
 
   // Mirrors, nightshade and cauldrons: still art from sprites (OVERLAYS in
@@ -1464,8 +1543,8 @@ class Game {
     // Projectile.
     if (this.proj) {
       const p = this.proj;
-      const col = p.kind === 'n' ? this.theme.orbs[p.color].fill : p.kind === 'comet' ? '#ff8a2b' : '#ffffff';
-      p.trail.forEach((pt, i) => {
+      const col = p.kind === 'n' ? this.theme.orbs[p.color].fill : '#ffffff';
+      if (p.kind !== 'comet') p.trail.forEach((pt, i) => {
         g.globalAlpha = (i / p.trail.length) * 0.4;
         g.fillStyle = col;
         g.beginPath();
@@ -1477,7 +1556,7 @@ class Game {
       const prev = p.trail[p.trail.length - 3];
       const ang = prev ? Math.atan2(p.y - prev.y, p.x - prev.x) : -Math.PI / 2;
       const key = Sprites.orbKey(p.kind === 'n' ? { kind: 'n', color: p.color } : { kind: p.kind });
-      if (p.kind === 'comet') this.drawStretched(key, p.x, p.y, 1.3, ang, 1.45, 0.8);
+      if (p.kind === 'comet') this.drawComet(p.x, p.y, ang, 1.15);
       else this.drawStretched(key, p.x, p.y, 1, ang, 1.2, 0.86);
     }
 
@@ -1547,7 +1626,7 @@ class Game {
   drawAim(off) {
     const g = this.ctx;
     if (this.aim.traceAngle !== this.aim.angle || !this.aim.trace || this.aim.traceOff !== this.offsetY()) {
-      this.aim.trace = this.board.trace(this.shooterX, this.shooterY, this.aim.angle, this.offsetY(), { pierce: this.loaded === 'comet' });
+      this.aim.trace = this.board.trace(this.shooterX, this.shooterY, this.aim.angle, this.offsetY(), this.traceOpts(this.loaded));
       this.aim.traceAngle = this.aim.angle;
       this.aim.traceOff = this.offsetY();
     }
@@ -1676,7 +1755,7 @@ class Game {
     if (this.phase !== 'fly' && this.phase !== 'over' && this.phase !== 'frenzy') {
       if (this.loaded) {
         const pulse = 1 + Math.sin(this.t * 8) * 0.06;
-        this.drawOrb({ kind: this.loaded }, x, y + bob, 1.1 * pulse);
+        this.drawOrb({ kind: this.loaded, ang: -this.aim.angle }, x, y + bob, 1.1 * pulse);
       } else {
         this.drawOrb(this.current, x, y + bob, 1.1 - swapK * 0.3);
       }

@@ -1,7 +1,7 @@
 // Infinite Bubble service worker: lets the game install as an app and play offline.
 // Network first, so players always get the newest version when online;
 // the cache is the fallback when there's no signal.
-const CACHE = 'infinite-bubble-v3';
+const CACHE = 'infinite-bubble-v4';
 const SHELL = [
   './',
   'index.html',
@@ -14,7 +14,7 @@ const SHELL = [
   'img/apple-touch-icon.png',
   'js/icons.js', 'js/util.js', 'js/board.js', 'js/solver.js', 'js/calibration.js', 'js/levels.js',
   'js/themes.js', 'js/content.js', 'js/seasons.js', 'js/storage.js', 'js/grimoire.js', 'js/tuning.js', 'js/race.js', 'js/audio.js',
-  'js/constellations.js', 'js/render.js', 'js/game.js', 'js/ui.js',
+  'js/constellations.js', 'js/render.js', 'js/game.js', 'js/lessons.js', 'js/ui.js',
 ];
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 

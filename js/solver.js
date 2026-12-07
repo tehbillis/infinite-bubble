@@ -6,8 +6,11 @@
 
 // Points, shared by the game and the bot so the two can never drift apart.
 const Scoring = {
-  // One cast before bonuses: dropped orbs count double, big drops more.
-  cast: (popped, dropped) => popped * 10 + dropped * 20 + (dropped >= 5 ? dropped * 10 : 0),
+  POP: 10, // each orb popped
+  // Each orb dropped: three popped orbs' worth, four in a big drop (5 or more at once).
+  drop: n => (n >= 5 ? 40 : 30),
+  // One cast before bonuses.
+  cast: (popped, dropped) => popped * Scoring.POP + dropped * Scoring.drop(dropped),
   combo: n => 1 + 0.25 * Math.max(0, n - 1), // multiplier for consecutive popping casts
   SPIRIT: 100, // per familiar freed
 };

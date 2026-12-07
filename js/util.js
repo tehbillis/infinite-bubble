@@ -113,7 +113,7 @@ const CONFIG = {
   STORAGE_KEY: 'infiniteBubble.v1',
   PRICES: { comet: 60, bomb: 50, prism: 40, crystal: 30, moves: 30, lives: 120 },
   EXTRA_SHOTS: 5,
-  START_GIFT: { stardust: 60, powerups: { comet: 1, bomb: 1, prism: 2, crystal: 2 } },
+  START_GIFT: { stardust: 60, powerups: {} }, // powerups come with their introductions (js/lessons.js)
   METER_GOAL: 30, // orbs cleared to fill the Cosmic Meter
   // Lucky Streak: consecutive wins pre-charge the Cosmic Meter, by tier (0-3).
   STREAK_METER: [0, 0.25, 0.5, 0.99],

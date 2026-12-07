@@ -1,0 +1,1003 @@
+'use strict';
+// Lessons: each part of the game is introduced on its own, as a player
+// reaches it, with a little looping picture drawn by the game's own orb code
+// (so it always looks like the real thing). A level's intro card shows the
+// lesson that is due, one at a time: any other waits for the next level. How
+// to Play lists every lesson the player has met. Seen lessons are kept in
+// p.tips, under the ids of the one-line tips they replace.
+
+const LESSON_GROUPS = [
+  { id: 'basics', title: 'Casting' },
+  { id: 'sky', title: 'Skies and familiars' },
+  { id: 'meter', title: 'The Cosmic Meter' },
+  { id: 'powerups', title: 'Powerups' },
+  { id: 'orbs', title: 'Special orbs' },
+  { id: 'world', title: 'As you go' },
+];
+
+const skyHas = (level, test) => !!level?.board?.count(test);
+
+// at(n, level, p): due on the intro of campaign level n (n is 0 in the Star
+// Forge). open(p): a home-screen lesson, shown once it has opened. level: the
+// campaign level it belongs to, for players who were past it before lessons
+// came (they are counted as knowing it). power and gift: powerups given with
+// it. Order matters: the first lesson due is the one shown.
+const LESSONS = [
+  { id: 'aim', group: 'basics', level: 1, title: 'Cast your first orb', text: 'Drag to aim, then let go to cast. When three or more orbs of a kind touch, they pop!', at: n => n === 1 },
+  { id: 'swap', group: 'basics', level: 2, title: 'Change your mind?', text: 'Tap the little orb beside the launcher (or press Space) to swap it with the one you hold.', at: n => n >= 2 },
+
+  // Each powerup arrives with a couple to try, on the first level it is open.
+  { id: 'bomb', group: 'powerups', power: 'bomb', gift: 2, title: 'A gift from the moon: the Moon Bomb', text: 'Tap it in the bar below to load it, then cast. It bursts every orb around where it lands, tombstones too. A powerup never uses up a cast.' },
+  { id: 'comet', group: 'powerups', power: 'comet', gift: 2, title: 'A shooting star: the Comet', text: 'It blazes through every orb in its path. It bounces off one wall, then burns out at the next.' },
+  { id: 'prism', group: 'powerups', power: 'prism', gift: 2, title: 'A rainbow: the Prism Orb', text: 'It matches any colour it touches, even two colours at once.' },
+  { id: 'ball', group: 'powerups', power: 'crystal', gift: 2, title: 'A seer’s gift: the Crystal Ball', text: 'For five casts you foresee your orb’s whole path, bounces and all, and the very spot where it lands.' },
+
+  // Special orbs: on the first level that has one.
+  { id: 'crystal', group: 'orbs', title: 'Crystal orbs', text: 'An icy shell keeps the orb inside from matching. Land a cast right beside it to crack the shell; some take two.', at: (n, l) => skyHas(l, o => o.crystal) },
+  { id: 'locks', group: 'orbs', title: 'Thorn-locked orbs', text: 'Thorns keep an orb from matching. Pop orbs right beside it and the thorns break off (or drop it).', at: (n, l) => skyHas(l, o => o.lock) },
+  { id: 'veil', group: 'orbs', title: 'Veiled orbs', text: 'Mist hides these orbs’ colours. Pop something right beside one to lift its veil.', at: (n, l) => skyHas(l, o => o.veil) },
+  { id: 'shift', group: 'orbs', title: 'Shifting orbs', text: 'An orb with a rainbow halo changes colour after every cast. Catch it on the right one!', at: (n, l) => skyHas(l, o => o.shift) },
+  { id: 'timer', group: 'orbs', title: 'Hourglass orbs', text: 'Pop or drop an hourglass orb before its sand runs out for +3 casts. Wait too long and it turns to stone.', at: (n, l) => skyHas(l, o => o.timer) },
+  { id: 'hex', group: 'orbs', title: 'Hex orbs', text: 'An orb with a watching eye is cursed. Land beside it without popping anything and your next orb changes colour.', at: (n, l) => skyHas(l, o => o.hex) },
+  { id: 'cauldron', group: 'orbs', title: 'Cauldrons', text: 'Every pop beside a cauldron fills it. After three it boils over and gives you a free Prism Orb.', at: (n, l) => skyHas(l, o => o.kind === 'cauldron') },
+  { id: 'mirror', group: 'orbs', title: 'Lunar mirrors', text: 'Casts glance off silver mirrors. Use them to reach orbs you can’t hit straight on; the aim guide shows the bounce.', at: (n, l) => skyHas(l, o => o.kind === 'mirror') },
+  { id: 'shade', group: 'orbs', title: 'Nightshade', text: 'Nightshade creeps into a neighbouring orb every few casts. Pop orbs right beside it to make it wither.', at: (n, l) => skyHas(l, o => o.kind === 'shade') },
+  { id: 'wander', group: 'orbs', title: 'Wandering orbs', text: 'Orbs with bat wings hop to a new spot after every cast. Aim where they will be!', at: (n, l) => skyHas(l, o => o.wander) },
+  { id: 'eclipse', group: 'orbs', title: 'Eclipse', text: 'Every few casts the sky goes dark and your aim guide shrinks. Pop or drop the glowing sun orb to bring back the light.', at: (n, l) => l.eclipseEvery > 0 },
+
+  // The skies themselves, on the first level that has each.
+  { id: 'rescue', group: 'sky', title: 'Free the familiars', text: 'Familiars are trapped in the sky. Pop the orbs holding them up and they float free, home at last.', at: (n, l) => l.objective === 'rescue' },
+  { id: 'reveal', group: 'sky', title: 'The sky goes on…', text: 'This sky is taller than it looks. Clear the lower orbs and what hides above drifts down.', at: (n, l) => l.layout === 'reveal' },
+  { id: 'stones', group: 'sky', title: 'Tombstones', text: 'Tombstones can’t be matched. Pop the orbs holding them up and down they drop.', at: (n, l) => skyHas(l, o => o.kind === 'stone') },
+  { id: 'descend', group: 'sky', title: 'The sky descends', text: 'Every few casts the whole sky creeps closer. Don’t let it reach the dotted line!', at: (n, l) => l.descendEvery > 0 },
+
+  // The rest, one a level, in this order.
+  { id: 'meter', group: 'meter', level: OPENS.meter, title: 'The Cosmic Meter', text: 'Every orb you clear fills the glowing arc around the launcher. Fill it up and a powerup loads for free!', at: (n, l, p) => Store.opens(p, 'meter') },
+  { id: 'drop', group: 'basics', level: 6, title: 'Let them fall', text: 'Orbs left hanging fall, and a fall is worth more than a pop: 30 points each, 40 when five or more fall together.', at: n => n >= 3 },
+  { id: 'golden', group: 'basics', level: 8, title: 'Golden orbs', text: 'An orb with a gold star is a lucky find: pop or drop it for 3 stardust.', at: n => n >= 3 },
+  { id: 'skill', group: 'basics', level: 9, title: 'Skill shots', text: 'Slip a cast through a gap narrower than an orb, into the space behind, for +150 points.', at: n => n >= 3 },
+  { id: 'combo', group: 'basics', level: 10, title: 'Combos', text: 'Pop something with cast after cast and the combo climbs: each cast in a row scores a quarter more.', at: n => n >= 3 },
+  { id: 'streak', group: 'meter', level: 12, title: 'Lucky Streak', text: 'Win levels in a row and the next one starts with the Cosmic Meter charged: a quarter, then half, then nearly full. Lose one and the streak starts again.', at: (n, l, p) => Store.opens(p, 'meter') && Store.streakTier(p) > 0 },
+
+  // On the home screen, as each opens.
+  { id: 'festivals', group: 'world', level: OPENS.festivals, open: p => Store.opens(p, 'festivals'), title: 'The Wheel of the Year', text: 'Through the year, festivals come to the sky. Their orbs carry little treasures: collect them to climb the festival track for stardust, powerups and a theme to keep.' },
+  { id: 'forge', group: 'world', level: OPENS.forge, open: p => Store.opens(p, 'forge'), title: 'The Star Forge is open', text: 'Forge skies of your own: pick the difficulty, the sky and the goal, then share its cosmic code with a friend. And every week the Weekly Sky is the same level for everyone: best score by Sunday wins.' },
+];
+for (const l of LESSONS) {
+  if (!l.power) continue;
+  l.level = POWERUPS[l.power].from;
+  l.at = (n, level, p) => Store.openPowerups(p).includes(l.power);
+}
+
+const Lessons = {
+  list: LESSONS,
+  groups: LESSON_GROUPS,
+  get: id => LESSONS.find(l => l.id === id),
+
+  // Once per player: what they had already passed before lessons came.
+  migrate(p) {
+    if (p.lessons) return;
+    p.tips ??= {};
+    for (const l of LESSONS) if (l.level && (p.unlocked || 1) > l.level) p.tips[l.id] = true;
+    p.lessons = 1;
+    Store.save();
+  },
+
+  // The lesson for this level's intro card, if one is due.
+  due(p, n, level) { return LESSONS.find(l => !l.open && !p.tips[l.id] && l.at(n, level, p)) || null; },
+
+  // A home-screen lesson that has opened and not been seen.
+  dueHome(p) { return LESSONS.find(l => l.open && !p.tips[l.id] && l.open(p)) || null; },
+
+  // Seen now: its gift is given.
+  learn(p, l) {
+    p.tips[l.id] = true;
+    if (l.gift) Store.givePowerup(p, l.power, l.gift); else Store.save();
+  },
+
+  known(p) { return LESSONS.filter(l => p.tips[l.id]); },
+
+  giftText(l) {
+    if (!l.gift) return '';
+    const pu = POWERUPS[l.power];
+    return `🎁 ${l.gift} ${pu.name}${l.gift > 1 ? 's' : ''} to try`;
+  },
+
+  // A canvas showing lesson `id` at work, looping while it is on screen.
+  demo(id, opts) { return Demos.make(id, opts); },
+};
+
+// ---------- The pictures ----------
+// A stage is the game's own drawing code (Game.prototype) pointed at a small
+// canvas, with a sprite cache of its own (so a level in play is never
+// disturbed) and the helpers below. Coordinates are the game's: an orb has
+// radius GRID.R. Each scene loops every `len` seconds; draw(s, t) draws it at
+// time t in the loop. `still` is the moment shown when motion is reduced.
+const STAGE = { W: 260, H: 172, LX: 130, LY: 140 };
+const span = (t, a, b) => U.clamp((t - a) / (b - a), 0, 1);
+const smooth = k => k * k * (3 - 2 * k);
+const grow = k => (k <= 0 ? 0 : U.easeOutBack(Math.min(1, k)));
+const hx = (c, r) => [30 + c * GRID.D + (r & 1 ? GRID.R : 0), 24 + r * GRID.RH];
+const orb = (color, more) => ({ kind: 'n', color, ph: color * 1.7 + 0.4, ...more });
+const TWINKLES = (() => { const r = U.rng(U.hash('lesson-stars')); return Array.from({ length: 16 }, () => [r() * STAGE.W, r() * STAGE.H, r() * 6]); })();
+
+const KIT = {
+  backdrop() {
+    const g = this.ctx, sky = this.theme.sky;
+    const bg = g.createLinearGradient(0, 0, 0, STAGE.H);
+    bg.addColorStop(0, sky[0]);
+    bg.addColorStop(1, sky[1] || sky[0]);
+    g.fillStyle = bg;
+    g.fillRect(0, 0, STAGE.W, STAGE.H);
+    g.fillStyle = '#ffffff';
+    for (const [x, y, ph] of TWINKLES) { g.globalAlpha = 0.2 + 0.2 * Math.sin(this.t * 1.5 + ph); g.fillRect(x, y, 1.4, 1.4); }
+    g.globalAlpha = 1;
+  },
+
+  put(o, x, y, sc = 1, a = 1) { if (a > 0.01 && sc > 0.01) this.drawOrb(o, x, y, sc, Math.min(1, a)); },
+
+  // Orbs in the sky, each [orb, col, row, popsAt, backAt]: one that pops
+  // bursts at popsAt and grows back at backAt, ready for the next loop.
+  grid(items, t, dy = 0) {
+    for (const [o, c, r, pop = Infinity, back = Infinity] of items) {
+      const [x, y] = hx(c, r);
+      if (t >= back) this.put(o, x, y + dy, grow(span(t, back, back + 0.4)), span(t, back, back + 0.2));
+      else if (t >= pop) this.burst(x, y + dy, (t - pop) / 0.45, this.orbColor(o));
+      else this.put(o, x, y + dy);
+    }
+  },
+
+  burst(x, y, k, color = '#ffffff') {
+    if (k <= 0 || k >= 1) return;
+    const g = this.ctx, R = GRID.R, e = U.easeOutCubic(k);
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    const flash = Math.max(0, 1 - k * 2.5);
+    if (flash > 0) {
+      g.globalAlpha = flash * flash * 0.7;
+      g.fillStyle = '#ffffff';
+      g.beginPath(); g.arc(x, y, R * (0.8 + 0.5 * k), 0, Math.PI * 2); g.fill();
+    }
+    g.globalAlpha = 1 - k;
+    g.fillStyle = color;
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3 + x * 0.05, d = R * (0.6 + 1.3 * e);
+      this.sparkle(x + Math.cos(a) * d, y + Math.sin(a) * d, 4 * (1 - k) + 1);
+    }
+    g.restore();
+  },
+
+  ring(x, y, k, color, r0, r1, w = 3) {
+    if (k <= 0 || k >= 1) return;
+    const g = this.ctx;
+    g.save();
+    g.globalAlpha = 1 - k;
+    g.strokeStyle = color;
+    g.lineWidth = w * (1 - k) + 0.5;
+    g.beginPath(); g.arc(x, y, r0 + (r1 - r0) * U.easeOutCubic(k), 0, Math.PI * 2); g.stroke();
+    g.restore();
+  },
+
+  // Words that pop in, drift up and fade, like the game's (k: 0 to 1).
+  text(str, x, y, k, color = '#ffffff', size = 15) {
+    if (k <= 0 || k >= 1) return;
+    const g = this.ctx, pop = k < 0.16 ? U.easeOutBack(k / 0.16) : 1;
+    g.save();
+    g.globalAlpha = Math.min(1, (1 - k) * 2.5);
+    g.font = `800 ${size}px Nunito, system-ui, sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.translate(x, y - k * 20);
+    g.scale(pop, pop);
+    g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = 'rgba(20,0,40,0.7)';
+    g.strokeText(str, 0, 0);
+    g.fillStyle = color;
+    g.fillText(str, 0, 0);
+    g.restore();
+  },
+
+  // The launcher's astrolabe ring, with the Cosmic Meter if `meter` is given.
+  launcher(meter = null) {
+    const g = this.ctx, x = STAGE.LX, y = STAGE.LY, R = GRID.R;
+    g.save();
+    g.translate(x, y);
+    g.strokeStyle = this.theme.ui.accent;
+    g.globalAlpha = 0.5;
+    g.lineWidth = 1.5;
+    g.beginPath(); g.arc(0, 0, R * 1.5, 0, Math.PI * 2); g.stroke();
+    g.rotate(this.t * 0.4);
+    for (let i = 0; i < 12; i++) {
+      g.rotate(Math.PI / 6);
+      g.beginPath(); g.moveTo(R * 1.35, 0); g.lineTo(R * (i % 3 === 0 ? 1.75 : 1.6), 0); g.stroke();
+    }
+    g.restore();
+    if (meter == null) return;
+    g.save();
+    if (meter >= 0.75) {
+      const k = 0.5 + 0.5 * Math.sin(this.t * 7);
+      g.globalAlpha = 0.45 + 0.45 * k;
+      g.strokeStyle = '#9ff3ff'; g.lineWidth = 3;
+      g.beginPath(); g.arc(x, y, R * (2.45 + 0.12 * k), 0, Math.PI * 2); g.stroke();
+      g.globalAlpha = 1;
+    }
+    g.lineCap = 'round'; g.lineWidth = 5;
+    g.strokeStyle = 'rgba(255,255,255,0.12)';
+    g.beginPath(); g.arc(x, y, R * 2.1, Math.PI * 0.8, Math.PI * 2.2); g.stroke();
+    if (meter > 0.005) {
+      const fill = g.createLinearGradient(x - R * 2.1, y, x + R * 2.1, y);
+      fill.addColorStop(0, '#7ef0ff'); fill.addColorStop(1, '#ff8ce6');
+      g.strokeStyle = fill;
+      g.beginPath(); g.arc(x, y, R * 2.1, Math.PI * 0.8, Math.PI * (0.8 + 1.4 * Math.min(1, meter))); g.stroke();
+    }
+    g.restore();
+  },
+
+  // The orb in the launcher, and the next one waiting beside it.
+  hold(o, sc = 1, a = 1) { if (o) this.put(o, STAGE.LX, STAGE.LY, sc, a); },
+  next(o, sc = 1, a = 1) { if (o) this.put(o, STAGE.LX + 46, STAGE.LY + 12, 0.62 * sc, a); },
+
+  // A dotted aim guide along the points, marching outward.
+  aim(pts, a = 1) {
+    if (a <= 0.01) return;
+    const g = this.ctx, step = 11;
+    g.save();
+    g.globalAlpha = 0.75 * a;
+    g.fillStyle = '#ffffff';
+    let d = 24 + ((this.t * 26) % step);
+    for (let i = 1; i < pts.length; i++) {
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], len = Math.hypot(x1 - x0, y1 - y0);
+      for (; d < len; d += step) { const k = d / len; g.beginPath(); g.arc(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, 2, 0, Math.PI * 2); g.fill(); }
+      d -= len;
+    }
+    g.restore();
+  },
+
+  // [x, y, heading] a fraction k of the way along the points.
+  along(pts, k) {
+    const lens = pts.slice(1).map((q, i) => Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]));
+    let d = U.clamp(k, 0, 1) * lens.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < lens.length; i++) {
+      if (d <= lens[i] || i === lens.length - 1) {
+        const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], f = lens[i] ? Math.min(1, d / lens[i]) : 1;
+        return [x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, Math.atan2(y1 - y0, x1 - x0)];
+      }
+      d -= lens[i];
+    }
+    return [...pts[0], 0];
+  },
+
+  // An orb cast from the launcher along the points between times a and b.
+  cast(o, pts, t, a, b) {
+    if (t < a || t >= b) return;
+    const [x, y] = this.along(pts, (t - a) / (b - a));
+    this.put(o, x, y);
+  },
+
+  // An orb let go at time 0 falls, bounces once off the floor and fades.
+  // Returns where it bounced and how long ago (since < 0: not yet).
+  fall(o, x, y, t, vx = 0) {
+    const floor = STAGE.H - GRID.R - 2, G = 900, t1 = Math.sqrt((2 * Math.max(0, floor - y)) / G);
+    if (t < 0) { this.put(o, x, y); return { x, since: -1 }; }
+    if (t < t1) { this.put(o, x + vx * t, y + 0.5 * G * t * t); return { x, since: -1 }; }
+    const u = t - t1, v = G * t1 * 0.3;
+    this.put(o, x + vx * t, Math.min(floor, floor - (v * u - 0.5 * G * u * u)), 1, 1 - span(u, 0.3, 0.65));
+    return { x: x + vx * t1, y: floor, since: u };
+  },
+
+  shards(x, y, k, color = '#dff6ff', n = 7, size = 5) {
+    if (k <= 0 || k >= 1) return;
+    const g = this.ctx, e = U.easeOutCubic(k);
+    g.save();
+    g.fillStyle = color;
+    g.globalAlpha = 1 - k;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + 0.4, d = GRID.R * (0.6 + 1.5 * e), sz = size * (1 - k * 0.4);
+      g.save();
+      g.translate(x + Math.cos(a) * d, y + Math.sin(a) * d + 26 * k * k);
+      g.rotate(a + k * 6);
+      g.beginPath(); g.moveTo(0, -sz); g.lineTo(sz * 0.7, sz * 0.6); g.lineTo(-sz * 0.7, sz * 0.6); g.closePath(); g.fill();
+      g.restore();
+    }
+    g.restore();
+  },
+
+  // Sparkles streaming from one point to another (k: 0 to 1).
+  stream(x0, y0, x1, y1, k, color, n = 4) {
+    const g = this.ctx;
+    g.save();
+    g.fillStyle = color;
+    for (let i = 0; i < n; i++) {
+      const q = span(k, i * 0.08, 0.7 + i * 0.08);
+      if (q <= 0 || q >= 1) continue;
+      const e = U.easeOutCubic(q);
+      g.globalAlpha = 1 - q * 0.4;
+      this.sparkle(U.lerp(x0, x1, e) + Math.sin(e * Math.PI) * (i - 1.5) * 14, U.lerp(y0, y1, e) - Math.sin(e * Math.PI) * 24, 5);
+    }
+    g.restore();
+  },
+
+  // A tap: a ring opening where a finger touched.
+  tap(x, y, k) { this.ring(x, y, k, '#ffffff', 6, 24, 2.5); },
+
+  // An orb squeezed as it slips through a gap: wider one way, narrower the other.
+  squish(o, x, y, sx, sy) {
+    const g = this.ctx;
+    g.save(); g.translate(x, y); g.scale(sx, sy); this.put(o, 0, 0); g.restore();
+  },
+
+  flame(x, y, sc, lit) {
+    const g = this.ctx;
+    g.save();
+    g.translate(x, y); g.scale(sc, sc);
+    g.beginPath();
+    g.moveTo(0, -11); g.bezierCurveTo(8, -3, 8, 6, 0, 9); g.bezierCurveTo(-8, 6, -8, -3, 0, -11); g.closePath();
+    if (lit) {
+      const f = g.createLinearGradient(0, -11, 0, 9);
+      f.addColorStop(0, '#ffe066'); f.addColorStop(1, '#ff6a3c');
+      g.fillStyle = f;
+    } else g.fillStyle = 'rgba(255,255,255,0.14)';
+    g.fill();
+    g.restore();
+  },
+
+  label(str, x, y, color, size = 13, a = 1) {
+    if (a <= 0.01) return;
+    const g = this.ctx;
+    g.save();
+    g.globalAlpha = a;
+    g.font = `800 ${size}px Nunito, system-ui, sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = 'rgba(20,0,40,0.6)';
+    g.strokeText(str, x, y);
+    g.fillStyle = color;
+    g.fillText(str, x, y);
+    g.restore();
+  },
+};
+
+const L0 = [STAGE.LX, STAGE.LY];
+const up = (c, r) => [L0, hx(c, r)];
+
+// Three trios along the top, each [left, right, landing below them].
+const TRIOS = [[0, 1, 0], [2, 3, 2], [4, 5, 4]];
+const trioSky = (pops, back) => TRIOS.flatMap(([a, b], i) => [[orb(i), a, 0, pops[i], back], [orb(i), b, 0, pops[i], back]]);
+
+// The comet's path: off the right wall once, then burning out at the left.
+const COMET_PATH = [L0, [240, 108], [20, 44]];
+const COMET_SKY = [[0, 0, 0], [1, 0, 1], [2, 0, 2], [3, 0, 3], [4, 0, 0], [5, 0, 1],
+  [0, 1, 2], [1, 1, 0], [2, 1, 3], [3, 1, 1], [4, 1, 2], [2, 2, 1], [3, 2, 2]]
+  .map(([c, r, color]) => {
+    const [x, y] = hx(c, r);
+    let hit = Infinity;
+    for (let i = 0; i <= 200; i++) {
+      const [px, py] = KIT.along(COMET_PATH, i / 200);
+      if (Math.hypot(px - x, py - y) < 30) { hit = i / 200; break; }
+    }
+    return { o: orb(color), c, r, hit };
+  });
+
+// The Moon Bomb's blast: every orb within reach, nearest first.
+const BOMB_AT = hx(2, 2);
+const BOMB_SKY = [[0, 0, 3], [1, 0, 1], [2, 0, 0], [3, 0, 2], [4, 0, 1], [5, 0, 3],
+  [0, 1, 2], [1, 1, 'stone'], [2, 1, 0], [3, 1, 3], [4, 1, 1]]
+  .map(([c, r, color]) => {
+    const [x, y] = hx(c, r), d = Math.hypot(x - BOMB_AT[0], y - BOMB_AT[1]);
+    return { o: color === 'stone' ? { kind: 'stone', color: -1 } : orb(color), c, r, delay: d < 84 ? d / 320 : null };
+  });
+
+const SCENES = {
+  aim: { len: 4.2, still: 1.95, draw(s, t) {
+    const P = 1.75, B = 3.2, land = hx(3, 1);
+    s.grid([[orb(3), 0, 0], [orb(1), 1, 0], [orb(2), 2, 0], [orb(0), 3, 0, P, B], [orb(0), 4, 0, P, B], [orb(1), 5, 0], [orb(1), 1, 1], [orb(2), 2, 1], [orb(3), 4, 1]], t);
+    const want = Math.atan2(land[1] - STAGE.LY, land[0] - STAGE.LX), ang = U.lerp(-Math.PI / 2 - 0.35, want, smooth(span(t, 0.2, 1.0)));
+    const len = Math.hypot(land[0] - STAGE.LX, land[1] - STAGE.LY);
+    s.launcher();
+    s.aim([L0, [STAGE.LX + Math.cos(ang) * len, STAGE.LY + Math.sin(ang) * len]], span(t, 0, 0.2) * (1 - span(t, 1.05, 1.2)));
+    if (t < 1.1) s.hold(orb(0)); else if (t >= B) s.hold(orb(0), grow(span(t, B, B + 0.4)));
+    s.cast(orb(0), [L0, land], t, 1.1, 1.45);
+    if (t >= 1.45 && t < P) s.put(orb(0), ...land);
+    if (t >= P) s.burst(...land, (t - P) / 0.45, s.orbColor(orb(0)));
+    s.text('+30', land[0], 30, span(t, P, P + 1.1));
+  } },
+
+  swap: { len: 3.6, still: 1.0, draw(s, t) {
+    s.grid([[orb(0), 1, 0], [orb(2), 2, 0], [orb(1), 3, 0], [orb(2), 4, 0], [orb(3), 2, 1]], t);
+    s.launcher();
+    const k = smooth(span(t, 0.8, 1.2)) - smooth(span(t, 2.4, 2.8));
+    const main = L0, side = [STAGE.LX + 46, STAGE.LY + 12];
+    s.put(orb(0), U.lerp(main[0], side[0], k), U.lerp(main[1], side[1], k) - Math.sin(k * Math.PI) * 18, U.lerp(1, 0.62, k));
+    s.put(orb(2), U.lerp(side[0], main[0], k), U.lerp(side[1], main[1], k) + Math.sin(k * Math.PI) * 10, U.lerp(0.62, 1, k));
+    s.tap(...side, span(t, 0.6, 1.0));
+    s.tap(...side, span(t, 2.2, 2.6));
+  } },
+
+  drop: { len: 4.6, still: 1.55, draw(s, t) {
+    const P = 1.0, B = 3.7;
+    s.grid([[orb(3), 0, 0], [orb(1), 2, 0, P, B], [orb(1), 3, 0, P, B], [orb(2), 5, 0]], t);
+    const hangers = [[orb(0), 1, 1, -30], [orb(2), 3, 1, 30], [orb(3), 1, 2, -90], [orb(0), 4, 2, 90]];
+    hangers.forEach(([o, c, r, vx], i) => {
+      const [x, y] = hx(c, r);
+      if (t >= B) { s.put(o, x, y, grow(span(t, B, B + 0.4))); return; }
+      const f = s.fall(o, x, y, t - P - 0.08 - i * 0.12, vx);
+      if (f.since >= 0) s.text('+30', f.x, f.y - 16, f.since / 1.1, s.orbColor(o), 14);
+    });
+    s.launcher();
+    if (t < 0.55) s.hold(orb(1)); else if (t >= B) s.hold(orb(1), grow(span(t, B, B + 0.4)));
+    const land = hx(2, 1); // under both of the pair
+    s.cast(orb(1), [L0, land], t, 0.55, 0.95);
+    if (t >= 0.95 && t < P) s.put(orb(1), ...land);
+    if (t >= P) s.burst(...land, (t - P) / 0.45, s.orbColor(orb(1)));
+    s.text('+30', 130, 30, span(t, P, P + 1.1));
+  } },
+
+  golden: { len: 3.8, still: 1.35, draw(s, t) {
+    const P = 1.05, B = 3.0, star = hx(2, 0), land = hx(1, 1);
+    s.grid([[orb(0), 0, 0], [orb(2), 1, 0, P, B], [orb(2, { kind: 'star' }), 2, 0, P, B], [orb(1), 3, 0], [orb(3), 4, 0], [orb(1), 5, 0], [orb(3), 3, 1]], t);
+    s.launcher();
+    if (t < 0.5) s.hold(orb(2)); else if (t >= B) s.hold(orb(2), grow(span(t, B, B + 0.4)));
+    s.cast(orb(2), [L0, land], t, 0.5, 0.9);
+    if (t >= 0.9 && t < P) s.put(orb(2), ...land);
+    if (t >= P) s.burst(...land, (t - P) / 0.45, s.orbColor(orb(2)));
+    s.stream(star[0], star[1], STAGE.W - 20, 10, span(t, P, P + 0.9), '#ffe066', 5);
+    s.text('+3 ✨', star[0], star[1] + 14, span(t, P + 0.1, P + 1.3), '#ffe066', 16);
+  } },
+
+  rescue: { len: 4.6, still: 1.85, draw(s, t) {
+    const P = 0.95, B = 3.8, land = hx(4, 0), [fx, fy] = hx(2, 1);
+    s.grid([[orb(0), 0, 0], [orb(1), 1, 0], [orb(2), 2, 0, P, B], [orb(2), 3, 0, P, B], [orb(3), 5, 0]], t);
+    const spirit = { kind: 'spirit', ph: 1 };
+    if (t >= B) s.put(spirit, fx, fy, grow(span(t, B, B + 0.4)));
+    else {
+      const u = t - P - 0.1, floor = STAGE.H - GRID.R - 2, t1 = Math.sqrt((2 * (floor - fy)) / 900);
+      if (u < t1) s.put(spirit, fx, fy + (u > 0 ? 450 * u * u : 0));
+      else {
+        const v = u - t1;
+        s.put(spirit, fx, floor - v * 70, 1 + v * 0.3, 1 - span(v, 0.6, 1.5));
+        s.text('Freed!', fx, floor - 20, span(v, 0, 1.2), '#ffffff', 16);
+      }
+    }
+    s.launcher();
+    if (t < 0.4) s.hold(orb(2)); else if (t >= B) s.hold(orb(2), grow(span(t, B, B + 0.4)));
+    s.cast(orb(2), [L0, land], t, 0.4, 0.8);
+    if (t >= 0.8 && t < P) s.put(orb(2), ...land);
+    if (t >= P) s.burst(...land, (t - P) / 0.45, s.orbColor(orb(2)));
+  } },
+
+  reveal: { len: 5, still: 1.9, draw(s, t) {
+    const g = s.ctx, a = Math.min(span(t, 0, 0.3), 1 - span(t, 4.3, 4.7));
+    const dy = -GRID.RH + GRID.RH * smooth(span(t, 1.5, 2.3));
+    const rows = [[1, 2, 0, 3, 1, 2], [0, 3, 1, 2, 0], [2, 1, 3, 0, 1, 3], [0, 0, 0, 0, 0]];
+    rows.forEach((row, r) => row.forEach((color, c) => {
+      const [x, y] = hx(c, r), at = 1.0 + c * 0.05;
+      if (r === 3 && t >= at) s.burst(x, y + dy, (t - at) / 0.45, s.orbColor(orb(color)));
+      else s.put(orb(color), x, y + dy, 1, a);
+    }));
+    const mist = g.createLinearGradient(0, 0, 0, 46);
+    mist.addColorStop(0, s.theme.sky[0]);
+    mist.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = mist;
+    g.fillRect(0, 0, STAGE.W, 46);
+    s.label('✦', 130, 12, s.theme.ui.foil, 14, span(t, 2.0, 2.4) * (1 - span(t, 3.4, 3.9)));
+  } },
+
+  stones: { len: 4.4, still: 1.55, draw(s, t) {
+    const P = 1.0, B = 3.4, land = hx(2, 0), [sx, sy] = hx(3, 1);
+    s.grid([[orb(0), 0, 0], [orb(2), 1, 0], [orb(3), 3, 0, P, B], [orb(3), 4, 0, P, B], [orb(1), 5, 0]], t);
+    const stone = { kind: 'stone', color: -1 };
+    if (t >= B) s.put(stone, sx, sy, grow(span(t, B, B + 0.4)));
+    else {
+      const f = s.fall(stone, sx, sy, t - P - 0.1, 40);
+      if (f.since >= 0) s.text('+30', f.x, f.y - 16, f.since / 1.1, '#bdb6cf', 14);
+    }
+    s.launcher();
+    if (t < 0.5) s.hold(orb(3)); else if (t >= B) s.hold(orb(3), grow(span(t, B, B + 0.4)));
+    s.cast(orb(3), [L0, land], t, 0.5, 0.9);
+    if (t >= 0.9 && t < P) s.put(orb(3), ...land);
+    if (t >= P) s.burst(...land, (t - P) / 0.45, s.orbColor(orb(3)));
+  } },
+
+  descend: { len: 5, still: 3.0, draw(s, t) {
+    const g = s.ctx, a = Math.min(span(t, 0, 0.3), 1 - span(t, 4.0, 4.5));
+    const steps = [0.6, 1.7, 2.8].reduce((sum, at) => sum + smooth(span(t, at, at + 0.35)), 0);
+    const shake = [0.6, 1.7, 2.8].some(at => t >= at && t < at + 0.3) ? Math.sin(t * 70) * 1.2 : 0;
+    const line = 128;
+    g.save();
+    g.strokeStyle = s.theme.ui.danger; g.globalAlpha = 0.7; g.lineWidth = 2; g.setLineDash([6, 6]);
+    g.beginPath(); g.moveTo(8, line); g.lineTo(STAGE.W - 8, line); g.stroke();
+    g.restore();
+    [[2, 0, 1, 3, 2, 0], [1, 3, 0, 2, 1], [0, 2, 3, 1, 0, 2]].forEach((row, r) => row.forEach((color, c) => {
+      const [x, y] = hx(c, r);
+      s.put(orb(color), x + shake, y + steps * 12, 1, a);
+    }));
+  } },
+
+  meter: { len: 5.4, still: 3.6, draw(s, t) {
+    const pops = [0.7, 1.6, 2.5], B = 4.4, full = 3.2;
+    s.grid([...trioSky(pops, B), ...TRIOS.map(([, , land], i) => [orb(i), land, 1, pops[i], B])], t);
+    const m = t < full ? pops.reduce((sum, at) => sum + smooth(span(t, at + 0.2, at + 0.6)), 0) / 3 : 0;
+    pops.forEach((at, i) => { const [x, y] = hx(TRIOS[i][2], 1); s.stream(x, y, STAGE.LX, STAGE.LY - 44, span(t, at, at + 0.7), '#9ff3ff', 3); });
+    s.launcher(m);
+    if (t < full) s.hold(orb(3), grow(span(t, 0, 0.3)));
+    else s.hold({ kind: 'bomb' }, grow(span(t, full, full + 0.4)), 1 - span(t, 4.9, 5.3));
+    s.ring(STAGE.LX, STAGE.LY, span(t, full, full + 0.7), '#9ff3ff', 20, 70, 4);
+    s.text('Cosmic Charge!', 130, 80, span(t, full, full + 1.4), '#9ff3ff', 17);
+  } },
+
+  streak: { len: 5.2, still: 3.3, draw(s, t) {
+    const lit = [0.4, 1.4, 2.4], off = t >= 4.6;
+    lit.forEach((at, i) => s.flame(100 + i * 30, 30, 1.2 * (t >= at && !off ? 1 + 0.25 * Math.sin(Math.min(1, (t - at) / 0.3) * Math.PI) : 1), t >= at && !off));
+    const n = off ? 0 : lit.filter(at => t >= at).length;
+    if (n) s.label(`Lucky Streak ×${n}`, 130, 60, s.theme.ui.foil, 14);
+    const m = (0.25 * smooth(span(t, 0.6, 1.0)) + 0.25 * smooth(span(t, 1.6, 2.0)) + 0.49 * smooth(span(t, 2.6, 3.0))) * (1 - smooth(span(t, 4.4, 5.0)));
+    s.launcher(m);
+    s.hold(orb(1));
+  } },
+
+  combo: { len: 4.6, still: 1.75, draw(s, t) {
+    const casts = [[0.3, 0.6], [1.2, 1.5], [2.1, 2.4]], pops = casts.map(([, b]) => b + 0.05), B = 3.6;
+    s.grid(trioSky(pops, B), t);
+    s.launcher();
+    casts.forEach(([a, b], i) => {
+      const land = hx(TRIOS[i][2], 1), o = orb(i);
+      s.cast(o, [L0, land], t, a, b);
+      if (t >= b && t < pops[i]) s.put(o, ...land);
+      if (t >= pops[i] && t < B) s.burst(...land, (t - pops[i]) / 0.45, s.orbColor(o));
+      if (t >= (i ? casts[i - 1][1] : 0) && t < a) s.hold(o, i ? grow(span(t, casts[i - 1][1], casts[i - 1][1] + 0.3)) : 1);
+      s.text(['+30', '+38', '+45'][i], land[0], land[1] - 30, span(t, pops[i], pops[i] + 1.1), '#ffffff', 14);
+      if (i) s.text(`Combo ×${i + 1}`, 130, 96, span(t, pops[i], pops[i] + 1.0), s.theme.ui.accent, 17);
+    });
+    if (t >= B) s.hold(orb(0), grow(span(t, B, B + 0.4)));
+  } },
+
+  skill: { len: 4.4, still: 1.45, draw(s, t) {
+    const P = 1.2, B = 3.2, gapY = 82, land = [130, 24];
+    for (const [x, color] of [[15, 0], [55, 3], [95, 2], [165, 3], [205, 2], [245, 0]]) s.put(orb(color), x, gapY);
+    for (const [x, color, pops] of [[50, 3, false], [90, 1, true], [170, 1, true], [210, 2, false]]) {
+      if (!pops || t < P) s.put(orb(color), x, 24);
+      else if (t < B) s.burst(x, 24, (t - P) / 0.45, s.orbColor(orb(color)));
+      else s.put(orb(color), x, 24, grow(span(t, B, B + 0.4)));
+    }
+    s.launcher();
+    s.aim([L0, land], span(t, 0, 0.2) * (1 - span(t, 0.45, 0.55)));
+    if (t < 0.5) s.hold(orb(1)); else if (t >= B) s.hold(orb(1), grow(span(t, B, B + 0.4)));
+    if (t >= 0.5 && t < 1.05) {
+      const y = U.lerp(STAGE.LY, land[1], (t - 0.5) / 0.55), bump = Math.max(0, 1 - Math.abs(y - gapY) / 28);
+      s.squish(orb(1), 130, y, 1 - 0.24 * bump, 1 + 0.14 * bump);
+    }
+    if (t >= 1.05 && t < P) s.put(orb(1), ...land);
+    if (t >= P) s.burst(...land, (t - P) / 0.45, s.orbColor(orb(1)));
+    s.text('Skill shot!', 130, 54, span(t, P, P + 1.3), '#9ff3ff', 18);
+    s.text('+150', 130, 118, span(t, P + 0.25, P + 1.4), '#9ff3ff', 14);
+  } },
+
+  bomb: { len: 4.4, still: 1.0, draw(s, t) {
+    const boom = 0.75, B = 3.2, g = s.ctx;
+    const shake = t >= boom && t < boom + 0.3 ? Math.sin(t * 80) * 2 : 0;
+    g.save();
+    g.translate(shake, 0);
+    for (const { o, c, r, delay } of BOMB_SKY) {
+      const [x, y] = hx(c, r);
+      if (delay == null || t < boom + delay) s.put(o, x, y);
+      else if (t < B) s.burst(x, y, (t - boom - delay) / 0.45, s.orbColor(o));
+      else s.put(o, x, y, grow(span(t, B, B + 0.4)));
+    }
+    g.restore();
+    s.launcher();
+    if (t < 0.35) s.hold({ kind: 'bomb' }); else if (t >= B) s.hold({ kind: 'bomb' }, grow(span(t, B + 0.2, B + 0.6)));
+    s.aim([L0, BOMB_AT], 1 - span(t, 0.25, 0.35));
+    s.cast({ kind: 'bomb' }, [L0, BOMB_AT], t, 0.35, 0.7);
+    if (t >= 0.7 && t < boom) s.put({ kind: 'bomb' }, ...BOMB_AT);
+    s.burst(...BOMB_AT, span(t, boom, boom + 0.5), s.theme.ui.foil);
+    s.ring(...BOMB_AT, span(t, boom, boom + 0.6), s.theme.ui.foil, 12, 95, 5);
+  } },
+
+  comet: { len: 4.6, still: 1.75, draw(s, t) {
+    const a = 0.5, b = 2.3, B = 3.6, k = span(t, a, b);
+    for (const { o, c, r, hit } of COMET_SKY) {
+      const [x, y] = hx(c, r), at = a + hit * (b - a);
+      if (t < at) s.put(o, x, y);
+      else if (t < B) s.burst(x, y, (t - at) / 0.45, s.orbColor(o));
+      else s.put(o, x, y, grow(span(t, B, B + 0.4)));
+    }
+    s.launcher();
+    const comet = { kind: 'comet', ang: -Math.PI / 2 + 0.28 };
+    if (t < a) s.hold(comet); else if (t >= B) s.hold(comet, grow(span(t, B + 0.2, B + 0.6)));
+    s.aim(COMET_PATH, span(t, 0, 0.15) * (1 - span(t, 0.4, 0.5)));
+    const g = s.ctx;
+    if (t >= a && t < b) {
+      g.save();
+      for (let i = 1; i <= 6; i++) {
+        const [x, y] = s.along(COMET_PATH, k - i * 0.014);
+        g.globalAlpha = (1 - i / 7) * 0.8;
+        g.fillStyle = i % 2 ? s.theme.ui.foil : '#ff7a3c';
+        s.sparkle(x, y + Math.sin(i * 2.1 + t * 9) * 3, 3);
+      }
+      g.restore();
+      const [x, y, ang] = s.along(COMET_PATH, k);
+      s.drawComet(x, y, ang, 1.15, 1, 1);
+    }
+    const bounce = a + (b - a) * (Math.hypot(110, 32) / (Math.hypot(110, 32) + Math.hypot(220, 64)));
+    s.ring(250, 108, span(t, bounce, bounce + 0.4), s.theme.ui.foil, 4, 18, 2);
+    s.burst(20, 44, span(t, b, b + 0.6), '#ff7a3c');
+    s.ring(20, 44, span(t, b, b + 0.6), s.theme.ui.foil, 8, 34, 3);
+  } },
+
+  prism: { len: 4.2, still: 1.2, draw(s, t) {
+    const P = 1.0, B = 3.0, land = hx(2, 1), prism = { kind: 'prism' };
+    s.grid([[orb(3), 0, 0], [orb(1), 1, 0], [orb(0), 2, 0, P, B], [orb(2), 3, 0, P, B], [orb(3), 4, 0], [orb(1), 5, 0],
+      [orb(1), 0, 1], [orb(0), 1, 1, P, B], [orb(2), 3, 1, P, B], [orb(3), 4, 1]], t);
+    s.launcher();
+    if (t < 0.45) s.hold(prism); else if (t >= B) s.hold(prism, grow(span(t, B, B + 0.4)));
+    s.cast(prism, [L0, land], t, 0.45, 0.85);
+    if (t >= 0.85 && t < P) s.put(prism, ...land);
+    if (t >= P) {
+      const k = (t - P) / 0.5;
+      [0, 1, 2, 3].forEach(i => s.burst(land[0], land[1], k - i * 0.04, s.orbColor(orb(i))));
+    }
+    s.text('Two colours at once!', 130, 100, span(t, P + 0.1, P + 1.5), s.theme.ui.accent, 15);
+  } },
+
+  ball: { len: 6, still: 1.5, draw(s, t) {
+    s.grid([[orb(2), 0, 0], [orb(0), 1, 0], [orb(1), 2, 0], [orb(3), 3, 0], [orb(2), 4, 0], [orb(0), 5, 0]], t);
+    // The aim sweeps from a straight cast up-left to one off the left wall.
+    const a = -Math.PI / 2 - (1.05 + 0.2 * Math.sin((t / 6) * Math.PI * 2));
+    const ca = Math.abs(Math.cos(a)), sa = Math.abs(Math.sin(a)), row = hx(0, 1)[1];
+    const dw = (STAGE.LX - GRID.R) / ca, yw = STAGE.LY - sa * dw;
+    const end = yw > row ? [GRID.R + (yw - row) * (ca / sa), row] : [STAGE.LX - (STAGE.LY - row) * (ca / sa), row];
+    const pts = yw > row ? [L0, [GRID.R, yw], end] : [L0, end];
+    const spot = [0, 1, 2, 3, 4].map(c => hx(c, 1)).reduce((p, q) => (Math.abs(q[0] - end[0]) < Math.abs(p[0] - end[0]) ? q : p));
+    const g = s.ctx;
+    // The Crystal Ball's glow round the launcher.
+    const pulse = 1 + Math.sin(s.t * 3) * 0.06, glow = g.createRadialGradient(STAGE.LX, STAGE.LY, 10, STAGE.LX, STAGE.LY, 44 * pulse);
+    glow.addColorStop(0, 'rgba(181,140,255,0.45)'); glow.addColorStop(1, 'rgba(181,140,255,0)');
+    g.fillStyle = glow;
+    g.beginPath(); g.arc(STAGE.LX, STAGE.LY, 44 * pulse, 0, Math.PI * 2); g.fill();
+    s.launcher();
+    s.aim(pts, 1);
+    s.put(orb(0), ...spot, 1, 0.4);
+    g.save();
+    g.strokeStyle = '#ffffff'; g.globalAlpha = 0.6; g.lineWidth = 1.5; g.setLineDash([4, 4]);
+    g.beginPath(); g.arc(...spot, GRID.R, 0, Math.PI * 2); g.stroke();
+    g.restore();
+    s.hold(orb(0));
+    s.label('🔮 5', STAGE.LX + 54, STAGE.LY + 6, s.theme.ui.foil, 13);
+  } },
+
+  crystal: { len: 5, still: 2.3, draw(s, t) {
+    const [cx, cy] = hx(2, 0), B = 4.0, hit1 = 0.75, hit2 = 2.05;
+    s.grid([[orb(3), 0, 0], [orb(0), 1, 0], [orb(2), 3, 0], [orb(1), 4, 0], [orb(2), 5, 0]], t);
+    const hp = t < hit1 ? 2 : t < hit2 ? 1 : 0;
+    if (t >= B) s.put(orb(1, { crystal: 2 }), cx, cy, grow(span(t, B, B + 0.4)));
+    else s.put(orb(1, { crystal: hp || undefined }), cx, cy, t > 3.6 ? 1 - span(t, 3.6, 3.95) : 1);
+    if (hp === 0 && t < 3.6) s.label('✦', cx + 14, cy - 14, '#ffffff', 12, Math.sin(span(t, hit2 + 0.3, hit2 + 1.0) * Math.PI));
+    s.shards(cx, cy, span(t, hit1, hit1 + 0.6), '#dff6ff', 5, 4);
+    s.shards(cx, cy, span(t, hit2, hit2 + 0.7), '#dff6ff', 10, 6);
+    s.ring(cx, cy, span(t, hit2, hit2 + 0.5), '#dff6ff', 18, 34, 3);
+    const shots = [[orb(3), hx(1, 1), 0.3, 0.7], [orb(0), hx(2, 1), 1.6, 2.0]];
+    s.launcher();
+    shots.forEach(([o, land, a, b], i) => {
+      s.cast(o, [L0, land], t, a, b);
+      if (t >= b) s.put(o, ...land, 1 - span(t, 3.6, 3.95));
+      if (t < a && t >= (i ? shots[0][3] : 0)) s.hold(o, grow(span(t, i ? shots[0][3] : 0, (i ? shots[0][3] : 0) + 0.3)));
+    });
+  } },
+
+  locks: { len: 4.8, still: 1.45, draw(s, t) {
+    const P = 1.0, B = 3.6, [lx, ly] = hx(3, 0), land = hx(1, 1), g = s.ctx;
+    s.grid([[orb(3), 0, 0], [orb(2), 1, 0, P, B], [orb(2), 2, 0, P, B], [orb(1), 4, 0], [orb(3), 5, 0], [orb(1), 3, 1]], t);
+    const brk = span(t, P + 0.1, P + 0.8);
+    if (t < P + 0.1) s.put(orb(0, { lock: true, ph: 0 }), lx, ly);
+    else {
+      s.put(orb(0), lx, ly);
+      if (brk < 1) s.drawSprite('thorns', lx, ly, 1 + 0.5 * U.easeOutCubic(brk), 1 - brk, brk * 1.4);
+      g.save();
+      g.fillStyle = '#8fd16a';
+      g.globalAlpha = 1 - brk;
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2, d = GRID.R * (0.9 + 1.6 * U.easeOutCubic(brk));
+        g.beginPath(); g.ellipse(lx + Math.cos(a) * d, ly + Math.sin(a) * d + 30 * brk * brk, 4, 2, a + brk * 5, 0, Math.PI * 2); g.fill();
+      }
+      g.restore();
+      s.label('✦', lx + 15, ly - 15, '#ffffff', 12, Math.sin(span(t, P + 0.6, P + 1.3) * Math.PI));
+      if (t >= B) s.drawSprite('thorns', lx, ly, grow(span(t, B, B + 0.4)), span(t, B, B + 0.3));
+    }
+    s.launcher();
+    if (t < 0.5) s.hold(orb(2)); else if (t >= B) s.hold(orb(2), grow(span(t, B, B + 0.4)));
+    s.cast(orb(2), [L0, land], t, 0.5, 0.9);
+    if (t >= 0.9 && t < P) s.put(orb(2), ...land);
+    if (t >= P) s.burst(...land, (t - P) / 0.45, s.orbColor(orb(2)));
+  } },
+
+  veil: { len: 4.8, still: 1.4, draw(s, t) {
+    const P = 1.0, B = 3.6, [vx, vy] = hx(3, 0), land = hx(1, 1);
+    s.grid([[orb(3), 0, 0], [orb(2), 1, 0, P, B], [orb(2), 2, 0, P, B], [orb(0), 4, 0], [orb(3), 5, 0], [orb(0), 3, 1]], t);
+    const lift = span(t, P + 0.05, P + 0.7) * (1 - span(t, B, B + 0.5));
+    s.put(orb(1), vx, vy, 1, lift);
+    if (lift < 1) s.drawVeil(vx, vy, 1 + 0.35 * (t < B ? lift : 0), 1 - lift, 0.7);
+    s.label('✦', vx + 15, vy - 15, '#ffffff', 12, Math.sin(span(t, P + 0.5, P + 1.2) * Math.PI));
+    s.launcher();
+    if (t < 0.5) s.hold(orb(2)); else if (t >= B) s.hold(orb(2), grow(span(t, B, B + 0.4)));
+    s.cast(orb(2), [L0, land], t, 0.5, 0.9);
+    if (t >= 0.9 && t < P) s.put(orb(2), ...land);
+    if (t >= P) s.burst(...land, (t - P) / 0.45, s.orbColor(orb(2)));
+  } },
+
+  shift: { len: 4.6, still: 1.2, draw(s, t) {
+    const ticks = [0.9, 1.8], P = 2.5, B = 3.8, [sx, sy] = hx(2, 0), land = hx(1, 1);
+    s.grid([[orb(3), 0, 0], [orb(2), 1, 0, P, B], [orb(1), 3, 0], [orb(0), 4, 0], [orb(1), 5, 0], [orb(1), 0, 1], [orb(3), 2, 1]], t);
+    const color = t >= B || t < ticks[0] ? 0 : t < ticks[1] ? 3 : 2;
+    if (t >= B) s.put(orb(0, { shift: true }), sx, sy, grow(span(t, B, B + 0.4)));
+    else if (t < P) s.put(orb(color, { shift: true }), sx, sy);
+    else s.burst(sx, sy, (t - P) / 0.45, s.orbColor(orb(2)));
+    for (const at of ticks) { s.ring(sx, sy, span(t, at, at + 0.4), '#ffffff', 16, 30, 2); s.ring(STAGE.LX, STAGE.LY, span(t, at - 0.1, at + 0.3), s.theme.ui.accent, 30, 40, 2); }
+    s.launcher();
+    if (t < 2.0) s.hold(orb(2)); else if (t >= B) s.hold(orb(2), grow(span(t, B, B + 0.4)));
+    s.cast(orb(2), [L0, land], t, 2.0, 2.4);
+    if (t >= 2.4 && t < P) s.put(orb(2), ...land);
+    if (t >= P) s.burst(...land, (t - P) / 0.45, s.orbColor(orb(2)));
+    s.text('+30', sx, 34, span(t, P, P + 1.1));
+  } },
+
+  timer: { len: 5, still: 3.0, draw(s, t) {
+    const ticks = [0.9, 1.8], P = 2.7, B = 4.0, [hx0, hy0] = hx(2, 0), land = hx(1, 1);
+    s.grid([[orb(0), 0, 0], [orb(3), 1, 0, P, B], [orb(1), 3, 0], [orb(2), 4, 0], [orb(0), 5, 0], [orb(2), 2, 1]], t);
+    const left = t < ticks[0] ? 3 : t < ticks[1] ? 2 : 1;
+    if (t >= B) s.put(orb(3, { timer: 3 }), hx0, hy0, grow(span(t, B, B + 0.4)));
+    else if (t < P) s.put(orb(3, { timer: left }), hx0, hy0);
+    else s.burst(hx0, hy0, (t - P) / 0.45, '#ffe9a0');
+    for (const at of ticks) s.ring(hx0, hy0, span(t, at, at + 0.4), '#ffe9a0', 16, 30, 2);
+    s.launcher();
+    if (t < 2.2) s.hold(orb(3)); else if (t >= B) s.hold(orb(3), grow(span(t, B, B + 0.4)));
+    s.cast(orb(3), [L0, land], t, 2.2, 2.6);
+    if (t >= 2.6 && t < P) s.put(orb(3), ...land);
+    if (t >= P) s.burst(...land, (t - P) / 0.45, s.orbColor(orb(3)));
+    s.text('+3 casts', hx0, 40, span(t, P, P + 1.3), '#ffe9a0', 17);
+  } },
+
+  hex: { len: 5.2, still: 2.1, draw(s, t) {
+    const land = hx(2, 1), [ex, ey] = hx(2, 0), B = 4.2, side = [STAGE.LX + 46, STAGE.LY + 12];
+    s.grid([[orb(0), 0, 0], [orb(2), 1, 0], [orb(1, { hex: true }), 2, 0], [orb(3), 3, 0], [orb(0), 4, 0], [orb(2), 5, 0]], t);
+    s.ring(ex, ey, span(t, 1.0, 1.6), '#d38cff', 16, 36, 3);
+    s.launcher();
+    s.cast(orb(0), [L0, land], t, 0.5, 0.9);
+    if (t >= 0.9 && t < B) s.put(orb(0), ...land, 1 - span(t, 3.9, 4.2));
+    const out = 1 - span(t, 4.4, 4.8);
+    if (t < 0.5) s.hold(orb(0), grow(span(t, 0, 0.3)));
+    if (t < 1.2) s.next(orb(2), grow(span(t, 0, 0.3)));
+    else if (t < 1.7) {
+      const k = smooth(span(t, 1.2, 1.5));
+      s.put(orb(2), U.lerp(side[0], STAGE.LX, k), U.lerp(side[1], STAGE.LY, k), U.lerp(0.62, 1, k));
+    } else s.hold(orb(3, { cursed: true }), 1, out);
+    if (t >= 1.5) s.next(orb(1), grow(span(t, 1.5, 1.8)), out);
+    s.burst(STAGE.LX, STAGE.LY, span(t, 1.7, 2.2), '#d38cff');
+    s.text('Cursed!', STAGE.LX, STAGE.LY - 42, span(t, 1.75, 2.95), '#d38cff', 16);
+  } },
+
+  cauldron: { len: 6, still: 3.5, draw(s, t) {
+    const [kx, ky] = hx(2, 1), pops = [[2, 0, 0, 0.8], [3, 0, 1, 1.8], [1, 1, 2, 2.8]], boil = 3.3, B = 4.8;
+    s.grid([[orb(1), 0, 0], [orb(3), 1, 0], [orb(2), 4, 0], [orb(0), 5, 0], [orb(3), 3, 1],
+      ...pops.map(([c, r, color, at]) => [orb(color), c, r, at, B])], t);
+    pops.forEach(([c, r, , at]) => { const [x, y] = hx(c, r); s.stream(x, y, kx, ky - 6, span(t, at, at + 0.6), '#7dffb0', 3); });
+    const charge = t >= boil ? 0 : pops.filter(([, , , at]) => t >= at + 0.35).length;
+    s.put({ kind: 'cauldron', charge, ph: 0 }, kx, ky);
+    s.burst(kx, ky, span(t, boil, boil + 0.6), '#7dffb0');
+    s.ring(kx, ky, span(t, boil, boil + 0.6), '#7dffb0', 16, 48, 4);
+    s.text('Free Prism!', kx, ky - 34, span(t, boil + 0.1, boil + 1.4), '#7dffb0', 16);
+    s.launcher();
+    const fly = span(t, boil + 0.1, boil + 0.8);
+    if (fly > 0 && fly < 1) s.put({ kind: 'prism' }, U.lerp(kx, STAGE.LX, fly), U.lerp(ky, STAGE.LY, fly) - Math.sin(fly * Math.PI) * 50, 0.8 + 0.2 * fly);
+    if (t < boil + 0.8) s.hold(orb(3), Math.min(grow(span(t, 0, 0.3)), 1 - span(t, boil + 0.6, boil + 0.8)));
+    else s.hold({ kind: 'prism' }, 1, 1 - span(t, 5.4, 5.8));
+  } },
+
+  mirror: { len: 4.4, still: 1.45, draw(s, t) {
+    const path = [L0, [148, 92], hx(1, 0)], P = 1.3, B = 3.4, a = 0.5, b = 1.2;
+    const hit = a + (b - a) * (Math.hypot(18, 48) / (Math.hypot(18, 48) + Math.hypot(78, 68)));
+    s.grid([[orb(0), 0, 0, P, B], [orb(1), 2, 0], [orb(2), 3, 0], [orb(3), 4, 0], [orb(1), 5, 0], [orb(0), 0, 1, P, B], [orb(3), 4, 1]], t);
+    s.put({ kind: 'mirror', ph: 0, flash: t >= hit ? 1 - span(t, hit, hit + 0.5) : 0 }, ...hx(3, 1));
+    s.launcher();
+    s.aim(path, span(t, 0, 0.15) * (1 - span(t, 0.4, 0.5)));
+    if (t < a) s.hold(orb(0)); else if (t >= B) s.hold(orb(0), grow(span(t, B, B + 0.4)));
+    s.cast(orb(0), path, t, a, b);
+    if (t >= b && t < P) s.put(orb(0), ...path[2]);
+    if (t >= P) s.burst(...path[2], (t - P) / 0.45, s.orbColor(orb(0)));
+    s.text('+30', 50, 40, span(t, P, P + 1.1));
+  } },
+
+  shade: { len: 5.4, still: 1.3, draw(s, t) {
+    const spread = 1.0, P = 2.45, B = 4.4, [nx, ny] = hx(2, 1), [qx, qy] = hx(3, 1), land = hx(2, 2);
+    s.grid([[orb(0), 0, 0], [orb(3), 1, 0], [orb(1), 2, 0], [orb(3), 3, 0], [orb(1), 4, 0], [orb(2), 5, 0],
+      [orb(1), 0, 1], [orb(2), 1, 1, P, B], [orb(3), 4, 1], [orb(2), 1, 2, P, B]], t);
+    // It creeps into the orb beside it, then withers when orbs pop beside it.
+    if (t < spread + 0.2 || t >= B) s.put(orb(0), qx, qy, t >= B ? grow(span(t, B, B + 0.4)) : 1);
+    else s.put({ kind: 'shade', ph: 1 }, qx, qy, grow(span(t, spread + 0.2, spread + 0.5)), 1 - span(t, B - 0.4, B));
+    s.burst(qx, qy, span(t, spread, spread + 0.5), '#c58cff');
+    s.text('Nightshade spreads!', qx + 20, qy + 44, span(t, spread, spread + 1.2), '#c58cff', 13);
+    const wither = span(t, P + 0.1, P + 0.8);
+    if (t >= B) s.put({ kind: 'shade', ph: 0 }, nx, ny, grow(span(t, B, B + 0.4)));
+    else s.put({ kind: 'shade', ph: 0 }, nx, ny, 1 - 0.6 * wither, 1 - wither);
+    s.shards(nx, ny, wither, '#9a5cff', 6, 4);
+    s.launcher();
+    if (t < 2.0) s.hold(orb(2)); else if (t >= B) s.hold(orb(2), grow(span(t, B, B + 0.4)));
+    s.cast(orb(2), [L0, land], t, 2.0, 2.35);
+    if (t >= 2.35 && t < P) s.put(orb(2), ...land);
+    if (t >= P) s.burst(...land, (t - P) / 0.45, s.orbColor(orb(2)));
+  } },
+
+  wander: { len: 4.8, still: 1.25, draw(s, t) {
+    s.grid([[orb(0), 0, 0], [orb(2), 1, 0], [orb(3), 2, 0], [orb(1), 3, 0], [orb(0), 4, 0], [orb(2), 5, 0]], t);
+    const spots = [hx(1, 1), hx(3, 1), hx(3, 2)], hops = [1.0, 2.4, 3.8];
+    let at = spots[0];
+    hops.forEach((h, i) => {
+      const k = smooth(span(t, h, h + 0.5));
+      if (k <= 0) return;
+      const from = spots[i], to = spots[(i + 1) % 3];
+      at = [U.lerp(from[0], to[0], k), U.lerp(from[1], to[1], k) - Math.sin(k * Math.PI) * 26];
+    });
+    s.put(orb(1, { wander: true, ph: t * 3 }), ...at);
+    s.launcher();
+    for (const h of hops) s.ring(STAGE.LX, STAGE.LY, span(t, h - 0.25, h + 0.2), s.theme.ui.accent, 30, 42, 2);
+    s.hold(orb(3));
+  } },
+
+  eclipse: { len: 5.6, still: 1.5, draw(s, t) {
+    const P = 2.5, B = 4.4, [ux, uy] = hx(2, 0), land = hx(2, 1), g = s.ctx;
+    const dark = span(t, 0.4, 1.0) * (1 - span(t, P + 0.1, P + 0.8));
+    s.grid([[orb(2), 0, 0], [orb(1), 1, 0], [orb(0), 3, 0, P, B], [orb(3), 4, 0], [orb(1), 5, 0], [orb(3), 0, 1], [orb(2), 1, 1], [orb(1), 3, 1]], t);
+    s.launcher();
+    if (t < 2.0) s.hold(orb(0)); else if (t >= B) s.hold(orb(0), grow(span(t, B, B + 0.4)));
+    if (dark > 0) { g.fillStyle = `rgba(5,0,15,${0.62 * dark})`; g.fillRect(0, 0, STAGE.W, STAGE.H); }
+    if (t < P) {
+      if (dark > 0) {
+        const pulse = 1 + Math.sin(s.t * 5) * 0.12, rg = g.createRadialGradient(ux, uy, GRID.R * 0.6, ux, uy, GRID.R * 2.6 * pulse);
+        rg.addColorStop(0, `rgba(255,211,77,${0.7 * dark})`); rg.addColorStop(1, 'rgba(255,140,40,0)');
+        g.fillStyle = rg;
+        g.beginPath(); g.arc(ux, uy, GRID.R * 2.6 * pulse, 0, Math.PI * 2); g.fill();
+      }
+      s.put(orb(0), ux, uy, 1.05);
+      g.save();
+      g.globalAlpha = dark;
+      g.translate(ux, uy); g.rotate(s.t);
+      g.strokeStyle = '#ffd34d'; g.lineWidth = 2;
+      for (let i = 0; i < 8; i++) { g.rotate(Math.PI / 4); g.beginPath(); g.moveTo(GRID.R * 1.1, 0); g.lineTo(GRID.R * 1.45, 0); g.stroke(); }
+      g.restore();
+    } else if (t < B) s.burst(ux, uy, (t - P) / 0.45, '#ffd34d');
+    else s.put(orb(0), ux, uy, grow(span(t, B, B + 0.4)));
+    s.aim([L0, [STAGE.LX, STAGE.LY - 40]], span(t, 1.3, 1.5) * (1 - span(t, 1.9, 2.0)));
+    s.cast(orb(0), [L0, land], t, 2.0, 2.4);
+    if (t >= 2.4 && t < P) s.put(orb(0), ...land);
+    if (t >= P) s.burst(...land, (t - P) / 0.45, s.orbColor(orb(0)));
+    s.text('The light returns', 130, 96, span(t, P + 0.2, P + 1.6), '#ffd34d', 15);
+  } },
+
+  festivals: { len: 4.8, still: 1.5, draw(s, t) {
+    const P = 1.0, B = 3.6, land = hx(2, 1), [tx, ty] = hx(2, 0);
+    s.grid([[orb(0), 0, 0], [orb(1), 1, 0], [orb(2, { token: 1 }), 2, 0, P, B], [orb(2), 3, 0, P, B], [orb(3, { token: 1 }), 4, 0],
+      [orb(3), 0, 1], [orb(1), 1, 1], [orb(0), 3, 1]], t);
+    s.launcher();
+    if (t < 0.5) s.hold(orb(2)); else if (t >= B) s.hold(orb(2), grow(span(t, B, B + 0.4)));
+    s.cast(orb(2), [L0, land], t, 0.5, 0.9);
+    if (t >= 0.9 && t < P) s.put(orb(2), ...land);
+    if (t >= P) s.burst(...land, (t - P) / 0.45, s.orbColor(orb(2)));
+    if (!s.token) return;
+    const k = span(t, P + 0.05, P + 0.9);
+    if (k > 0 && k < 1) {
+      const e = U.easeOutCubic(k);
+      s.drawSprite(`token:${s.token.glyph}`, U.lerp(tx, STAGE.W - 26, e), U.lerp(ty, 22, e) - Math.sin(e * Math.PI) * 30, 1 - 0.2 * e);
+    }
+    s.text(`+1 ${s.token.glyph}`, STAGE.W - 30, 54, span(t, P + 0.9, P + 2.0), s.token.color, 15);
+  } },
+
+  forge: { len: 5.4, still: 3.0, draw(s, t) {
+    const cells = [[2, 0], [3, 0], [1, 1], [2, 1], [3, 1], [1, 2], [2, 2], [3, 2], [4, 2], [1, 3], [2, 3], [3, 3]];
+    const out = span(t, 4.4, 4.9), g = s.ctx;
+    cells.forEach(([c, r], i) => {
+      const [x, y] = hx(c, r), at = 0.2 + i * 0.12, o = orb((i * 7 + r) % 4);
+      s.put(o, x, y - 8, grow(span(t, at, at + 0.35)) * (1 - out), 1 - out);
+      g.save(); g.fillStyle = s.theme.ui.foil; g.globalAlpha = 1 - span(t, at, at + 0.5);
+      if (t >= at) s.sparkle(x + 12, y - 20, 5);
+      g.restore();
+    });
+    // Once it is whole, a twinkle runs across it.
+    g.save();
+    g.fillStyle = '#fff3c4';
+    cells.forEach(([c, r], i) => {
+      const [x, y] = hx(c, r), k = span(t, 2.0 + (c + r) * 0.09, 2.5 + (c + r) * 0.09);
+      if (k <= 0 || k >= 1) return;
+      g.globalAlpha = Math.sin(k * Math.PI) * (1 - out);
+      s.sparkle(x - 7 + (i % 3) * 4, y - 15, 3 + 4 * Math.sin(k * Math.PI));
+    });
+    g.restore();
+    s.label('✦ a sky of your own ✦', 130, 156, s.theme.ui.foil, 13, span(t, 2.2, 2.6) * (1 - out));
+  } },
+};
+
+// Plays the pictures: one animation frame loop for every one on screen. A
+// picture off screen, in a hidden card or scrolled away, does not draw; one
+// taken out of the page is dropped. With reduced motion each shows one still.
+const DEMO_SPRITES = new Map();
+const Demos = {
+  live: new Set(),
+  raf: 0,
+  watch: null,
+  byCanvas: new WeakMap(),
+
+  make(id, { theme, token } = {}) {
+    const cv = document.createElement('canvas');
+    const lesson = Lessons.get(id);
+    cv.className = 'lesson-demo';
+    cv.setAttribute('role', 'img');
+    cv.setAttribute('aria-label', lesson ? lesson.title : id);
+    if (!SCENES[id]) return cv;
+    const stage = Object.assign(Object.create(Game.prototype), KIT, {
+      ctx: cv.getContext('2d'), theme, scale: 1, dpr: 1, t: 0, token: token || null, tokenMult: 1, sprites: null,
+    });
+    const e = { id, cv, stage, scene: SCENES[id], t0: performance.now() / 1000, made: performance.now(), css: 0, still: U.reducedMotion(), drawn: false, seen: false, visible: typeof IntersectionObserver !== 'function' };
+    this.live.add(e);
+    this.byCanvas.set(cv, e);
+    if (!e.visible) {
+      this.watch ??= new IntersectionObserver(list => {
+        for (const x of list) { const d = this.byCanvas.get(x.target); if (d) d.visible = x.isIntersecting; }
+        this.kick();
+      });
+      this.watch.observe(cv);
+    }
+    this.kick();
+    return cv;
+  },
+
+  kick() { if (!this.raf) this.raf = requestAnimationFrame(now => this.frame(now)); },
+
+  frame(now) {
+    this.raf = 0;
+    let busy = false;
+    for (const e of this.live) {
+      if (!e.cv.isConnected) {
+        if (e.seen || now - e.made > 3000) { this.live.delete(e); this.watch?.unobserve(e.cv); } else busy = true;
+        continue;
+      }
+      e.seen = true;
+      if (!e.visible) continue;
+      this.paint(e, now / 1000);
+      if (!(e.still && e.drawn)) busy = true;
+    }
+    if (busy) this.kick();
+  },
+
+  sprites(theme, px) {
+    const key = `${theme.id}@${Math.round(px)}`;
+    let sp = DEMO_SPRITES.get(key);
+    if (!sp) {
+      if (DEMO_SPRITES.size >= 4) DEMO_SPRITES.clear();
+      sp = Object.assign(Object.create(Sprites), { cache: new Map(), themeId: null, px: 0 });
+      sp.reset(theme, px);
+      DEMO_SPRITES.set(key, sp);
+    }
+    return sp;
+  },
+
+  paint(e, sec) {
+    const cv = e.cv, css = cv.clientWidth, st = e.stage;
+    if (!css) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (css !== e.css || dpr !== st.dpr) {
+      e.css = css;
+      st.dpr = dpr;
+      st.scale = css / STAGE.W;
+      cv.width = Math.round(css * dpr);
+      cv.height = Math.round(((css * STAGE.H) / STAGE.W) * dpr);
+      st.sprites = this.sprites(st.theme, GRID.R * st.scale * dpr);
+      e.drawn = false;
+    }
+    if (e.still && e.drawn) return;
+    const sc = e.scene;
+    st.t = e.still ? sc.still : sec;
+    const g = st.ctx;
+    g.setTransform(st.scale * dpr, 0, 0, st.scale * dpr, 0, 0);
+    st.backdrop();
+    g.save();
+    sc.draw(st, e.still ? sc.still : (sec - e.t0) % sc.len);
+    g.restore();
+    e.drawn = true;
+  },
+};
+

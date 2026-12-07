@@ -285,6 +285,11 @@ class Board {
   // Follow a shot fired from (x, y) at `angle` (radians; PI/2 = straight up) with
   // the grid's top edge drawn at offsetY. Returns the polyline and landing cell.
   // With opts.pierce the shot flies through orbs to the ceiling, listing them in `hits`.
+  // opts.walls caps the wall bounces: at the next wall the shot burns out there
+  // (cell null, burnout true).
+  //
+  // Skill shots (`slips`): squeezing between two orbs that don't touch, through
+  // a gap narrower than an orb. Orbs that touch always stop a shot.
   //
   // opts.memo (a Map the caller keeps) skips the free flight below the orbs:
   // until the shot is within reach of the lowest occupied row its path cannot
@@ -298,9 +303,9 @@ class Board {
     const step = opts.step || R / 3;
     const hitDist2 = (D * (opts.pierce ? 0.95 : 0.78)) ** 2;
     const hits = [], pierced = new Set();
-    const slipped = new Set(), slips = []; // skill shots: orbs slipped between
+    const sides = new Map(), slips = []; // skill shots: which side of each tight gap the shot is on
     const mirrors = []; // where the shot glanced off a lunar mirror
-    let bounces = 0;
+    let bounces = 0, walls = 0;
     let i = 0, resume = false, marks = null;
     if (opts.memo && !opts.pierce) {
       const key = `${x}|${y}|${angle}|${offsetY}|${step}`;
@@ -315,8 +320,17 @@ class Board {
       else {
         x += dx * step;
         y += dy * step;
-        if (x < R) { x = 2 * R - x; dx = -dx; points.push({ x: R, y }); }
-        else if (x > W - R) { x = 2 * (W - R) - x; dx = -dx; points.push({ x: W - R, y }); }
+        if (x < R || x > W - R) {
+          const wx = x < R ? R : W - R;
+          if (opts.walls !== undefined && walls >= opts.walls) {
+            y -= dy * ((x - wx) / dx); // back to where it met the wall
+            x = wx;
+            points.push({ x, y });
+            return { points, hits, cell: null, burnout: true };
+          }
+          walls++;
+          x = 2 * wx - x; dx = -dx; points.push({ x: wx, y });
+        }
         if (y - R <= offsetY) {
           y = offsetY + R;
           points.push({ x, y });
@@ -328,7 +342,7 @@ class Board {
       if (marks && !bounces && !slips.length && (!marks.length || rr < marks[marks.length - 1].rr)) {
         marks.push({ rr, x, y, dx, dy, i, points: points.slice() });
       }
-      let touching = null;
+      let touching = null, near = null;
       for (let r = Math.max(0, rr - 1); r <= rr + 1; r++) {
         const row = this.rows[r];
         if (!row) continue;
@@ -340,9 +354,12 @@ class Board {
         for (let c = Math.max(0, cc - 1); c <= Math.min(len - 1, cc + 1); c++) {
           if (!row[c]) continue;
           const key = r * 64 + c;
-          if (slipped.has(key)) continue;
           const bx = this.x(r, c);
-          if ((bx - x) ** 2 + (by - y) ** 2 >= hitDist2) continue;
+          const d2 = (bx - x) ** 2 + (by - y) ** 2;
+          if (d2 >= hitDist2) {
+            if (d2 < D * D && !opts.pierce) (near ||= []).push({ key, x: bx, y: by });
+            continue;
+          }
           if (opts.pierce) {
             if (!pierced.has(key)) { pierced.add(key); hits.push([r, c]); }
             continue;
@@ -353,13 +370,13 @@ class Board {
       if (touching) {
         // Lunar mirror: the nearest orb touched is a mirror, so the shot glances
         // off it (as long as it still heads upwards).
-        let near = null, nd = Infinity;
+        let closest = null, nd = Infinity;
         for (const [r, c] of touching) {
           const d = (this.x(r, c) - x) ** 2 + (this.y(r) + offsetY - y) ** 2;
-          if (d < nd) { nd = d; near = [r, c]; }
+          if (d < nd) { nd = d; closest = [r, c]; }
         }
-        if (this.get(near[0], near[1]).kind === 'mirror' && bounces < 4) {
-          const mx = this.x(near[0], near[1]), my = this.y(near[0]) + offsetY;
+        if (this.get(closest[0], closest[1]).kind === 'mirror' && bounces < 4) {
+          const mx = this.x(closest[0], closest[1]), my = this.y(closest[0]) + offsetY;
           const len = Math.sqrt(nd) || 1;
           const nx = (x - mx) / len, ny = (y - my) / len;
           const dot = dx * nx + dy * ny;
@@ -369,48 +386,40 @@ class Board {
             x = mx + nx * (Math.sqrt(hitDist2) + 0.5);
             y = my + ny * (Math.sqrt(hitDist2) + 0.5);
             points.push({ x, y });
-            mirrors.push({ x, y, cell: near });
+            mirrors.push({ x, y, cell: closest });
             dx = rx; dy = ry;
             continue;
           }
         }
-        const gap = this.slipGap(touching, x, y - offsetY, dx, dy, slipped);
-        if (gap) {
-          for (const [r, c] of gap) slipped.add(r * 64 + c);
-          slips.push({ x, y });
-          continue;
-        }
         points.push({ x, y });
         return { points, cell: this.snap(x, y, offsetY), slips, mirrors };
       }
+      if (near && near.length > 1) this.squeeze(near, x, y, sides, slips);
     }
     return { points, cell: null, hits };
   }
 
-  // Skill shot: a shot lined up dead centre on the seam between two touching
-  // orbs slips through into the empty pocket behind them. `touching` lists the
-  // orbs the shot is in contact with; (x, y) is in board space. Returns the pair
-  // slipped between, or null if the shot sticks.
-  slipGap(touching, x, y, dx, dy, slipped) {
-    const TOL = GRID.D * 0.14; // how far off the seam still counts as dead centre
-    for (const [ar, ac] of touching) {
-      for (const [br, bc] of this.neighbors(ar, ac)) {
-        if (!this.get(br, bc) || slipped.has(br * 64 + bc)) continue;
-        // Every orb being touched must be one of the pair.
-        if (!touching.every(([r, c]) => (r === ar && c === ac) || (r === br && c === bc))) continue;
-        const ax = this.x(ar, ac), ay = this.y(ar), bx = this.x(br, bc), by = this.y(br);
-        const ux = (bx - ax) / GRID.D, uy = (by - ay) / GRID.D;
-        const mx = (ax + bx) / 2, my = (ay + by) / 2;
-        if (Math.abs((x - mx) * ux + (y - my) * uy) > TOL) continue; // off the seam
-        if (Math.abs(dx * ux + dy * uy) > 0.5) continue; // not heading through the gap
-        // The pocket behind the pair (their shared neighbour on the far side) must be empty.
-        const ahead = this.neighbors(ar, ac).filter(([r, c]) => this.neighbors(br, bc).some(([r2, c2]) => r2 === r && c2 === c))
-          .find(([r, c]) => (this.x(r, c) - mx) * dx + (this.y(r) - my) * dy > 0);
-        if (!ahead || this.get(ahead[0], ahead[1])) continue;
-        return [[ar, ac], [br, bc]];
+  // A skill shot: the shot crossed the line between two orbs that don't touch
+  // but stand closer than two orbs' width (√3 orbs apart, centre to centre).
+  // `near` lists the orbs within one orb's width of the shot; `sides` remembers
+  // which side of each such gap the shot was on (0 once crossed).
+  squeeze(near, x, y, sides, slips) {
+    const { D } = GRID;
+    for (let i = 0; i < near.length; i++) {
+      for (let j = i + 1; j < near.length; j++) {
+        const a = near[i], b = near[j];
+        const gap2 = (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+        if (gap2 < (1.5 * D) ** 2 || gap2 > (1.9 * D) ** 2) continue;
+        const key = a.key < b.key ? a.key * 4096 + b.key : b.key * 4096 + a.key;
+        const side = Math.sign((b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x));
+        const was = sides.get(key);
+        if (was === undefined) sides.set(key, side);
+        else if (was && side && side !== was) {
+          sides.set(key, 0);
+          slips.push({ x, y });
+        }
       }
     }
-    return null;
   }
 
   // Nearest empty cell to (x, y) that is attached to the ceiling or another orb.

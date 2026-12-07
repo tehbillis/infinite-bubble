@@ -2,14 +2,23 @@
 // Players and their progress, saved in the browser (localStorage). No login:
 // like Memory Snap 2, anyone on the device can create a player and pick a sign.
 
+// `from`: the campaign level a player must reach before it opens. They come
+// one at a time, each with its own introduction (js/lessons.js).
 const POWERUPS = {
-  comet: { id: 'comet', name: 'Comet', icon: '☄️', desc: 'Blazes straight through every orb in its path.' },
-  bomb: { id: 'bomb', name: 'Moon Bomb', icon: '💣', desc: 'Bursts every orb around where it lands, tombstones too.' },
-  prism: { id: 'prism', name: 'Prism Orb', icon: '🌈', desc: 'Matches any colour it touches.' },
-  crystal: { id: 'crystal', name: 'Crystal Ball', icon: '🔮', desc: 'Foresee the full path and landing spot for 5 casts.' },
+  comet: { id: 'comet', name: 'Comet', icon: '☄️', from: 11, desc: 'Blazes through every orb in its path. It bounces off one wall, and burns out at the next.' },
+  bomb: { id: 'bomb', name: 'Moon Bomb', icon: '💣', from: 4, desc: 'Bursts every orb around where it lands, tombstones too.' },
+  prism: { id: 'prism', name: 'Prism Orb', icon: '🌈', from: 21, desc: 'Matches any colour it touches.' },
+  crystal: { id: 'crystal', name: 'Crystal Ball', icon: '🔮', from: 31, desc: 'Foresee the full path and landing spot for 5 casts.' },
 };
 
 const POWERUP_IDS = Object.keys(POWERUPS);
+
+// The rest of the game that opens as a player goes: the campaign level to reach.
+const OPENS = {
+  meter: 5, // the Cosmic Meter (before it, nothing to charge it with)
+  festivals: 16, // Wheel of the Year festivals and their themes
+  forge: 51, // the Star Forge, and with it the Weekly Sky
+};
 
 const Store = {
   data: null,
@@ -133,6 +142,26 @@ const Store = {
     p.stardust += amount;
     this.save();
     this.onDust?.(p, 'earn', amount, why);
+  },
+
+  // What a player can use yet (see POWERUPS' `from` and OPENS).
+  openPowerups(p) { return POWERUP_IDS.filter(id => (p?.unlocked || 1) >= POWERUPS[id].from); },
+  opens(p, what) { return (p?.unlocked || 1) >= OPENS[what]; },
+
+  // A reward's powerups, made fit for this player: one they can't use yet
+  // becomes one they can, or stardust before any is open. Changes `r` itself,
+  // so it shows what was given.
+  fitReward(p, r, rng = Math.random) {
+    if (!r.powerups) return r;
+    const open = this.openPowerups(p), out = {};
+    for (const [id, n] of Object.entries(r.powerups)) {
+      if (!n) continue;
+      if (open.includes(id)) out[id] = (out[id] || 0) + n;
+      else if (open.length) for (let i = 0; i < n; i++) { const k = open[Math.floor(rng() * open.length)]; out[k] = (out[k] || 0) + 1; }
+      else r.stardust = (r.stardust || 0) + 20 * n;
+    }
+    r.powerups = out;
+    return r;
   },
 
   givePowerup(p, id, n = 1) {
@@ -281,7 +310,7 @@ const Store = {
     const today = U.todayKey();
     if (!p.quests || p.quests.day !== today) {
       const rng = U.rng(U.hash(`${p.id}|quests|${today}`));
-      const picks = U.shuffle(rng, QUESTS).slice(0, 3);
+      const picks = U.shuffle(rng, QUESTS.filter(q => q.id !== 'power' || this.openPowerups(p).length)).slice(0, 3);
       p.quests = {
         day: today, bonusClaimed: false,
         list: picks.map(q => {
