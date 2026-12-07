@@ -63,6 +63,7 @@ function openModal({ title, body, actions = [], dismissable = true, onClose }) {
   }, a.label)));
   const m = $('modal');
   m.hidden = false;
+  $('modalScroll').scrollTop = 0;
   ModalState.dismiss = dismissable ? () => { closeModal(); onClose?.(); } : null;
   m.onclick = e => { if (e.target === m) ModalState.dismiss?.(); };
   const first = $('modalActions').querySelector('.btn-primary') || $('modalActions').querySelector('button');
@@ -514,12 +515,12 @@ function festivalWinRow(p, fest, gained, blessed) {
       el('p', { class: 'chest-title' }, [`${fest.name}: +${gained} ${fest.token.name}`, blessed ? el('span', { class: 'fest-x2', text: ' ✦ ×2' }) : null]),
       el('div', { class: 'quest-bar' }, fill),
       blessed ? el('p', { class: 'fest-bless-left', text: bless ? `✦ ${plural(bless, 'blessed win', 'blessed wins')} left` : '✦ More blessed wins tomorrow' }) : null,
-      reached.length ? el('div', { class: 'fest-paid' }, [
-        el('p', { class: 'chest-title', text: pay.theme ? `✦ ${THEMES[fest.id].name} is yours to keep!` : reached.some(m => m.at) ? '✦ Festival reward!' : '🎁 Festival gift!' }),
-        rewardChips(pay),
-      ]) : null,
     ]),
     count,
+    reached.length ? el('div', { class: 'fest-paid' }, [
+      el('p', { class: 'chest-title', text: pay.theme ? `✦ ${THEMES[fest.id].name} is yours to keep!` : reached.some(m => m.at) ? '✦ Festival reward!' : '🎁 Festival gift!' }),
+      rewardChips(pay),
+    ]) : null,
   ]);
   // The bar fills to the goal it was on; past one, it starts on the next.
   setTimeout(() => {
