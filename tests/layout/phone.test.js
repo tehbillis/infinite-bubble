@@ -14,6 +14,9 @@
 // The last case checks the launcher: banking a powerup must bring up the orb
 // pictured in the "next" slot, not the one the powerup had covered.
 //
+// The win screen's sigil and Moon Task rows open their windows over it, and
+// closing one comes back to the win screen as it was. Several sigils swipe.
+//
 // The game is served from disk through Playwright, with no web server.
 // GAME_ROOT=<folder> checks another copy of the game.
 const test = require('node:test');
@@ -177,6 +180,65 @@ test('banking a powerup brings up the orb pictured in the next slot', async () =
     });
     assert.deepEqual(seen.banked, { launcher: 1, banked: 'bomb', loaded: null }, 'after banking');
     assert.deepEqual(seen.back, { loaded: 'bomb', next: 1, banked: null }, 'after bringing the bomb back');
+    assert.deepEqual(errors, [], 'script errors on the page');
+  } finally {
+    await context.close();
+  }
+});
+
+test('the win screen: a sigil row opens the sigils to swipe through, a Moon Task row the tasks, and both come back', async () => {
+  const { page, context, errors } = await openGame({ width: 393, height: 851, phone: true, unlocked: 25 });
+  try {
+    await page.evaluate(() => {
+      const p = App.player;
+      Grimoire.check(p); // what this save has already, so only this level's tiers are new
+      p.stats.popped = 499; // one short of Starbreaker's first tier
+      for (const q of Store.quests(p).list) q.progress = q.goal - 1;
+      Store.save();
+      startCampaign(25);
+    });
+    await toScreen(page, 'gameScreen');
+    await page.evaluate(() => { closeModal(); onLevelEnd({ won: true, score: 8893, stars: 3, stardust: 20, popped: 26, dropped: 61, maxDrop: 60, freed: 5, bestCombo: 2 }); });
+    await page.waitForSelector('#modal .sigil-row', { state: 'visible' });
+    assert.equal(await page.textContent('#modalTitle'), 'Victory!');
+    assert.ok(await page.isVisible('#modal .moon-row'), 'the finished Moon Task shows on the win screen');
+
+    // Sigils: the first one's page, then a swipe to the next.
+    await page.click('#modal .sigil-row');
+    const sigils = await page.evaluate(() => ({ dots: document.querySelectorAll('.sigil-dots span').length, title: document.getElementById('modalTitle').textContent, prev: document.querySelector('.sigil-nav.prev').disabled }));
+    assert.ok(sigils.dots >= 2, `several sigils were inscribed, but ${sigils.dots} dots show`);
+    assert.equal(sigils.prev, true, 'the first sigil has nothing before it');
+    const box = await page.locator('.sigil-carousel').boundingBox();
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width * 0.8, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.2, y, { steps: 5 });
+    await page.mouse.up();
+    const second = await page.textContent('#modalTitle');
+    assert.notEqual(second, sigils.title, 'a swipe to the left turns to the next sigil');
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await page.textContent('#modalTitle'), sigils.title, 'the left arrow key turns back');
+
+    // Close: the win screen again, its score counted up in full.
+    await page.click('#modalActions .btn-primary');
+    assert.equal(await page.textContent('#modalTitle'), 'Victory!');
+    assert.equal(await page.textContent('#modal .result-score'), '8,893');
+    assert.ok(await page.isVisible('#modalActions >> text=Level 26'), 'the win screen keeps its buttons');
+
+    // The Moon Tasks: claim one there, then back to the win screen.
+    await page.click('#modal .moon-row');
+    assert.match(await page.textContent('#modalTitle'), /Moon Tasks/);
+    const dust = await page.evaluate(() => App.player.stardust);
+    await page.click('#modalBody .quest.complete .btn-primary');
+    assert.ok(await page.evaluate(d => App.player.stardust > d, dust), 'claiming pays its stardust');
+    assert.match(await page.textContent('#modalTitle'), /Moon Tasks/, 'the window stays up after a claim');
+    await page.click('#modalActions .btn-primary');
+    assert.equal(await page.textContent('#modalTitle'), 'Victory!');
+
+    // And on to the next level, with nothing left waiting underneath.
+    await page.click('#modalActions >> text=Level 26');
+    await page.waitForFunction(() => App.current.n === 26);
+    assert.equal(await page.evaluate(() => ModalState.stack.length), 0);
     assert.deepEqual(errors, [], 'script errors on the page');
   } finally {
     await context.close();

@@ -27,6 +27,7 @@ function avatarEl(signId, cls = '') {
 
 function showScreen(id) {
   for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id;
+  ModalState.stack.length = 0; // a new screen: no dialog waits to come back
   if (id !== App.screen && id !== 'gameScreen') Tuning.use(App.player, `screen:${id.replace(/Screen$/, '').toLowerCase()}`);
   App.screen = id;
   // Screens scroll inside themselves; the page never should. Undo any scroll
@@ -38,23 +39,30 @@ function showScreen(id) {
 }
 
 let toastTimer;
-function toast(msg) {
+// onTap: the toast opens something more when tapped, and stays a little longer.
+function toast(msg, onTap) {
   const t = $('toast');
   Icons.setText(t, msg);
+  t.classList.toggle('tappable', !!onTap);
+  t.onclick = onTap ? () => { t.hidden = true; clearTimeout(toastTimer); Sound.click(); onTap(); } : null;
   t.hidden = false;
   t.style.animation = 'none';
   void t.offsetWidth;
   t.style.animation = '';
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+  toastTimer = setTimeout(() => { t.hidden = true; }, onTap ? 4200 : 2600);
 }
 
 // Dialog behaviour: Escape closes a dismissable modal, and focus returns to
 // whatever opened it, so keyboard and screen-reader players keep their place.
-const ModalState = { opener: null, dismiss: null };
+// stack: dialogs waiting under the one on top (see `over`).
+const ModalState = { opener: null, dismiss: null, stack: [] };
 
 // kicker: a line above the title. cls: a class for this one dialog's frame.
-function openModal({ title, body, actions = [], dismissable = true, onClose, kicker, cls }) {
+// over: open on top of the dialog that is up, which comes back, as it was,
+// when this one closes (a sigil's page from the win screen).
+function openModal({ title, body, actions = [], dismissable = true, onClose, kicker, cls, over }) {
+  if (over && modalOpen()) { ModalState.stack.push(modalSnapshot()); replayModalIn(); } else ModalState.stack.length = 0;
   const active = document.activeElement;
   if (!$('modal').contains(active)) ModalState.opener = active && active !== document.body ? active : null;
   $('modal').firstElementChild.className = `modal${cls ? ` ${cls}` : ''}`;
@@ -78,9 +86,39 @@ function openModal({ title, body, actions = [], dismissable = true, onClose, kic
   first?.focus({ preventScroll: true });
 }
 
+// Everything a dialog is made of, kept as it is (its buttons keep their actions).
+function modalSnapshot() {
+  return {
+    cls: $('modal').firstElementChild.className,
+    kicker: [...$('modalKicker').childNodes], kickerHidden: $('modalKicker').hidden,
+    title: [...$('modalTitle').childNodes], body: [...$('modalBody').childNodes], actions: [...$('modalActions').childNodes],
+    dismiss: ModalState.dismiss, scroll: $('modalScroll').scrollTop, focus: document.activeElement,
+  };
+}
+function replayModalIn() {
+  const box = $('modal').firstElementChild;
+  box.style.animation = 'none';
+  void box.offsetWidth;
+  box.style.animation = '';
+}
+
 function closeModal() {
   const m = $('modal');
   if (m.hidden) return;
+  const under = ModalState.stack.pop();
+  if (under) {
+    $('modal').firstElementChild.className = under.cls;
+    $('modalKicker').replaceChildren(...under.kicker);
+    $('modalKicker').hidden = under.kickerHidden;
+    $('modalTitle').replaceChildren(...under.title);
+    $('modalBody').replaceChildren(...under.body);
+    $('modalActions').replaceChildren(...under.actions);
+    ModalState.dismiss = under.dismiss;
+    replayModalIn();
+    $('modalScroll').scrollTop = under.scroll;
+    if (under.focus?.isConnected) under.focus.focus({ preventScroll: true });
+    return;
+  }
   m.hidden = true;
   ModalState.dismiss = null;
   const back = ModalState.opener;
@@ -654,9 +692,12 @@ function noteSigils() {
   return list;
 }
 
+// Tapped: the inscribed sigils' pages, over whatever window is up.
+const openSigils = list => { const top = topTiers(list); sigilModal(top[0].sigil, top.map(x => x.sigil), { over: true }); };
+
 function sigilToast(list) {
   const top = topTiers(list);
-  toast(top.length === 1 ? `📖 ${top[0].sigil.glyph} ${top[0].sigil.name}: ${tierName(top[0].tier)}! +${Grimoire.reward(list)} ✨` : `📖 ${top.length} sigils inscribed! +${Grimoire.reward(list)} ✨`);
+  toast(top.length === 1 ? `📖 ${top[0].sigil.glyph} ${top[0].sigil.name}: ${tierName(top[0].tier)}! +${Grimoire.reward(list)} ✨` : `📖 ${top.length} sigils inscribed! +${Grimoire.reward(list)} ✨`, () => openSigils(list));
   Sound.praise();
 }
 
@@ -675,13 +716,14 @@ function sigilWinRow(list) {
   if (!list.length) return null;
   const top = topTiers(list);
   Sound.praise();
-  return el('div', { class: 'chest-row sigil-row' }, [
+  return el('button', { type: 'button', class: 'chest-row tap-row sigil-row', onclick: () => { Sound.click(); openSigils(list); } }, [
     el('span', { class: 'sigil-row-icons' }, top.slice(0, 3).map(x => sigilEl(x.sigil.glyph, x.tier, '34px'))),
-    el('div', { class: 'chest-main' }, [
-      el('p', { class: 'chest-title', text: top.length === 1 ? 'Sigil inscribed!' : `${top.length} sigils inscribed!` }),
-      el('p', { class: 'sigil-row-sub', text: top.map(x => `${x.sigil.name}: ${tierName(x.tier)}`).join(' · ') }),
+    el('span', { class: 'chest-main' }, [
+      el('span', { class: 'chest-title', text: top.length === 1 ? 'Sigil inscribed!' : `${top.length} sigils inscribed!` }),
+      el('span', { class: 'sigil-row-sub', text: top.map(x => `${x.sigil.name}: ${tierName(x.tier)}`).join(' · ') }),
     ]),
     el('span', { class: 'chest-count', text: `+${Grimoire.reward(list)} ✨` }),
+    el('span', { class: 'tap-go', 'aria-hidden': 'true', text: '›' }),
   ]);
 }
 
@@ -750,24 +792,66 @@ function renderGrimoire() {
 }
 
 // A sigil's page: its lore and the four tiers of the Work.
-function sigilModal(s) {
-  const p = App.player;
-  const pr = Grimoire.progress(p, s);
+function sigilDetail(s) {
+  const pr = Grimoire.progress(App.player, s);
+  return el('div', { class: 'sigil-detail' }, [
+    sigilEl(s.glyph, pr.tier, '88px'),
+    el('p', { class: 'sigil-lore', text: s.lore }),
+    el('p', { class: 'muted', text: pr.tier ? `${SIGIL_TIERS[pr.tier - 1].name} · ${SIGIL_TIERS[pr.tier - 1].stage}` : 'Not yet inscribed' }),
+    el('div', { class: 'sigil-tiers' }, SIGIL_TIERS.map((t, i) => el('div', { class: `sigil-tier${i < pr.tier ? ' done' : ''}${i === pr.tier ? ' next' : ''}` }, [
+      sigilEl(s.glyph, i + 1, '30px'),
+      el('span', { class: 'st-text' }, [el('b', { text: t.short || t.name }), el('span', { text: s.text(s.goals[i]) })]),
+      el('span', { class: 'st-state', text: i < pr.tier ? '✓' : i === pr.tier ? `${U.fmtNum(pr.value)}/${U.fmtNum(s.goals[i])}` : `+${t.reward} ✨` }),
+    ]))),
+    s.best ? el('p', { class: 'muted', text: `Your best: ${U.fmtNum(pr.value)}` }) : null,
+  ]);
+}
+
+// One sigil's page, or several to swipe through (left and right, the arrows,
+// or the arrow keys), with dots for where you are.
+function sigilModal(s, list = [s], { over = false } = {}) {
+  let i = Math.max(0, list.indexOf(s));
+  const many = list.length > 1;
+  const page = el('div', { class: 'sigil-page' });
+  const dots = many ? el('div', { class: 'sigil-dots', 'aria-hidden': 'true' }, list.map(() => el('span'))) : null;
+  const go = d => {
+    const k = U.clamp(i + d, 0, list.length - 1);
+    if (k === i) return;
+    i = k;
+    Sound.click();
+    show(d);
+  };
+  const nav = (d, label) => el('button', { type: 'button', class: `sigil-nav ${d < 0 ? 'prev' : 'next'}`, 'aria-label': label, onclick: () => go(d) }, d < 0 ? '‹' : '›');
+  const prev = many ? nav(-1, 'Previous sigil') : null, next = many ? nav(1, 'Next sigil') : null;
+  const show = d => {
+    Icons.setText($('modalTitle'), list[i].name);
+    page.replaceChildren(sigilDetail(list[i]));
+    page.classList.remove('from-left', 'from-right');
+    if (d) { void page.offsetWidth; page.classList.add(d > 0 ? 'from-right' : 'from-left'); }
+    if (!many) return;
+    [...dots.children].forEach((dot, k) => dot.classList.toggle('on', k === i));
+    prev.disabled = i === 0;
+    next.disabled = i === list.length - 1;
+  };
+  // A swipe: mostly sideways, and far enough to mean it.
+  let start = null;
+  const swipe = many ? {
+    onpointerdown: e => { start = { x: e.clientX, y: e.clientY }; },
+    onpointerup: e => {
+      if (!start) return;
+      const dx = e.clientX - start.x, dy = e.clientY - start.y;
+      start = null;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3) go(dx < 0 ? 1 : -1);
+    },
+    onpointercancel: () => { start = null; },
+  } : {};
   openModal({
-    title: s.name,
-    body: el('div', { class: 'sigil-detail' }, [
-      sigilEl(s.glyph, pr.tier, '88px'),
-      el('p', { class: 'sigil-lore', text: s.lore }),
-      el('p', { class: 'muted', text: pr.tier ? `${SIGIL_TIERS[pr.tier - 1].name} · ${SIGIL_TIERS[pr.tier - 1].stage}` : 'Not yet inscribed' }),
-      el('div', { class: 'sigil-tiers' }, SIGIL_TIERS.map((t, i) => el('div', { class: `sigil-tier${i < pr.tier ? ' done' : ''}${i === pr.tier ? ' next' : ''}` }, [
-        sigilEl(s.glyph, i + 1, '30px'),
-        el('span', { class: 'st-text' }, [el('b', { text: t.short || t.name }), el('span', { text: s.text(s.goals[i]) })]),
-        el('span', { class: 'st-state', text: i < pr.tier ? '✓' : i === pr.tier ? `${U.fmtNum(pr.value)}/${U.fmtNum(s.goals[i])}` : `+${t.reward} ✨` }),
-      ]))),
-      s.best ? el('p', { class: 'muted', text: `Your best: ${U.fmtNum(pr.value)}` }) : null,
-    ]),
+    title: list[i].name,
+    body: el('div', {}, [el('div', { class: `sigil-carousel${many ? ' many' : ''}`, ...swipe }, [prev, page, next]), dots]),
     actions: [{ label: 'Close', primary: true }],
+    over,
   });
+  show(0);
 }
 
 // Home: the Lucky Streak ladder and the Star Chest, side by side.
@@ -809,10 +893,11 @@ function homeChest(e) {
   });
 }
 
-function renderQuests() {
-  const p = App.player;
+// The Moon Tasks, each with its bar and a button to claim it once done.
+// onClaim(button) runs after a claim.
+function questRows(p, onClaim) {
   const qs = Store.quests(p);
-  const rows = qs.list.map(q => {
+  return qs.list.map(q => {
     const def = QUESTS.find(d => d.id === q.id);
     const complete = q.progress >= q.goal;
     const reward = QUEST_REWARDS[q.tier];
@@ -826,15 +911,43 @@ function renderQuests() {
         ? el('span', { class: 'quest-done', text: '✓' })
         : el('button', {
           type: 'button', class: `btn btn-small ${complete ? 'btn-primary' : 'btn-ghost'}`, disabled: !complete,
-          onclick: e => { q.claimed = true; grant(p, { stardust: reward }, 'moon_task'); Tuning.use(p, 'moon_task'); Sound.powerup(); flyRewards(e.currentTarget, 'dustPill'); toast(`✨ +${reward} stardust`); maybeQuestBonus(); renderHome(); },
+          onclick: e => { q.claimed = true; grant(p, { stardust: reward }, 'moon_task'); Tuning.use(p, 'moon_task'); Sound.powerup(); toast(`✨ +${reward} stardust`); onClaim(e.currentTarget); maybeQuestBonus(); },
         }, complete ? `Claim ${reward}✨` : `${q.progress}/${q.goal}`),
     ]);
   });
-  const allClaimed = qs.list.every(q => q.claimed);
+}
+const questsSub = p => Store.quests(p).list.every(q => q.claimed) ? 'All done! New tasks tomorrow.' : 'Finish all three for a bonus gift';
+
+function renderQuests() {
+  const p = App.player;
   $('quests').replaceChildren(
-    el('div', { class: 'quests-head' }, [el('h3', { text: '🌙 Moon Tasks' }), el('span', { class: 'quests-sub', text: allClaimed ? 'All done! New tasks tomorrow.' : 'Finish all three for a bonus gift' })]),
-    ...rows,
+    el('div', { class: 'quests-head' }, [el('h3', { text: '🌙 Moon Tasks' }), el('span', { class: 'quests-sub', text: questsSub(p) })]),
+    ...questRows(p, btn => { flyRewards(btn, 'dustPill'); renderHome(); }),
   );
+}
+
+// The Moon Tasks in a window, over the win screen when a level finished one.
+function moonTasksModal({ over = false } = {}) {
+  const p = App.player;
+  const list = el('div', { class: 'quests-list' });
+  const fill = () => list.replaceChildren(el('p', { class: 'quests-sub', text: questsSub(p) }), ...questRows(p, fill));
+  fill();
+  openModal({ title: '🌙 Moon Tasks', body: list, actions: [{ label: 'Close', primary: true }], over });
+}
+
+// Win screen: Moon Tasks this level finished.
+function moonWinRow(done) {
+  if (!done.length) return null;
+  const text = done.map(q => QUESTS.find(d => d.id === q.id)?.text(q.goal)).filter(Boolean).join(' · ');
+  return el('button', { type: 'button', class: 'chest-row tap-row moon-row', onclick: () => { Sound.click(); moonTasksModal({ over: true }); } }, [
+    el('span', { class: 'chest-icon', 'aria-hidden': 'true', text: '🌙' }),
+    el('span', { class: 'chest-main' }, [
+      el('span', { class: 'chest-title', text: done.length === 1 ? 'Moon Task complete!' : `${done.length} Moon Tasks complete!` }),
+      el('span', { class: 'sigil-row-sub', text }),
+    ]),
+    el('span', { class: 'chest-count', text: 'Claim' }),
+    el('span', { class: 'tap-go', 'aria-hidden': 'true', text: '›' }),
+  ]);
 }
 
 function maybeQuestBonus() {
@@ -847,6 +960,7 @@ function maybeQuestBonus() {
   const reward = { stardust: 25, powerups: { [id]: 1 } };
   grant(p, reward, 'moon_tasks_bonus');
   setTimeout(() => openModal({
+    over: modalOpen(), // over the Moon Tasks window, when claimed from there
     title: 'Moon blessing!',
     body: el('div', {}, [el('p', { text: 'You completed every Moon Task today. The moon smiles upon you:' }), rewardChips(reward)]),
     actions: [{ label: 'Wonderful ✦', primary: true }],
@@ -1187,21 +1301,23 @@ function onLevelEnd(result) {
     combo: result.bestCombo || 0, bigDrop: result.maxDrop || 0, wins: result.won ? 1 : 0, stars: result.won ? result.stars : 0,
   };
   Store.save();
-  if (result.won) winModal(result);
-  else {
-    loseModal(result);
-    const sigils = noteSigils();
-    if (sigils.length) setTimeout(() => sigilToast(sigils), 900);
-  }
   const done = Store.questProgress(p, App.questStats);
-  if (done.length) setTimeout(() => { toast(`🌙 Moon task complete! Claim it on the home screen.`); Sound.chime(4); }, result.won ? 2200 : 600);
+  if (result.won) {
+    winModal(result, done);
+    if (done.length) setTimeout(() => Sound.chime(4), 2200);
+  } else {
+    loseModal(result);
+    if (done.length) setTimeout(() => { toast('🌙 Moon Task complete! Tap to see it.', () => moonTasksModal({ over: true })); Sound.chime(4); }, 600);
+    const sigils = noteSigils();
+    if (sigils.length) setTimeout(() => sigilToast(sigils), done.length ? 2400 : 900);
+  }
   Store.save();
   Tuning.snapshot(p);
   Race.sync(p); // in the background; the race never holds up the game
   Tuning.send();
 }
 
-function winModal(result) {
+function winModal(result, done = []) {
   const p = App.player;
   const theme = getTheme(p.theme);
   const cur = App.current;
@@ -1272,7 +1388,7 @@ function winModal(result) {
   const ahead = cur.mode === 'campaign' && cur.n + 1 >= p.unlocked ? teaser(cur.n + 1) : null; // not on replays
   const streak = p.winStreak >= 1 && Store.opens(p, 'meter') ? el('p', { class: 'win-streak' }, [flamesEl(Store.streakTier(p)), ` Lucky Streak ×${p.winStreak}`]) : null;
   const actions = cur.mode === 'campaign'
-    ? [{ label: 'Star Map', onClick: openMap }, { label: `Level ${cur.n + 1} ▶`, primary: true, onClick: () => startCampaign(cur.n + 1) }]
+    ? [{ label: 'Star Map', onClick: openMap }, { label: `Level ${cur.n + 1} ▶`, primary: true, onClick: () => startCampaign(cur.n + 1) }, { label: '🏠 Home', small: true, onClick: goHome }]
     : Race.isSky(cur.opts) && Race.available() ? [
       { label: 'Replay', onClick: () => startForge(cur.opts) },
       { label: '🏁 Star Race', primary: true, onClick: () => { goHome(); openRace(); } },
@@ -1287,7 +1403,7 @@ function winModal(result) {
     title: headline,
     body: el('div', {}, [
       art, stars, score, newBest ? el('p', { class: 'new-best', text: '✦ New best! ✦' }) : null, lines,
-      el('p', { class: 'muted', style: { marginTop: '10px' }, text: 'Rewards' }), rewardChips(reward), streak, festRow, sigilRow, chest,
+      el('p', { class: 'muted', style: { marginTop: '10px' }, text: 'Rewards' }), rewardChips(reward), streak, festRow, sigilRow, moonWinRow(done), chest,
       ahead ? el('p', { class: 'teaser', text: ahead }) : null,
       skyBest ? el('p', { class: 'teaser', text: '🌌 Your best Weekly Sky this week!' }) : null,
     ]),
@@ -1303,6 +1419,7 @@ function winModal(result) {
     const k = Math.min(1, (now - t0) / 900);
     score.textContent = U.fmtNum(result.score * U.easeOutCubic(k));
     if (k < 1 && score.isConnected) requestAnimationFrame(count);
+    else score.textContent = U.fmtNum(result.score); // done, or covered by a window: show the total
   };
   requestAnimationFrame(count);
   Sky.excitement = 2;
@@ -1435,6 +1552,7 @@ window.addEventListener('pagehide', () => Sound.setHidden(true));
 window.addEventListener('pageshow', () => { if (!document.hidden) Sound.setHidden(false); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && modalOpen()) { ModalState.dismiss?.(); return; } // closing the pause menu resumes
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && modalOpen()) $('modalBody').querySelector(`.sigil-nav.${e.key === 'ArrowLeft' ? 'prev' : 'next'}`)?.click();
   if (e.key === 'Escape' && App.screen === 'gameScreen') pauseGame();
   if ((e.key === ' ' || e.key === 'Tab') && App.screen === 'gameScreen' && !modalOpen()) {
     e.preventDefault();
