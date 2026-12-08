@@ -93,7 +93,9 @@ const Solver = {
 
   // Play a level. skill 1 = always the best move; lower picks among a wider
   // slice of decent moves. Returns { won, used, score (before end bonus) }.
-  play(level, { skill = 0.7, seed = 1, angles = 32, maxShots = 400 } = {}) {
+  // hourglass: whether hourglasses brought down in time add casts (they do
+  // in the game); without, maxShots counts every cast.
+  play(level, { skill = 0.7, seed = 1, angles = 32, maxShots = 400, hourglass = true } = {}) {
     const rng = U.rng(seed);
     const board = level.board.clone();
     let used = 0, score = 0, combo = 0, since = 0, credit = 0;
@@ -128,13 +130,13 @@ const Solver = {
       if (choice.swap) [cur, next] = [next, cur];
       const res = this.resolve(board, choice.cell, cur);
       used++;
-      credit += res.bonus * HOURGLASS_BONUS;
+      if (hourglass) credit += res.bonus * HOURGLASS_BONUS;
       combo = res.popped ? combo + 1 : 0;
       score += Math.round(Scoring.cast(res.popped, res.dropped) * Scoring.combo(combo) + res.spirits * Scoring.SPIRIT);
       cur = next;
       const present = new Set(board.cells().filter(([, , o]) => o.color >= 0).map(([, , o]) => o.color));
       const eoc = board.endOfCast(rng, level.palette.filter(k => present.has(k)));
-      if (eoc.loose.length) { board.remove(eoc.loose); board.trim(); } // shaken loose by a wanderer
+      if (eoc.loose.length) { board.remove(eoc.loose); board.trim(); } // shaken loose by a wanderer: no hourglass casts, as in the game
       if (res.hexed) cur = U.pick(rng, level.palette);
       next = this.pickColor(board, level, rng, this.offsetFor(board, level));
       if (present.size && !present.has(cur)) cur = this.pickColor(board, level, rng, this.offsetFor(board, level));

@@ -54,7 +54,7 @@ if (args[0] === 'bake') {
     // the bot failed it, 2 if it falls in a cast or two), so a re-rolled level
     // never replays the bot on a phone. Mirrors generate()'s re-roll.
     for (let q = params; (q.attempt || 0) <= 3; q = { ...q, seed: (q.seed + 0x9e3779b9) >>> 0, attempt: (q.attempt || 0) + 1 }) {
-      const key = Levels.key(Levels.generate(q, { calibrate: false }));
+      const key = Levels.key(Levels.generate(q, { calibrate: false, follow: false }));
       const hit = Levels.calibrated.get(key);
       if (!hit) break;
       const reroll = !hit.botWon ? [0] : hit.quick ? [2] : [];

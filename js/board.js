@@ -271,19 +271,27 @@ class Board {
     return out;
   }
 
-  // Wandering orbs fly up to WANDER_REACH cells after every cast, and are
-  // never stuck. Each, in order of preference: lands on an empty cell in
-  // reach that leaves nothing hanging; failing that, trades places with a
-  // plain orb in reach (flying past it, so the sky keeps its shape); failing
-  // both, lands where the fewest orbs are left hanging, and those fall
-  // (endOfCast returns them as `loose`). It never flies below the lowest row.
-  // Returns [[from, to], ...], with a third item true for a trade.
+  // Wandering orbs fly up to WANDER_REACH cells after every cast. Each, in
+  // order of preference: lands on an empty cell in reach that leaves nothing
+  // hanging; failing that, trades places with a plain orb in reach (flying
+  // past it, so the sky keeps its shape); failing both, lands where the
+  // fewest orbs are left hanging, and those fall (endOfCast returns them as
+  // `loose`). It never flies below the lowest row, and it stays put only when
+  // nothing in reach is empty or plain (walled in by tombstones and the like).
+  // Orbs an earlier wanderer has already shaken loose are falling: they don't
+  // count against a later one's landing, aren't traded with, and a wanderer
+  // among them falls rather than flies.
+  // Returns [[from, to], ...]; a trade adds true and the orb traded with.
   wander(rng) {
     const movers = this.cells().filter(([, , o]) => o.wander);
     const hops = [];
     const take = list => list.splice(Math.floor(rng() * list.length), 1)[0];
+    const key = ([a, b]) => a * 64 + b;
     for (const [r, c, o] of movers) {
       if (this.get(r, c) !== o) continue;
+      const hanging = new Set(this.floating().map(key));
+      if (hanging.has(key([r, c]))) continue;
+      const fresh = () => this.floating().filter(k => !hanging.has(key(k))).length;
       const near = this.within(r, c, WANDER_REACH);
       const options = near.filter(([nr, nc]) => !this.get(nr, nc));
       let risky = null, worst = Infinity, moved = false;
@@ -292,19 +300,20 @@ class Board {
         const [nr, nc] = take(options);
         if (nr !== 0 && !this.neighbors(nr, nc).some(([a, b]) => this.get(a, b))) continue;
         this.rows[nr][nc] = o;
-        const loose = this.floating().length;
+        const loose = fresh();
         this.rows[nr][nc] = null;
         if (!loose) { this.rows[nr][nc] = o; hops.push([[r, c], [nr, nc]]); moved = true; break; }
         if (loose < worst) { risky = [nr, nc]; worst = loose; }
       }
       this.rows[r][c] = o;
       if (moved) { this.rows[r][c] = null; continue; }
-      const mates = near.filter(([a, b]) => { const t = this.get(a, b); return t && t.kind === 'n' && !t.wander; });
+      const mates = near.filter(([a, b]) => { const t = this.get(a, b); return t && t.kind === 'n' && !t.wander && !hanging.has(key([a, b])); });
       if (mates.length) {
         const [a, b] = take(mates);
-        this.rows[r][c] = this.get(a, b);
+        const mate = this.get(a, b);
+        this.rows[r][c] = mate;
         this.rows[a][b] = o;
-        hops.push([[r, c], [a, b], true]);
+        hops.push([[r, c], [a, b], true, mate]);
       } else if (risky) {
         this.rows[r][c] = null;
         this.rows[risky[0]][risky[1]] = o;

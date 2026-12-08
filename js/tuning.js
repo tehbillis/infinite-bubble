@@ -17,7 +17,7 @@
 // the game: with no server, records wait on the phone, up to a limit.
 
 const TUNING = {
-  VERSION: 'v5', // this release: keep in step with CACHE in sw.js (a test checks)
+  VERSION: 'v6', // this release: keep in step with CACHE in sw.js (a test checks)
   KEY: 'infinite-bubble-tuning',
   KEPT: { attempts: 300, counts: 1500, errors: 30 }, // waiting on the phone; past this the oldest go
   BATCH: { attempts: 40, counts: 150, errors: 10, snapshots: 8 }, // sent in one call

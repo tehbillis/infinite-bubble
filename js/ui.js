@@ -1155,22 +1155,28 @@ function showIntro(level) {
   const g = App.game;
   clearTimeout(introTimer);
   $('introCard').hidden = true;
-  const lesson = Lessons.due(p, App.current.mode === 'campaign' ? App.current.n : 0, level);
-  if (!lesson) { showLevelCard(level); return; }
-  Lessons.learn(p, lesson);
-  Tuning.use(p, `lesson:${lesson.id}`);
-  if (lesson.gift) renderPowerbar();
+  const lessons = Lessons.dueAll(p, App.current.mode === 'campaign' ? App.current.n : 0, level);
+  if (!lessons.length) { showLevelCard(level); return; }
   let open = true;
   g.introWait = true;
   g.onIntroSkip = () => { if (open) { open = false; closeModal(); } }; // play started without it
-  const next = () => {
-    if (!open) return;
-    open = false;
-    if (App.screen !== 'gameScreen' || g.phase !== 'intro' || g.level !== level) return;
-    g.introWait = false;
-    showLevelCard(level);
+  // One window after another, then the level card.
+  const show = i => {
+    const lesson = lessons[i], last = i === lessons.length - 1;
+    Lessons.learn(p, lesson);
+    Tuning.use(p, `lesson:${lesson.id}`);
+    if (lesson.gift) renderPowerbar();
+    const next = () => {
+      if (!open) return;
+      if (App.screen !== 'gameScreen' || g.phase !== 'intro' || g.level !== level) { open = false; return; }
+      if (!last) { show(i + 1); return; }
+      open = false;
+      g.introWait = false;
+      showLevelCard(level);
+    };
+    lessonWindow(lesson, { label: last ? 'Lovely ✦' : 'Next ✦', onOk: next });
   };
-  lessonWindow(lesson, { onOk: next });
+  show(0);
 }
 
 // The level card: the goal, and what hides in this sky. It stays up until the

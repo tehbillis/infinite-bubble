@@ -2,7 +2,8 @@
 // Lessons: each part of the game is introduced on its own, as a player
 // reaches it, with a little looping picture drawn by the game's own orb code
 // (so it always looks like the real thing). The lesson due on a level gets a
-// window of its own before the level's intro card, one at a time: any other
+// window of its own before the level's intro card, followed by any that go
+// with it (`with`: two closely related things, met together); any other
 // waits for the next level. How to Play lists every lesson the player has met.
 // Seen lessons are kept in p.tips, under the ids of the one-line tips they
 // replace.
@@ -24,7 +25,9 @@ const skyHas = (level, test) => !!level?.board?.count(test);
 // Forge). open(p): a home-screen lesson, shown once it has opened. level: the
 // campaign level it belongs to, for players who were past it before lessons
 // came (they are counted as knowing it). power and gift: powerups given with
-// it. Order matters: the first lesson due is the one shown.
+// it. with: the id of the lesson it follows on the same level. Order
+// matters: the first lesson due is the one shown (a `with` lesson comes after
+// its partner, and shows alone only if the partner was met before it).
 const LESSONS = [
   { id: 'aim', group: 'basics', level: 1, title: 'Cast your first orb', text: 'Drag to aim, then let go to cast. When three or more orbs of a kind touch, they pop!', at: n => n === 1 },
   { id: 'swap', group: 'basics', level: 4, title: 'Change your mind?', text: 'Tap the little orb beside the launcher (or press Space) to swap it with the one you hold.', at: n => n >= 4 },
@@ -54,18 +57,18 @@ const LESSONS = [
   { id: 'stones', group: 'sky', title: 'Tombstones', text: 'Tombstones can’t be matched. Pop the orbs holding them up and down they drop.', at: (n, l) => skyHas(l, o => o.kind === 'stone') },
   { id: 'descend', group: 'sky', title: 'The sky descends', text: 'Every few casts the whole sky creeps closer. Don’t let it reach the dotted line!', at: (n, l) => l.descendEvery > 0 },
 
-  // The rest, each on its own level, at least three levels after the last new
-  // thing: 1 aim, 4 swap, 8 Moon Bomb, 11 drop, 14 familiars, 17 Comet, 21
-  // meter, 24 golden, 27 tombstones, 31 Prism, 34 tall skies, 37 combos, 41
-  // crystal orbs, 44 skill shots, 47 Crystal Ball, 51 thorns, 54 streak, 58
-  // descending sky, 61 veils, 64 festivals, 67 Star Forge, then a special orb
-  // every ten levels.
+  // The rest, at least three levels after the last new thing, with a few
+  // close pairs together: 1 aim, 4 swap, 8 Moon Bomb, 11 drop and golden
+  // orbs, 14 familiars, 17 Comet, 21 meter and Lucky Streak, 27 tombstones,
+  // 31 Prism, 34 tall skies, 37 combos and skill shots, 41 crystal orbs, 47
+  // Crystal Ball, 51 thorns, 58 descending sky, 61 veils, 64 festivals, 67
+  // Star Forge, then a special orb every ten levels.
   { id: 'meter', group: 'meter', level: OPENS.meter, title: 'The Cosmic Meter', text: 'Every orb you clear fills the glowing arc around the launcher. Fill it up and a powerup loads for free!', at: (n, l, p) => Store.opens(p, 'meter') },
   { id: 'drop', group: 'basics', level: 11, title: 'Let them fall', text: 'Orbs left hanging fall, and a fall is worth more than a pop: 30 points each, 40 when five or more fall together.', at: n => n >= 11 },
-  { id: 'golden', group: 'basics', level: 24, title: 'Golden orbs', text: 'An orb with a gold star is a lucky find: pop or drop it for 3 stardust.', at: n => n >= 24 },
-  { id: 'skill', group: 'basics', level: 44, title: 'Skill shots', text: 'Slip a cast through a gap narrower than an orb, into the space behind, for +150 points.', at: n => n >= 44 },
+  { id: 'golden', group: 'basics', with: 'drop', level: 11, title: 'Golden orbs', text: 'An orb with a gold star is a lucky find: pop or drop it for 3 stardust.', at: n => n >= 11 },
   { id: 'combo', group: 'basics', level: 37, title: 'Combos', text: 'Pop something with cast after cast and the combo climbs: each cast in a row scores a quarter more.', at: n => n >= 37 },
-  { id: 'streak', group: 'meter', level: 54, title: 'Lucky Streak', text: 'Win levels in a row and the next one starts with the Cosmic Meter charged: a quarter, then half, then nearly full. Lose one and the streak starts again.', at: (n, l, p) => n >= 54 && Store.opens(p, 'meter') && Store.streakTier(p) > 0 },
+  { id: 'skill', group: 'basics', with: 'combo', level: 37, title: 'Skill shots', text: 'Slip a cast through a gap narrower than an orb, into the space behind, for +150 points.', at: n => n >= 37 },
+  { id: 'streak', group: 'meter', with: 'meter', level: OPENS.meter, title: 'Lucky Streak', text: 'Win levels in a row and the next one starts with the Cosmic Meter charged: a quarter, then half, then nearly full. Lose one and the streak starts again.', at: (n, l, p) => Store.opens(p, 'meter') },
 
   // On the home screen, as each opens.
   { id: 'festivals', group: 'world', level: OPENS.festivals, open: p => Store.opens(p, 'festivals'), title: 'The Wheel of the Year', text: 'Through the year, festivals come to the sky. Their orbs carry little treasures: collect them to climb the festival track for stardust, powerups and a theme to keep.' },
@@ -93,6 +96,14 @@ const Lessons = {
 
   // The lesson for this level's intro card, if one is due.
   due(p, n, level) { return LESSONS.find(l => !l.open && !p.tips[l.id] && l.at(n, level, p)) || null; },
+
+  // Every lesson for this level's intro card, in order: the one due, then any
+  // that go with it.
+  dueAll(p, n, level) {
+    const first = this.due(p, n, level);
+    if (!first) return [];
+    return [first, ...LESSONS.filter(l => l.with === first.id && !p.tips[l.id] && l.at(n, level, p))];
+  },
 
   // A home-screen lesson that has opened and not been seen.
   dueHome(p) { return LESSONS.find(l => l.open && !p.tips[l.id] && l.open(p)) || null; },
