@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { load, LOGIC } = require('../../tools/load');
 
-const BAKE = 'Re-bake it with `node tools/sim.js bake 300`.';
+const BAKE = 'Re-bake it with `node tools/sim.js bake 500`.';
 const baked = load();
 // The same code without the table: every level is calibrated by the bot.
 const fresh = load(LOGIC.filter(f => f !== 'calibration.js'));
@@ -16,9 +16,9 @@ const SAMPLE = [...Array.from({ length: 30 }, (_, i) => i + 1), 40, 41, 50, 51, 
 const outcome = l => JSON.stringify({ seed: l.seed, shots: l.shots, botUsed: l.botUsed, stars: l.starScores, descendEvery: l.descendEvery });
 const sky = l => JSON.stringify(l.board.rows.map(row => row.map(o => (o ? [o.kind, o.color] : 0))));
 
-test('levels 1 to 300 all come from the baked table, so phones never wait for the bot', () => {
+test('levels 1 to 500 all come from the baked table, so phones never wait for the bot', () => {
   const missing = [];
-  for (let n = 1; n <= 300; n++) {
+  for (let n = 1; n <= 500; n++) {
     if (baked.Levels.generate(baked.Levels.campaign(n), { calibrate: false }).estimated) missing.push(n);
   }
   assert.deepEqual(missing, [], `Not in js/calibration.js: ${missing.join(' ')}. ${BAKE}`);
@@ -64,4 +64,20 @@ test('each special orb arrives with a constellation: alone on its first level, i
     assert.ok(later.some(l => l.obstacles[o.id]) && later.some(l => !l.obstacles[o.id]), `${o.id} now and then after its constellation`);
   }
   for (let n = 1; n < OBSTACLES[0].from; n++) assert.deepEqual(Object.keys(Levels.campaign(n).obstacles), [], `nothing special before level ${OBSTACLES[0].from}`);
+});
+
+// Difficulty is a target pass rate per level: a sawtooth in each constellation,
+// with its Full Moon the hard peak, and near-certain wins while players learn.
+test('each level has a target pass rate: easy at first, rising through each constellation to the Full Moon', () => {
+  const L = fresh.Levels, pass = n => L.campaign(n).pass;
+  for (let n = 1; n < 10; n++) assert.ok(pass(n) >= 0.9, `level ${n} teaches`);
+  for (const start of [11, 101, 201, 401]) {
+    const run = Array.from({ length: 10 }, (_, i) => pass(start + i));
+    for (let i = 1; i < 9; i++) assert.ok(run[i] <= run[i - 1], `levels ${start}-${start + 8} get harder`);
+    assert.ok(run[9] < run[8], `the Full Moon at ${start + 9} is the hardest of its ten`);
+    assert.ok(pass(start + 10) > run[9], `and the next constellation starts easier`);
+  }
+  assert.ok(pass(200) < pass(20), 'later Full Moons are harder than early ones');
+  const forge = d => L.forge({ difficulty: d, code: 'ABCDE', layout: 'any', objective: 'any' }).pass;
+  assert.ok(forge('gentle') > forge('mystic') && forge('mystic') > forge('wicked') && forge('wicked') > forge('nightmare'));
 });

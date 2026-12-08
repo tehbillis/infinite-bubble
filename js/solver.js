@@ -97,7 +97,6 @@ const Solver = {
     const rng = U.rng(seed);
     const board = level.board.clone();
     let used = 0, score = 0, combo = 0, since = 0, credit = 0;
-    board.shadeClock = 0;
     let cur = this.pickColor(board, level, rng, this.offsetFor(board, level));
     let next = this.pickColor(board, level, rng, this.offsetFor(board, level));
     const goal = () => (level.objective === 'rescue' ? board.count(o => o.kind === 'spirit') === 0 : board.isEmpty());

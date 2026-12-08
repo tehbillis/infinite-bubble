@@ -44,7 +44,7 @@ const LESSONS = [
   { id: 'hex', group: 'orbs', title: 'Hex orbs', text: 'An orb with a watching eye is cursed. Land beside it without popping anything and your next orb changes colour.', at: (n, l) => skyHas(l, o => o.hex) },
   { id: 'cauldron', group: 'orbs', kicker: 'New in the sky', title: 'Cauldrons', text: 'Every pop beside a cauldron fills it. After three it boils over and gives you a free Prism Orb.', at: (n, l) => skyHas(l, o => o.kind === 'cauldron') },
   { id: 'mirror', group: 'orbs', kicker: 'New in the sky', title: 'Lunar mirrors', text: 'Casts glance off silver mirrors. Use them to reach orbs you can’t hit straight on; the aim guide shows the bounce.', at: (n, l) => skyHas(l, o => o.kind === 'mirror') },
-  { id: 'shade', group: 'orbs', kicker: 'New in the sky', title: 'Nightshade', text: 'Nightshade creeps into a neighbouring orb every few casts. Pop orbs right beside it to make it wither.', at: (n, l) => skyHas(l, o => o.kind === 'shade') },
+  { id: 'shade', group: 'orbs', kicker: 'New in the sky', title: 'Nightshade', text: 'Nightshade creeps into an orb beside it after every cast. Pop orbs right beside it to make it wither, before it takes over.', at: (n, l) => skyHas(l, o => o.kind === 'shade') },
   { id: 'wander', group: 'orbs', title: 'Wandering orbs', text: 'Orbs with bat wings hop to a new spot after every cast. Aim where they will be!', at: (n, l) => skyHas(l, o => o.wander) },
   { id: 'eclipse', group: 'orbs', kicker: 'New in the sky', title: 'Eclipse', text: 'Every few casts the sky goes dark and your aim guide shrinks. Pop or drop the glowing sun orb to bring back the light.', at: (n, l) => l.eclipseEvery > 0 },
 
