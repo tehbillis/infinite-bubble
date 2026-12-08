@@ -36,6 +36,9 @@ const DIFFICULTIES = {
 // powerups have all arrived (js/storage.js). `from` is the first level of
 // its constellation.
 const CONSTELLATION = 10;
+// The first level of each kind of sky (each has a lesson there). New things
+// arrive at least three levels apart (js/lessons.js has the whole order).
+const INTRO = { rescue: 14, stones: 27, reveal: 34, descend: 58 };
 const OBSTACLES = [
   { id: 'crystal', from: 41, count: [3, 8] }, // shell cracks when a shot lands beside it
   { id: 'lock', from: 51, count: [3, 7] }, // thorns break when a pop lands beside it
@@ -115,17 +118,16 @@ const Levels = {
     const heat = Math.min(1.1, base + wave);
     const rng = U.rng(U.hash('campaign-layout-' + n));
 
+    // Each kind of sky waits for its first level (INTRO), which always has it.
     let layout = 'static', objective = 'clear', descend = false;
-    if (n <= 2) { /* tutorials: static clear */ }
-    else if (n === 3) objective = 'rescue';
-    else {
-      const slot = [null, 'clear', 'clear', 'rescue', 'reveal', 'clear', 'clear', 'reveal', 'descend', 'rescue', 'boss'][pos];
-      if (slot === 'rescue') objective = 'rescue';
-      if (slot === 'reveal') { layout = 'reveal'; objective = 'rescue'; }
-      if (slot === 'descend') descend = n >= 18;
-      if (slot === 'boss') {
-        if (chapter % 2 === 0) { layout = 'reveal'; objective = 'rescue'; } else objective = rng() < 0.5 ? 'clear' : 'rescue';
-      }
+    const rescue = n >= INTRO.rescue, reveal = n >= INTRO.reveal;
+    const slot = n === INTRO.rescue ? 'rescue' : n === INTRO.reveal ? 'reveal' : n === INTRO.descend ? 'descend'
+      : [null, 'clear', 'clear', 'rescue', 'reveal', 'clear', 'clear', 'reveal', 'descend', 'rescue', 'boss'][pos];
+    if (slot === 'rescue' && rescue) objective = 'rescue';
+    if (slot === 'reveal' && reveal) { layout = 'reveal'; objective = 'rescue'; }
+    if (slot === 'descend') descend = n >= INTRO.descend;
+    if (slot === 'boss') {
+      if (chapter % 2 === 0 && reveal) { layout = 'reveal'; objective = 'rescue'; } else objective = rescue && rng() < 0.5 ? 'rescue' : 'clear';
     }
     const boss = pos === 10;
     // Difficulty as a target pass rate (the share of first attempts a typical
@@ -156,7 +158,7 @@ const Levels = {
     return {
       seed: U.hash('campaign-' + n),
       heat, layout, objective, descend, boss, pass,
-      stones: n >= 14 && !first, obstacles,
+      stones: n >= INTRO.stones && !first, obstacles,
       pattern: boss && layout === 'static' ? U.pick(rng, BOSS_PATTERNS) : null,
       title: boss ? `Full Moon in ${sign.name}` : `${signLabel} · ${pos}`,
       sign, n, chapter, pos, cycle,

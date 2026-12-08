@@ -27,9 +27,26 @@ test('a new player meets each powerup, with two to try, on the level it opens', 
   const g = game();
   const p = g.Store.newPlayer('Ada', 'leo');
   g.Lessons.migrate(p);
-  const shown = playThrough(g, p, 40);
-  assert.deepEqual([shown.aim, shown.swap, shown.bomb, shown.meter, shown.comet, shown.prism, shown.ball], [1, 2, 4, 5, 11, 21, 31]);
+  const shown = playThrough(g, p, 50);
+  assert.deepEqual([shown.aim, shown.swap, shown.bomb, shown.comet, shown.meter, shown.prism, shown.ball], [1, 4, 8, 17, 21, 31, 47]);
   assert.deepEqual({ ...p.powerups }, { bomb: 2, comet: 2, prism: 2, crystal: 2 });
+});
+
+test('new things arrive at least three levels apart', () => {
+  const g = game();
+  const p = g.Store.newPlayer('Ada', 'leo');
+  g.Lessons.migrate(p);
+  const at = [];
+  for (let n = 1; n <= 160; n++) {
+    p.unlocked = n;
+    p.winStreak = n - 1;
+    const l = g.Lessons.due(p, n, g.Levels.generate(g.Levels.campaign(n), { calibrate: false }));
+    const h = g.Lessons.dueHome(p);
+    if (l) g.Lessons.learn(p, l);
+    if (h) g.Lessons.learn(p, h);
+    if (l || h) at.push(n);
+  }
+  for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= 3, `levels ${at[i - 1]} and ${at[i]}`);
 });
 
 test('every special orb is introduced on the first level of its constellation', () => {

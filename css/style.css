@@ -321,7 +321,7 @@ h1, h2, h3, p { margin: 0; }
 .node.done { --fill: var(--foil); color: var(--jet); }
 .node.current { --fill: var(--seal); color: var(--text); outline: 2.5px solid var(--foil); outline-offset: 5px; animation: nodePulse 1.4s ease-in-out infinite; }
 .node.boss { width: 78px; height: 78px; margin-left: -39px; font-size: 1.6rem; }
-.node.locked { background: var(--card); color: var(--muted); box-shadow: none; border: 2px dashed var(--rule); }
+.node.locked { background: var(--card); color: var(--muted); box-shadow: none; border: 2px dashed color-mix(in srgb, var(--danger) 55%, var(--card)); }
 @keyframes nodePulse { 50% { transform: translateY(-50%) scale(1.12); } }
 .node-stars { position: absolute; bottom: -18px; left: 50%; transform: translateX(-50%); font-size: 0.8rem; color: var(--foil); white-space: nowrap; letter-spacing: -1px; text-shadow: 0 1.5px 0 var(--jet), 0 -1px 0 var(--jet); }
 .node-stars .off { color: var(--rule); }
@@ -343,7 +343,12 @@ h1, h2, h3, p { margin: 0; }
 .choice-desc { font-size: 0.78rem; color: var(--muted); line-height: 1.3; }
 .chip-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .chip { padding: 9px 14px; border-radius: var(--radius); background: var(--card2); border: 2px solid transparent; font-size: 0.95rem; }
-.chip[aria-checked="true"] { border-color: var(--foil); }
+.chip { border-color: var(--rule); color: var(--muted); }
+/* The one picked is filled with foil, so which tab you are on is plain. */
+.chip[aria-checked="true"] {
+  background: var(--foil); border-color: var(--foil); color: var(--jet); box-shadow: 0 3px 0 var(--jet);
+  --ic-body: var(--jet); --ic-line: var(--jet); --ic-acc: var(--seal); --ic-ink: var(--foil);
+}
 .code-row { display: flex; gap: 10px; }
 .code-input { text-transform: uppercase; letter-spacing: 0.3em; text-align: center; font-family: var(--serif); }
 .forge-preview { display: flex; gap: 14px; align-items: center; margin-top: 16px; }
@@ -810,12 +815,25 @@ button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; tr
 /* Several sigils: swipe, or the arrows beside the sigil, and dots for where you are. */
 .sigil-carousel { position: relative; touch-action: pan-y; }
 .sigil-nav {
-  position: absolute; top: 18px; width: 44px; height: 56px; z-index: 1;
-  background: none; border: 0; color: var(--foil); font: inherit; font-size: 2.4rem; line-height: 1; cursor: pointer;
+  position: absolute; top: 34px; width: 44px; height: 44px; z-index: 1; padding: 0 0 4px;
+  display: flex; align-items: center; justify-content: center; border-radius: 50%;
+  background: var(--card2); border: 2px solid var(--foil); color: var(--foil);
+  font: inherit; font-size: 2rem; font-weight: 800; line-height: 1; cursor: pointer;
 }
-.sigil-nav.prev { left: 0; }
-.sigil-nav.next { right: 0; }
-.sigil-nav:disabled { opacity: 0.2; cursor: default; }
+.sigil-nav.prev { left: 0; padding-right: 3px; }
+.sigil-nav.next { right: 0; padding-left: 3px; }
+.sigil-nav:disabled { opacity: 0.15; cursor: default; }
+/* Until the next arrow is used: it pulses, and the page peeks toward it. */
+.sigil-carousel.hint .sigil-nav.next:not(:disabled) { animation: navPulse 1.4s ease-in-out infinite; }
+.sigil-carousel.hint .sigil-page { animation: pagePeek 1.1s 0.5s ease-in-out 2; }
+@keyframes navPulse {
+  0%, 100% { transform: translateX(0); box-shadow: 0 0 0 0 rgba(247, 200, 106, 0.55); }
+  50% { transform: translateX(4px); box-shadow: 0 0 0 9px rgba(247, 200, 106, 0); }
+}
+@keyframes pagePeek { 0%, 100% { transform: translateX(0); } 40% { transform: translateX(-16px); } }
+@media (prefers-reduced-motion: reduce) {
+  .sigil-carousel.hint .sigil-nav.next:not(:disabled), .sigil-carousel.hint .sigil-page { animation: none; }
+}
 .sigil-page.from-right { animation: pageFromRight 0.28s cubic-bezier(.2, .9, .3, 1); }
 .sigil-page.from-left { animation: pageFromLeft 0.28s cubic-bezier(.2, .9, .3, 1); }
 @keyframes pageFromRight { from { opacity: 0; transform: translateX(48px); } }
@@ -866,7 +884,7 @@ button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; tr
 .race-you { font-size: 0.7rem; font-weight: 900; padding: 1px 6px; border-radius: 4px; background: var(--seal); color: var(--text); }
 .race-value { font-weight: 900; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-.race-together { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 6px; background: var(--card2); }
+.race-together { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 6px; }
 .race-together.ready { box-shadow: inset 0 0 0 2px var(--seal); }
 .race-together-title { font-size: 0.88rem; font-weight: 900; display: flex; justify-content: space-between; gap: 8px; }
 .tg-freed { color: var(--foil); white-space: nowrap; }
@@ -909,9 +927,61 @@ button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; tr
 .race-members li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; background: var(--card2); }
 
 /* Not open yet (js/storage.js OPENS): the Star Forge's tile says when. */
-.tile.locked { opacity: 0.62; }
-.tile-lock { font-size: 0.7rem; color: var(--muted); font-weight: 600; }
-.race-sky-lock { font-size: 0.75rem; color: var(--muted); max-width: 9rem; text-align: right; }
+/* Not open yet: red and dashed, with a badge saying when, so it reads as
+   "not for you yet" at a glance rather than as one more dim card. */
+.tile.locked, .race-sky.locked, .theme-card.locked {
+  --hue: var(--danger);
+  opacity: 1;
+  background: color-mix(in srgb, var(--danger) 13%, var(--card));
+  border: 2px dashed color-mix(in srgb, var(--danger) 70%, var(--card));
+}
+.tile.locked > span:not(.lock-note), .theme-card.locked .theme-name { color: color-mix(in srgb, var(--text) 70%, var(--danger)); }
+.tile.locked .tile-icon, .theme-card.locked .theme-swatch { filter: grayscale(1) brightness(0.75); }
+.race-sky.locked .race-sky-title { color: color-mix(in srgb, var(--text) 70%, var(--danger)); }
+.lock-note {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; flex: none;
+  background: color-mix(in srgb, var(--danger) 68%, #000); color: #fff; font-size: 0.74rem; font-weight: 900; line-height: 1.3;
+  --ic-body: #fff; --ic-line: #fff; --ic-acc: #fff; --ic-ink: color-mix(in srgb, var(--danger) 68%, #000);
+}
+.theme-card .lock-note { align-self: center; max-width: 100%; border-radius: 10px; text-align: center; justify-content: center; }
+/* A price not yet within reach: red, saying how much more it needs. */
+.btn.btn-cant, .btn.btn-cant[disabled] {
+  opacity: 1; background: color-mix(in srgb, var(--danger) 26%, var(--card)); color: #fff;
+  border: 2.5px solid var(--danger); box-shadow: 0 5px 0 var(--jet);
+}
+.btn-cant .btn-sub { opacity: 1; color: color-mix(in srgb, var(--danger) 35%, #fff); }
+/* Moon Tasks still under way: a plain count, not a button. */
+.quest-count { width: 84px; text-align: center; color: var(--muted); font-weight: 900; font-size: 0.9rem; }
+
+/* Each part of the home screen and the Star Race has a hue of its own, mixed
+   into the theme's card stock and its title, so they tell apart at a glance. */
+.prog-card.streak { --hue: #ff8a3d; }
+.prog-card.chest { --hue: #ffc14d; }
+.quests { --hue: #6fb6ff; }
+.race-card { --hue: #3fd6b8; }
+.grimoire-strip { --hue: #a98bff; }
+.race-sky { --hue: #a98bff; }
+.race-together { --hue: #3fd6b8; }
+#mapButton { --hue: #5ec8ff; }
+#forgeButton { --hue: #ff9a4d; }
+#fortuneButton { --hue: #c58cff; }
+#shopButton { --hue: #7ee08a; }
+#themesButton { --hue: #ff8cc6; }
+#settingsButton { --hue: #a3a9bd; }
+.prog-card, .quests, .race-card, .grimoire-strip, .tile, .race-sky {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--hue, var(--foil)) 15%, var(--card)), var(--card) 75%);
+  border-color: color-mix(in srgb, var(--hue, var(--foil)) 50%, var(--card));
+}
+.race-together { background: color-mix(in srgb, var(--hue) 12%, var(--card2)); }
+.prog-card .prog-title, .quests-head h3, .race-card-title, .race-sky-title, .gs-main > b, .race-together-title {
+  color: color-mix(in srgb, var(--hue, var(--foil)) 78%, #fff);
+}
+.quests-head .ic, .prog-title .ic, .race-card-icon .ic, .race-sky-title .ic, .tile-icon .ic { --ic-line: color-mix(in srgb, var(--hue, var(--foil)) 80%, #fff); }
+.tile-icon {
+  width: 48px; height: 48px; display: grid; place-items: center; border-radius: 50%;
+  background: color-mix(in srgb, var(--hue, var(--foil)) 22%, var(--card));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--hue, var(--foil)) 60%, transparent);
+}
 .shop-next { grid-column: 1 / -1; margin: 4px 0 0; text-align: center; color: var(--muted); font-size: 0.85rem; }
 
 /* Lessons (js/lessons.js): a little looping picture of the game at work. */

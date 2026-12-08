@@ -27,7 +27,7 @@ const skyHas = (level, test) => !!level?.board?.count(test);
 // it. Order matters: the first lesson due is the one shown.
 const LESSONS = [
   { id: 'aim', group: 'basics', level: 1, title: 'Cast your first orb', text: 'Drag to aim, then let go to cast. When three or more orbs of a kind touch, they pop!', at: n => n === 1 },
-  { id: 'swap', group: 'basics', level: 2, title: 'Change your mind?', text: 'Tap the little orb beside the launcher (or press Space) to swap it with the one you hold.', at: n => n >= 2 },
+  { id: 'swap', group: 'basics', level: 4, title: 'Change your mind?', text: 'Tap the little orb beside the launcher (or press Space) to swap it with the one you hold.', at: n => n >= 4 },
 
   // Each powerup arrives with a couple to try, on the first level it is open.
   { id: 'bomb', group: 'powerups', power: 'bomb', gift: 2, title: 'A gift from the moon: the Moon Bomb', text: 'Tap it in the bar below to load it, then cast. It bursts every orb around where it lands, tombstones too. A powerup never uses up a cast.' },
@@ -54,13 +54,18 @@ const LESSONS = [
   { id: 'stones', group: 'sky', title: 'Tombstones', text: 'Tombstones can’t be matched. Pop the orbs holding them up and down they drop.', at: (n, l) => skyHas(l, o => o.kind === 'stone') },
   { id: 'descend', group: 'sky', title: 'The sky descends', text: 'Every few casts the whole sky creeps closer. Don’t let it reach the dotted line!', at: (n, l) => l.descendEvery > 0 },
 
-  // The rest, one a level, in this order.
+  // The rest, each on its own level, at least three levels after the last new
+  // thing: 1 aim, 4 swap, 8 Moon Bomb, 11 drop, 14 familiars, 17 Comet, 21
+  // meter, 24 golden, 27 tombstones, 31 Prism, 34 tall skies, 37 combos, 41
+  // crystal orbs, 44 skill shots, 47 Crystal Ball, 51 thorns, 54 streak, 58
+  // descending sky, 61 veils, 64 festivals, 67 Star Forge, then a special orb
+  // every ten levels.
   { id: 'meter', group: 'meter', level: OPENS.meter, title: 'The Cosmic Meter', text: 'Every orb you clear fills the glowing arc around the launcher. Fill it up and a powerup loads for free!', at: (n, l, p) => Store.opens(p, 'meter') },
-  { id: 'drop', group: 'basics', level: 6, title: 'Let them fall', text: 'Orbs left hanging fall, and a fall is worth more than a pop: 30 points each, 40 when five or more fall together.', at: n => n >= 3 },
-  { id: 'golden', group: 'basics', level: 8, title: 'Golden orbs', text: 'An orb with a gold star is a lucky find: pop or drop it for 3 stardust.', at: n => n >= 3 },
-  { id: 'skill', group: 'basics', level: 9, title: 'Skill shots', text: 'Slip a cast through a gap narrower than an orb, into the space behind, for +150 points.', at: n => n >= 3 },
-  { id: 'combo', group: 'basics', level: 10, title: 'Combos', text: 'Pop something with cast after cast and the combo climbs: each cast in a row scores a quarter more.', at: n => n >= 3 },
-  { id: 'streak', group: 'meter', level: 12, title: 'Lucky Streak', text: 'Win levels in a row and the next one starts with the Cosmic Meter charged: a quarter, then half, then nearly full. Lose one and the streak starts again.', at: (n, l, p) => Store.opens(p, 'meter') && Store.streakTier(p) > 0 },
+  { id: 'drop', group: 'basics', level: 11, title: 'Let them fall', text: 'Orbs left hanging fall, and a fall is worth more than a pop: 30 points each, 40 when five or more fall together.', at: n => n >= 11 },
+  { id: 'golden', group: 'basics', level: 24, title: 'Golden orbs', text: 'An orb with a gold star is a lucky find: pop or drop it for 3 stardust.', at: n => n >= 24 },
+  { id: 'skill', group: 'basics', level: 44, title: 'Skill shots', text: 'Slip a cast through a gap narrower than an orb, into the space behind, for +150 points.', at: n => n >= 44 },
+  { id: 'combo', group: 'basics', level: 37, title: 'Combos', text: 'Pop something with cast after cast and the combo climbs: each cast in a row scores a quarter more.', at: n => n >= 37 },
+  { id: 'streak', group: 'meter', level: 54, title: 'Lucky Streak', text: 'Win levels in a row and the next one starts with the Cosmic Meter charged: a quarter, then half, then nearly full. Lose one and the streak starts again.', at: (n, l, p) => n >= 54 && Store.opens(p, 'meter') && Store.streakTier(p) > 0 },
 
   // On the home screen, as each opens.
   { id: 'festivals', group: 'world', level: OPENS.festivals, open: p => Store.opens(p, 'festivals'), title: 'The Wheel of the Year', text: 'Through the year, festivals come to the sky. Their orbs carry little treasures: collect them to climb the festival track for stardust, powerups and a theme to keep.' },
@@ -119,6 +124,8 @@ const Lessons = {
 // radius GRID.R. Each scene loops every `len` seconds; draw(s, t) draws it at
 // time t in the loop. `still` is the moment shown when motion is reduced.
 const STAGE = { W: 260, H: 172, LX: 130, LY: 140 };
+// The waiting orb sits left of the launcher and a little lower, as in the game.
+const SIDE = [STAGE.LX - 46, STAGE.LY + 12];
 const span = (t, a, b) => U.clamp((t - a) / (b - a), 0, 1);
 const smooth = k => k * k * (3 - 2 * k);
 const grow = k => (k <= 0 ? 0 : U.easeOutBack(Math.min(1, k)));
@@ -238,7 +245,7 @@ const KIT = {
 
   // The orb in the launcher, and the next one waiting beside it.
   hold(o, sc = 1, a = 1) { if (o) this.put(o, STAGE.LX, STAGE.LY, sc, a); },
-  next(o, sc = 1, a = 1) { if (o) this.put(o, STAGE.LX + 46, STAGE.LY + 12, 0.62 * sc, a); },
+  next(o, sc = 1, a = 1) { if (o) this.put(o, ...SIDE, 0.62 * sc, a); },
 
   // A dotted aim guide along the points, marching outward.
   aim(pts, a = 1) {
@@ -408,7 +415,7 @@ const SCENES = {
     s.grid([[orb(0), 1, 0], [orb(2), 2, 0], [orb(1), 3, 0], [orb(2), 4, 0], [orb(3), 2, 1]], t);
     s.launcher();
     const k = smooth(span(t, 0.8, 1.2)) - smooth(span(t, 2.4, 2.8));
-    const main = L0, side = [STAGE.LX + 46, STAGE.LY + 12];
+    const main = L0, side = SIDE;
     s.put(orb(0), U.lerp(main[0], side[0], k), U.lerp(main[1], side[1], k) - Math.sin(k * Math.PI) * 18, U.lerp(1, 0.62, k));
     s.put(orb(2), U.lerp(side[0], main[0], k), U.lerp(side[1], main[1], k) + Math.sin(k * Math.PI) * 10, U.lerp(0.62, 1, k));
     s.tap(...side, span(t, 0.6, 1.0));
@@ -759,7 +766,7 @@ const SCENES = {
   } },
 
   hex: { len: 5.2, still: 2.1, draw(s, t) {
-    const land = hx(2, 1), [ex, ey] = hx(2, 0), B = 4.2, side = [STAGE.LX + 46, STAGE.LY + 12];
+    const land = hx(2, 1), [ex, ey] = hx(2, 0), B = 4.2, side = SIDE;
     s.grid([[orb(0), 0, 0], [orb(2), 1, 0], [orb(1, { hex: true }), 2, 0], [orb(3), 3, 0], [orb(0), 4, 0], [orb(2), 5, 0]], t);
     s.ring(ex, ey, span(t, 1.0, 1.6), '#d38cff', 16, 36, 3);
     s.launcher();

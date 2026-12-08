@@ -74,7 +74,7 @@ function openModal({ title, body, actions = [], dismissable = true, onClose, kic
   if (typeof body === 'string') b.append(el('p', { text: body }));
   else if (body) b.append(body);
   $('modalActions').replaceChildren(...actions.map(a => el('button', {
-    type: 'button', class: `btn ${a.primary ? 'btn-primary' : 'btn-ghost'}${a.small ? ' btn-quiet' : ''}`, disabled: a.disabled,
+    type: 'button', class: `btn ${a.primary ? 'btn-primary' : 'btn-ghost'}${a.small ? ' btn-quiet' : ''}${a.cant ? ' btn-cant' : ''}`, disabled: a.disabled || a.cant,
     onclick: () => { Sound.click(); if (!a.keepOpen) closeModal(); a.onClick?.(); },
   }, a.label)));
   const m = $('modal');
@@ -822,7 +822,9 @@ function sigilDetail(s, fresh = new Set()) {
 }
 
 // One sigil's page, or several to swipe through (left and right, the arrows,
-// or the arrow keys), with dots for where you are.
+// or the arrow keys), with dots for where you are. With several, the ribbon
+// counts them ("Sigil 1 of 2"), the page nudges sideways as it opens and the
+// next arrow pulses until it is used, so the rest aren't missed.
 function sigilModal(s, list = [s], { over = false, fresh } = {}) {
   let i = Math.max(0, list.indexOf(s));
   const many = list.length > 1;
@@ -832,6 +834,7 @@ function sigilModal(s, list = [s], { over = false, fresh } = {}) {
     const k = U.clamp(i + d, 0, list.length - 1);
     if (k === i) return;
     i = k;
+    carousel.classList.remove('hint');
     Sound.click();
     show(d);
   };
@@ -839,6 +842,7 @@ function sigilModal(s, list = [s], { over = false, fresh } = {}) {
   const prev = many ? nav(-1, 'Previous sigil') : null, next = many ? nav(1, 'Next sigil') : null;
   const show = d => {
     Icons.setText($('modalTitle'), list[i].name);
+    if (many) Icons.setText($('modalKicker'), `Sigil ${i + 1} of ${list.length}`);
     page.replaceChildren(sigilDetail(list[i], fresh));
     page.classList.remove('from-left', 'from-right');
     if (d) { void page.offsetWidth; page.classList.add(d > 0 ? 'from-right' : 'from-left'); }
@@ -859,9 +863,11 @@ function sigilModal(s, list = [s], { over = false, fresh } = {}) {
     },
     onpointercancel: () => { start = null; },
   } : {};
+  const carousel = el('div', { class: `sigil-carousel${many ? ' many hint' : ''}`, ...swipe }, [prev, page, next]);
   openModal({
     title: list[i].name,
-    body: el('div', {}, [el('div', { class: `sigil-carousel${many ? ' many' : ''}`, ...swipe }, [prev, page, next]), dots]),
+    kicker: many ? `Sigil ${i + 1} of ${list.length}` : undefined,
+    body: el('div', {}, [carousel, dots]),
     actions: [{ label: 'Close', primary: true }],
     over,
   });
@@ -873,7 +879,7 @@ function renderProgressRow() {
   const p = App.player;
   const tier = Store.streakTier(p);
   const chest = Store.chest(p);
-  const streakCard = el('div', { class: `prog-card${tier ? ' hot' : ''}` }, [
+  const streakCard = el('div', { class: `prog-card streak${tier ? ' hot' : ''}` }, [
     el('p', { class: 'prog-title' }, ['Lucky Streak', flamesEl(tier)]),
     el('p', { class: 'prog-sub', text: tier >= 3 ? `×${p.winStreak} wins! ${STREAK_TEXT[3]}` : STREAK_TEXT[tier] }),
   ]);
@@ -923,10 +929,12 @@ function questRows(p, onClaim) {
       ]),
       q.claimed
         ? el('span', { class: 'quest-done', text: '✓' })
-        : el('button', {
-          type: 'button', class: `btn btn-small ${complete ? 'btn-primary' : 'btn-ghost'}`, disabled: !complete,
-          onclick: e => { q.claimed = true; grant(p, { stardust: reward }, 'moon_task'); Tuning.use(p, 'moon_task'); Sound.powerup(); toast(`✨ +${reward} stardust`); onClaim(e.currentTarget); maybeQuestBonus(); },
-        }, complete ? `Claim ${reward}✨` : `${q.progress}/${q.goal}`),
+        : !complete
+          ? el('span', { class: 'quest-count', text: `${q.progress}/${q.goal}` })
+          : el('button', {
+            type: 'button', class: 'btn btn-small btn-primary',
+            onclick: e => { q.claimed = true; grant(p, { stardust: reward }, 'moon_task'); Tuning.use(p, 'moon_task'); Sound.powerup(); toast(`✨ +${reward} stardust`); onClaim(e.currentTarget); maybeQuestBonus(); },
+          }, `Claim ${reward}✨`),
     ]);
   });
 }
@@ -973,12 +981,18 @@ function maybeQuestBonus() {
   const id = U.pick(Math.random, POWERUP_IDS);
   const reward = { stardust: 25, powerups: { [id]: 1 } };
   grant(p, reward, 'moon_tasks_bonus');
-  setTimeout(() => openModal({
-    over: modalOpen(), // over the Moon Tasks window, when claimed from there
-    title: 'Moon blessing!',
-    body: el('div', {}, [el('p', { text: 'You completed every Moon Task today. The moon smiles upon you:' }), rewardChips(reward)]),
-    actions: [{ label: 'Wonderful ✦', primary: true }],
-  }), 300);
+  setTimeout(() => {
+    // Claimed in the Moon Tasks window: there is nothing left in it, so the
+    // blessing takes its place, and closing it goes back to what was under
+    // the window (the win screen, or the game).
+    if (modalOpen() && $('modalBody').querySelector('.quests-list')) closeModal();
+    openModal({
+      over: modalOpen(),
+      title: 'Moon blessing!',
+      body: el('div', {}, [el('p', { text: 'You completed every Moon Task today. The moon smiles upon you:' }), rewardChips(reward)]),
+      actions: [{ label: 'Wonderful ✦', primary: true }],
+    });
+  }, 300);
 }
 
 function updateResources() {
@@ -1023,7 +1037,7 @@ function livesModal() {
     ]),
     actions: [
       { label: 'Close' },
-      full ? null : { label: `Refill · ${CONFIG.PRICES.lives} ✨`, primary: true, disabled: p.stardust < CONFIG.PRICES.lives, onClick: () => { Store.spend(p, CONFIG.PRICES.lives, 'lives'); Store.refillLives(p); Sound.powerup(); updateResources(); bump('livesPill'); toast('Lives refilled! 💜'); } },
+      full ? null : { ...priceAction(p, CONFIG.PRICES.lives, `Refill · ${CONFIG.PRICES.lives} ✨`), primary: true, onClick: () => { Store.spend(p, CONFIG.PRICES.lives, 'lives'); Store.refillLives(p); Sound.powerup(); updateResources(); bump('livesPill'); toast('Lives refilled! 💜'); } },
     ].filter(Boolean),
   });
 }
@@ -1050,7 +1064,7 @@ function outOfLives(retry) {
     ]),
     actions: [
       { label: 'Wait', onClick: goHome },
-      { label: `Refill · ${CONFIG.PRICES.lives} ✨`, primary: true, disabled: p.stardust < CONFIG.PRICES.lives, onClick: () => { Store.spend(p, CONFIG.PRICES.lives, 'lives'); Store.refillLives(p); Sound.powerup(); retry?.(); } },
+      { ...priceAction(p, CONFIG.PRICES.lives, `Refill · ${CONFIG.PRICES.lives} ✨`), primary: true, onClick: () => { Store.spend(p, CONFIG.PRICES.lives, 'lives'); Store.refillLives(p); Sound.powerup(); retry?.(); } },
     ],
   });
 }
@@ -1220,7 +1234,7 @@ function onPowerTap(id) {
       body: el('div', {}, [el('p', { text: POWERUPS[id].desc }), el('p', { class: 'muted', text: `You have ${U.fmtNum(p.stardust)} ✨` })]),
       actions: [
         { label: 'Not now', onClick: () => { g.paused = false; } },
-        { label: `Brew · ${price} ✨`, primary: true, disabled: p.stardust < price, onClick: () => { g.paused = false; Store.spend(p, price, `level_powerup:${id}`); Store.givePowerup(p, id); onPowerTap(id); } },
+        { ...priceAction(p, price, `Brew · ${price} ✨`), primary: true, onClick: () => { g.paused = false; Store.spend(p, price, `level_powerup:${id}`); Store.givePowerup(p, id); onPowerTap(id); } },
       ],
       onClose: () => { g.paused = false; },
     });
@@ -1514,7 +1528,7 @@ function loseModal(result) {
     dismissable: false,
     actions: [
       { label: 'Give up', onClick: () => failLevel() },
-      { label: ['Keep going', el('small', { class: 'btn-sub', text: `${price} ✨` })], primary: true, disabled: p.stardust < price, onClick: () => { Store.spend(p, price, 'continue'); App.game.continueGame(result.reason); } },
+      { ...(p.stardust < price ? priceAction(p, price, 'Keep going') : { label: ['Keep going', el('small', { class: 'btn-sub', text: `${price} ✨` })] }), primary: true, onClick: () => { Store.spend(p, price, 'continue'); App.game.continueGame(result.reason); } },
     ],
   });
 }
@@ -1904,7 +1918,7 @@ function renderForgeTile(p) {
   const tile = $('forgeButton'), open = Store.opens(p, 'forge');
   tile.classList.toggle('locked', !open);
   tile.querySelector('.tile-lock')?.remove();
-  if (!open) tile.append(el('span', { class: 'tile-lock', text: `Opens at level ${OPENS.forge}` }));
+  if (!open) tile.append(el('span', { class: 'tile-lock lock-note', text: `🔒 Level ${OPENS.forge}` }));
 }
 
 function openForge() {
@@ -1961,6 +1975,17 @@ function openShop() {
   showScreen('shopScreen');
 }
 
+// A buy button. One the player can't afford yet is red and says how much
+// more stardust it needs, so it never reads as just greyed out.
+function priceButton(p, price, label, buy) {
+  const short = price - p.stardust;
+  return short > 0
+    ? el('button', { type: 'button', class: 'btn btn-cant', disabled: true }, [el('span', {}, label), el('small', { class: 'btn-sub', text: `Need ${U.fmtNum(short)} more ✨` })])
+    : el('button', { type: 'button', class: 'btn btn-primary', onclick: buy }, label);
+}
+// The same, for a dialog's action: { label, cant } (see openModal).
+const priceAction = (p, price, label) => (p.stardust < price ? { label: [el('span', {}, label), el('small', { class: 'btn-sub', text: `Need ${U.fmtNum(price - p.stardust)} more ✨` })], cant: true } : { label });
+
 function renderShop() {
   const p = App.player;
   Icons.setText($('shopDust'), `✨ ${U.fmtNum(p.stardust)}`);
@@ -1970,10 +1995,7 @@ function renderShop() {
     el('span', { class: 'shop-name', text: pu.name }),
     el('span', { class: 'shop-desc', text: pu.desc }),
     el('span', { class: 'shop-owned', text: `Owned: ${p.powerups[pu.id] || 0}` }),
-    el('button', {
-      type: 'button', class: 'btn btn-primary', disabled: p.stardust < CONFIG.PRICES[pu.id],
-      onclick: () => { if (Store.spend(p, CONFIG.PRICES[pu.id], `powerup:${pu.id}`)) { Store.givePowerup(p, pu.id); Sound.coin(); Sound.powerup(); toast(`${pu.icon} ${pu.name} brewed!`); renderShop(); } },
-    }, `${CONFIG.PRICES[pu.id]} ✨`),
+    priceButton(p, CONFIG.PRICES[pu.id], `${CONFIG.PRICES[pu.id]} ✨`, () => { if (Store.spend(p, CONFIG.PRICES[pu.id], `powerup:${pu.id}`)) { Store.givePowerup(p, pu.id); Sound.coin(); Sound.powerup(); toast(`${pu.icon} ${pu.name} brewed!`); renderShop(); } }),
   ]));
   Store.refreshLives(p);
   items.push(el('div', { class: 'shop-item' }, [
@@ -1981,10 +2003,9 @@ function renderShop() {
     el('span', { class: 'shop-name', text: 'Life Elixir' }),
     el('span', { class: 'shop-desc', text: `Refill all ${CONFIG.MAX_LIVES} lives at once.` }),
     el('span', { class: 'shop-owned', text: `Lives: ${p.lives}/${CONFIG.MAX_LIVES}` }),
-    el('button', {
-      type: 'button', class: 'btn btn-primary', disabled: p.stardust < CONFIG.PRICES.lives || p.lives >= CONFIG.MAX_LIVES,
-      onclick: () => { if (Store.spend(p, CONFIG.PRICES.lives, 'lives')) { Store.refillLives(p); Sound.powerup(); toast('Lives refilled! 💜'); renderShop(); } },
-    }, `${CONFIG.PRICES.lives} ✨`),
+    p.lives >= CONFIG.MAX_LIVES
+      ? el('button', { type: 'button', class: 'btn btn-primary', disabled: true }, 'Lives full')
+      : priceButton(p, CONFIG.PRICES.lives, `${CONFIG.PRICES.lives} ✨`, () => { if (Store.spend(p, CONFIG.PRICES.lives, 'lives')) { Store.refillLives(p); Sound.powerup(); toast('Lives refilled! 💜'); renderShop(); } }),
   ]));
   const next = POWERUP_IDS.map(id => POWERUPS[id]).filter(pu => !open.includes(pu.id)).sort((a, b) => a.from - b.from)[0];
   if (next) items.push(el('p', { class: 'shop-next', text: open.length ? `More powerups arrive as you play: the next at level ${next.from}.` : `Powerups arrive as you play: the first at level ${next.from}.` }));
@@ -2015,7 +2036,7 @@ function renderThemes() {
         useTheme(t.id);
         renderThemes();
       },
-    }, [themeSwatch(t), el('span', { class: 'theme-name', text: `${open ? '' : '🔒 '}${t.name}` }), el('span', { class: 'theme-tag', text: tag })]);
+    }, [themeSwatch(t), el('span', { class: 'theme-name', text: t.name }), el('span', { class: open ? 'theme-tag' : 'theme-tag lock-note', text: open ? tag : `🔒 ${tag.replace(/^\S+ /, '')}` })]);
   };
   $('themeGrid').replaceChildren(
     ...Object.values(THEMES).filter(t => !t.festival).map(card),
@@ -2184,15 +2205,16 @@ function renderRace() {
 function raceSkyPanel(p, week) {
   const opts = Race.skyOpts(week);
   const best = Race.ensure(p).sky;
-  return el('div', { class: 'race-sky' }, [
+  const open = Store.opens(App.player, 'forge');
+  return el('div', { class: `race-sky${open ? '' : ' locked'}` }, [
     el('div', { class: 'race-sky-main' }, [
       el('p', { class: 'race-sky-title', text: '🌌 The Weekly Sky' }),
       el('p', { class: 'race-sky-line', text: `${DIFFICULTIES[opts.difficulty].label} · ${opts.code} · the same level for everyone` }),
       el('p', { class: 'race-sky-best', text: best ? `Your best this week: ${U.fmtNum(best)}` : 'Best score by Sunday wins.' }),
     ]),
-    Store.opens(App.player, 'forge')
+    open
       ? el('button', { type: 'button', class: 'btn btn-primary btn-small', onclick: () => { Sound.click(); startForge(opts); } }, 'Play ▶')
-      : el('span', { class: 'race-sky-lock', text: `Opens with the Star Forge, at level ${OPENS.forge}` }),
+      : el('span', { class: 'lock-note', text: `🔒 Opens at level ${OPENS.forge}` }),
   ]);
 }
 
