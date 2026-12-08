@@ -168,7 +168,7 @@ Levels are generated from a seed (`js/levels.js`). Difficulty is set the way mob
 - The curve settles into its full shape by level 150: from 65% at the start of a constellation to 40% at its end, and 25% for a Full Moon.
 - Star Forge: Gentle 85%, Mystic 60%, Wicked 40%, Nightmare 25%.
 
-A bot playing like a typical player (`js/solver.js`) plays each new level six times with no limit on casts, and the casts allowed are set where the target share of its games would have been won. Star thresholds come from its median game. A layout is re-rolled only if a strong player bot can't win it either. Bots rank levels well but don't predict people exactly, so the targets in `Levels.campaign` are the dial to turn, ideally against real pass rates from the tuning data.
+A bot playing like a typical player (`js/solver.js`) plays each new level six times with no limit on casts, and the casts allowed are set where the target share of its games would have been won. Star thresholds come from its median game. A layout is re-rolled if a strong player bot can't win it either, or if it can win it in one or two casts: one shot that drops the whole sky or frees every familiar makes no puzzle, and the typical bot, missing it, would allow far more casts than needed. Bots rank levels well but don't predict people exactly, so the targets in `Levels.campaign` are the dial to turn, ideally against real pass rates from the tuning data.
 
 Calibration for the first 500 campaign levels is pre-computed in `js/calibration.js`, so phones don't need to run it. Later levels and Star Forge levels are calibrated when they're generated.
 
