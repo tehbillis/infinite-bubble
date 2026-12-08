@@ -10,11 +10,11 @@ const GRID = (() => {
 })();
 
 // Fixed blockers: no colour, never match; removed by their own rule, by a
-// Bomb or Comet, or by falling. Mirrors bounce shots, nightshade spreads and
-// withers when popped beside, cauldrons fill from pops beside them. The level
-// generator places them first and the game draws them by hand.
+// Bomb or Comet, or by falling. Mirrors bounce shots, cauldrons fill from pops
+// beside them. Nightshade takes one orb beside it at the end of every cast,
+// with no warning which; a pop withers only the nightshade right beside it.
+// The level generator places them first and the game draws them by hand.
 const FIXED_BLOCKERS = new Set(['mirror', 'shade', 'cauldron']);
-const SHADE_EVERY = 3; // casts between nightshade spreading
 const CAULDRON_FULL = 3; // pops beside a cauldron before it overflows
 const HOURGLASS_BONUS = 3; // casts won for freeing an hourglass orb in time
 
@@ -34,7 +34,6 @@ class Board {
   clone() {
     const b = new Board(this.parity);
     b.rows = this.rows.map(row => row.map(o => (o ? Board.copyOrb(o) : null)));
-    b.shadeClock = this.shadeClock || 0;
     return b;
   }
 
@@ -199,7 +198,6 @@ class Board {
         if (o.kind === 'cauldron' && ++o.charge >= CAULDRON_FULL) out.overflow.push([nr, nc]);
       }
     }
-    if (out.withered.length) this.shadeClock = 0;
     return out;
   }
 
@@ -217,7 +215,7 @@ class Board {
   }
 
   // End of a cast: hourglasses tick (and turn to stone at 0), nightshade
-  // spreads every few casts, shifting orbs recolour and wandering orbs hop.
+  // spreads into one orb, shifting orbs recolour and wandering orbs hop.
   endOfCast(rng, colors) {
     const out = { petrified: [], spread: [], hops: [], shifted: 0 };
     this.eachCell((r, c, o) => {
@@ -226,23 +224,21 @@ class Board {
         out.petrified.push([r, c]);
       }
     });
-    let shades = 0;
-    this.eachCell((r, c, o) => { if (o.kind === 'shade') shades++; });
-    if (shades && ++this.shadeClock >= SHADE_EVERY) {
-      this.shadeClock = 0;
-      const targets = [];
-      this.eachCell((r, c, o) => {
-        if (o.kind !== 'shade') return;
-        for (const [nr, nc] of this.neighbors(r, c)) {
-          const t = this.get(nr, nc);
-          if (t && t.kind === 'n' && t.color >= 0) targets.push([nr, nc]);
-        }
-      });
-      if (targets.length) {
-        const [tr, tc] = targets[Math.floor(rng() * targets.length)];
-        Board.become(this.get(tr, tc), 'shade');
-        out.spread.push([tr, tc]);
+    // Nightshade: one plain, coloured orb beside it, each as likely as any other.
+    const targets = [], seen = new Set();
+    this.eachCell((r, c, o) => {
+      if (o.kind !== 'shade') return;
+      for (const [nr, nc] of this.neighbors(r, c)) {
+        const t = this.get(nr, nc), k = nr * 64 + nc;
+        if (!t || seen.has(k) || t.kind !== 'n' || t.color < 0) continue;
+        seen.add(k);
+        targets.push([nr, nc]);
       }
+    });
+    if (targets.length) {
+      const [tr, tc] = targets[Math.floor(rng() * targets.length)];
+      Board.become(this.get(tr, tc), 'shade');
+      out.spread.push([tr, tc]);
     }
     out.shifted = this.shiftColors(colors);
     out.hops = this.wander(rng);

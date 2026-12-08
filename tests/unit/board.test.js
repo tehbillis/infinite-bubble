@@ -130,3 +130,33 @@ test('a comet bounces off one wall and burns out at the next', () => {
   const free = b.trace(GRID.W / 2, 600, low, 0, { pierce: true });
   assert.ok(!free.burnout && free.points.length > 4, 'without the cap it zigzags up to the top');
 });
+
+// ---- Nightshade: one orb every cast; a pop withers only what it touches ----
+// A row of orbs with nightshade in the middle of the top row.
+function shadeRow() {
+  const b = new Board(0);
+  for (let c = 0; c < 11; c++) b.set(0, c, c === 5 ? { kind: 'shade', color: -1 } : orb(c % 3));
+  for (let c = 0; c < 10; c++) b.set(1, c, orb((c + 1) % 3));
+  return b;
+}
+const shadeCount = b => b.count(o => o.kind === 'shade');
+
+test('nightshade spreads into one orb beside it after every cast', () => {
+  const b = shadeRow();
+  for (let cast = 1; cast <= 4; cast++) {
+    const out = b.endOfCast(U.rng(cast), [0, 1, 2]);
+    assert.equal(out.spread.length, 1, `cast ${cast}`);
+    const [r, c] = out.spread[0];
+    assert.ok(b.neighbors(r, c).some(([a, d]) => b.get(a, d)?.kind === 'shade'), 'the new nightshade touches the patch');
+    assert.equal(shadeCount(b), 1 + cast);
+  }
+});
+
+test('a pop withers only the nightshade beside it, and does not stop the spread', () => {
+  const b = shadeRow();
+  for (const c of [4, 6]) Board.become(b.get(0, c), 'shade'); // a patch of three on the top row
+  const re = b.reactAround([[0, 3]]); // beside (0, 4) only
+  assert.deepEqual(sorted(re.withered), [[0, 4]]);
+  b.remove(re.withered);
+  assert.equal(b.endOfCast(U.rng(1), [0, 1, 2]).spread.length, 1, 'it still spreads that cast');
+});

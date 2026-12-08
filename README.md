@@ -50,7 +50,7 @@ Installed copies update themselves: when a new version is live, a "New version r
   | 91 | 🧿 Hex | Land beside it without popping anything and your next orb changes colour. |
   | 101 | 🧪 Cauldron | Fills from pops beside it; after three it boils over into a free Prism Orb. |
   | 111 | 🪞 Lunar mirror | Shots glance off it. The aim guide shows the bounce. |
-  | 121 | 🍄 Nightshade | Spreads into a neighbouring orb every 3 casts; pops beside it make it wither. |
+  | 121 | 🍄 Nightshade | Spreads into a neighbouring orb after every cast; a pop right beside it withers just that nightshade. |
   | 131 | 🦇 Wandering | Hops to a new spot after every cast. |
   | 141 | 🌑 Eclipse | Every 7 casts the sky goes dark and the aim guide shrinks until you free the sun orb. |
 
@@ -147,14 +147,21 @@ To hide an unsuitable name, set `hidden` to 1 on that row of `racers` in phpMyAd
 
 ## How levels are balanced
 
-Levels are generated from a seed (`js/levels.js`). A small bot (`js/solver.js`) then plays each new level, and the casts allowed and the star thresholds come from how many casts the bot needed: 1.4 times that plus 2 on the first levels, tightening to 1.2 times plus 2 as levels heat up. This keeps difficulty consistent across endless random layouts, and if the bot can't solve a layout it gets re-rolled.
+Levels are generated from a seed (`js/levels.js`). Difficulty is set the way mobile puzzle games set it: as a **target pass rate**, the share of first attempts a typical player should win.
 
-Calibration for the first 300 campaign levels is pre-computed in `js/calibration.js`, so phones don't need to run it. Later levels and Star Forge levels are calibrated when they're generated.
+- Levels 1-9 teach, and are near-certain wins (95%).
+- Each constellation is a sawtooth: its first level is the easiest and its ninth the hardest, and its Full Moon is the hard peak, the one hard level in ten. The next constellation starts easier again.
+- The curve settles into its full shape by level 150: from 65% at the start of a constellation to 40% at its end, and 25% for a Full Moon.
+- Star Forge: Gentle 85%, Mystic 60%, Wicked 40%, Nightmare 25%.
+
+A bot playing like a typical player (`js/solver.js`) plays each new level six times with no limit on casts, and the casts allowed are set where the target share of its games would have been won. Star thresholds come from its median game. A layout is re-rolled only if a strong player bot can't win it either. Bots rank levels well but don't predict people exactly, so the targets in `Levels.campaign` are the dial to turn, ideally against real pass rates from the tuning data.
+
+Calibration for the first 500 campaign levels is pre-computed in `js/calibration.js`, so phones don't need to run it. Later levels and Star Forge levels are calibrated when they're generated.
 
 ```sh
 node tools/sim.js 1 100 3      # weaker and stronger bots play levels 1-100; shows win rates and stars
 node tools/sim.js forge        # the same for each Star Forge difficulty (N=12 for more skies)
-node tools/sim.js bake 300     # regenerate js/calibration.js (do this after changing levels/board/solver)
+node tools/sim.js bake 500     # regenerate js/calibration.js (do this after changing levels/board/solver)
 ```
 
 `npm test` fails when the table no longer matches what the bot decides, so a stale table can't slip through.
@@ -210,7 +217,7 @@ The upload keeps a record of what it sent (`.ftp-deploy-sync-state.json`, refuse
 | `js/content.js` | Horoscopes, tarot fortunes and Moon Tasks |
 | `js/lessons.js` | What is introduced when, and the looping pictures that show it (drawn with js/game.js's own orb code) |
 | `js/constellations.js` | Zodiac constellation star patterns |
-| `js/calibration.js` | Generated calibration table for campaign levels 1-300 |
+| `js/calibration.js` | Generated calibration table for campaign levels 1-500 |
 | `js/ui.js` | Screens, menus, modals and boot |
 | `sw.js` | Service worker: offline play and app install |
 | `manifest.webmanifest` | App name, icons and colours for installing |

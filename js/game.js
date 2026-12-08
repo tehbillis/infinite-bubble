@@ -73,7 +73,6 @@ class Game {
     this.loadedFree = false; // true when it came from the Cosmic Meter
     this.banked = null; // { id, free }: a powerup parked in the "next" slot
     this.skillShots = 0;
-    this.board.shadeClock = 0;
     this.eclipse = false; // the sky is dark until the sun orb is freed
     this.sinceEclipse = 0;
     this.sunFreed = false;
