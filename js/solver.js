@@ -133,7 +133,8 @@ const Solver = {
       score += Math.round(Scoring.cast(res.popped, res.dropped) * Scoring.combo(combo) + res.spirits * Scoring.SPIRIT);
       cur = next;
       const present = new Set(board.cells().filter(([, , o]) => o.color >= 0).map(([, , o]) => o.color));
-      board.endOfCast(rng, level.palette.filter(k => present.has(k)));
+      const eoc = board.endOfCast(rng, level.palette.filter(k => present.has(k)));
+      if (eoc.loose.length) { board.remove(eoc.loose); board.trim(); } // shaken loose by a wanderer
       if (res.hexed) cur = U.pick(rng, level.palette);
       next = this.pickColor(board, level, rng, this.offsetFor(board, level));
       if (present.size && !present.has(cur)) cur = this.pickColor(board, level, rng, this.offsetFor(board, level));

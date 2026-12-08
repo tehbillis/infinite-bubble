@@ -51,17 +51,72 @@ test('floating lists exactly the orbs cut off from the ceiling', () => {
   assert.deepEqual(sorted(b.floating()), [[2, 5], [3, 5]]);
 });
 
-// Regression: the loop that tried a wandering orb's options counted against a
-// list it was shrinking, so it gave up after about half of them.
-test('a wandering orb tries every empty neighbour before giving up', () => {
-  // The wanderer at (1,5) hangs from (0,5) and holds up (2,5). Of its four
-  // empty neighbours, only (1,4) keeps everything attached.
-  for (let seed = 1; seed <= 40; seed++) {
-    const b = new Board(0);
-    b.set(0, 5, orb(1));
-    b.set(1, 5, orb(2, { wander: true }));
-    b.set(2, 5, orb(3));
-    assert.deepEqual(plain(b.wander(U.rng(seed))), [[[1, 5], [1, 4]]], `seed ${seed}`);
+// Lay out a sky from strings: S stone, W wanderer, digits plain orbs.
+function sky(lines) {
+  const b = new Board(0);
+  lines.forEach((line, r) => [...line].forEach((ch, c) => {
+    if (ch === 'S') b.set(r, c, { kind: 'stone', color: -1 });
+    else if (ch === 'W') b.set(r, c, orb(1, { wander: true }));
+    else if (ch !== '.') b.set(r, c, orb(+ch));
+  }));
+  return b;
+}
+const hexSteps = (b, [r, c], to) => { // moves from (r, c) to `to`, through any cell
+  let ring = [[r, c]], seen = new Set([r * 64 + c]);
+  for (let s = 0; s < 10; s++) {
+    if (ring.some(([a, d]) => a === to[0] && d === to[1])) return s;
+    ring = ring.flatMap(([a, d]) => b.neighbors(a, d)).filter(([a, d]) => !seen.has(a * 64 + d) && seen.add(a * 64 + d));
+  }
+  return Infinity;
+};
+
+test('a wandering orb flies up to three cells to a spot that leaves nothing hanging', () => {
+  // The wanderer at (1,5) hangs from (0,5) and holds up (2,5).
+  const far = new Set();
+  for (let seed = 1; seed <= 60; seed++) {
+    const b = sky(['.....3', '.....W', '.....3']);
+    const out = b.endOfCast(U.rng(seed), [1, 3]);
+    assert.equal(out.hops.length, 1, `seed ${seed}`);
+    const [[from, to, trade]] = plain(out.hops);
+    assert.ok(!trade);
+    assert.deepEqual(from, [1, 5]);
+    assert.ok(b.get(to[0], to[1]).wander);
+    assert.deepEqual(plain(out.loose), [], `seed ${seed}`);
+    assert.equal(b.floating().length, 0);
+    const steps = hexSteps(b, from, to);
+    assert.ok(steps >= 1 && steps <= 3, `seed ${seed}: ${steps}`);
+    assert.ok(to[0] <= 2, 'never below the lowest row');
+  }
+  // With room to roam, it often goes farther than one cell.
+  for (let seed = 1; seed <= 60; seed++) {
+    const b = sky(['33333333333', '33.33W333.3', '3.......3']);
+    const [[from, to]] = plain(b.endOfCast(U.rng(seed), [1, 3]).hops);
+    far.add(hexSteps(b, from, to));
+    assert.equal(b.floating().length, 0);
+  }
+  assert.ok(far.has(2) && far.has(3), [...far].join());
+});
+
+test('a boxed-in wandering orb trades places with a plain orb', () => {
+  for (let seed = 1; seed <= 20; seed++) {
+    const b = sky(['22222222222', '2222W222222']);
+    const out = b.endOfCast(U.rng(seed), [1, 2]);
+    const [[from, to, trade]] = plain(out.hops);
+    assert.equal(trade, true);
+    assert.ok(b.get(to[0], to[1]).wander);
+    assert.equal(b.get(from[0], from[1]).color, 2);
+    assert.equal(b.count(), 21);
+    assert.deepEqual(plain(out.loose), []);
+  }
+});
+
+test('with no safe spot and nothing to trade, a wandering orb moves anyway and shakes orbs loose', () => {
+  for (let seed = 1; seed <= 20; seed++) {
+    const b = sky(['....SSSS', '..S.SSSS', '..SS.SSS', '..SSW.SS', '..SS.S.S']);
+    assert.equal(b.floating().length, 0);
+    const out = b.endOfCast(U.rng(seed), [1]);
+    assert.equal(out.hops.length, 1);
+    assert.deepEqual(plain(out.loose), [[4, 5]], `seed ${seed}`); // the fewest it can drop
   }
 });
 
@@ -159,4 +214,44 @@ test('a pop withers only the nightshade beside it, and does not stop the spread'
   assert.deepEqual(sorted(re.withered), [[0, 4]]);
   b.remove(re.withered);
   assert.equal(b.endOfCast(U.rng(1), [0, 1, 2]).spread.length, 1, 'it still spreads that cast');
+});
+
+// Nightshade walled in by blockers and familiars, with plain orbs elsewhere.
+function walledIn() {
+  const b = new Board(0);
+  b.set(0, 0, orb(1)); b.set(0, 1, orb(2)); b.set(0, 2, orb(1));
+  b.set(0, 5, { kind: 'stone', color: -1 });
+  b.set(1, 4, { kind: 'stone', color: -1 });
+  b.set(1, 5, { kind: 'shade', color: -1 });
+  b.set(2, 4, { kind: 'spirit', color: -1 });
+  b.set(2, 5, { kind: 'spirit', color: -1 });
+  b.set(1, 6, { kind: 'stone', color: -1 });
+  b.set(0, 6, { kind: 'stone', color: -1 });
+  return b;
+}
+
+test('walled in, nightshade flowers after one cast, then blooms into an orb anywhere after the next', () => {
+  const b = walledIn();
+  const first = b.endOfCast(U.rng(1), [1, 2]);
+  assert.deepEqual(plain(first.spread), []);
+  assert.deepEqual(plain(first.budded), [[1, 5]]);
+  assert.equal(b.get(1, 5).flower, true);
+  const second = b.endOfCast(U.rng(2), [1, 2]);
+  assert.equal(second.bloomed.length, 1);
+  const [from, [tr, tc]] = plain(second.bloomed[0]);
+  assert.deepEqual(from, [1, 5]);
+  assert.equal(tr, 0, 'the seed lands on one of the plain orbs, far away');
+  assert.equal(b.get(tr, tc).kind, 'shade');
+  assert.equal(b.get(1, 5).flower, false, 'the flower is spent');
+  assert.equal(b.count(o => o.kind === 'shade'), 2);
+});
+
+test('a flower closes again if the nightshade can spread the usual way', () => {
+  const b = walledIn();
+  b.endOfCast(U.rng(1), [1, 2]);
+  b.set(1, 4, orb(2)); // a plain orb opens up beside it
+  const out = b.endOfCast(U.rng(1), [1, 2]);
+  assert.deepEqual(plain(out.spread), [[1, 4]]);
+  assert.deepEqual(plain(out.bloomed), []);
+  assert.equal(b.get(1, 5).flower, false);
 });

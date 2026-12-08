@@ -13,12 +13,16 @@ const GRID = (() => {
 // Bomb or Comet, or by falling. Mirrors bounce shots, cauldrons fill from pops
 // beside them. Nightshade takes one orb beside it at the end of every cast,
 // with no warning which; a pop withers only the nightshade right beside it.
+// Walled in, with no plain orb beside it to take, nightshade isn't done for:
+// after one such cast a piece of it flowers, and if it is still walled in
+// after the next, the flower blooms and seeds an orb anywhere in the sky.
 // The level generator places them first and the game draws them by hand.
 const FIXED_BLOCKERS = new Set(['mirror', 'shade', 'cauldron']);
 const CAULDRON_FULL = 3; // pops beside a cauldron before it overflows
 const HOURGLASS_BONUS = 3; // casts won for freeing an hourglass orb in time
 
 const NEIGHBORS_SHIFTED = [[0, -1], [0, 1], [-1, 0], [-1, 1], [1, 0], [1, 1]];
+const WANDER_REACH = 3; // how many cells a wandering orb can fly each cast
 const NEIGHBORS_FLUSH = [[0, -1], [0, 1], [-1, -1], [-1, 0], [1, -1], [1, 0]];
 // Neighbour lists depend only on (row shifted?, row, column), so they're built
 // once and shared: neighbors() is the hottest call in matching, falling and
@@ -42,12 +46,13 @@ class Board {
     return {
       color: o.color, kind: o.kind, lock: o.lock || 0, shift: !!o.shift, crystal: o.crystal || 0,
       veil: !!o.veil, hex: !!o.hex, timer: o.timer || 0, wander: !!o.wander, charge: o.charge || 0, sun: !!o.sun,
+      flower: !!o.flower,
     };
   }
 
   // Turn an orb into a colourless blocker (stone, nightshade), clearing every special.
   static become(o, kind) {
-    return Object.assign(o, { kind, color: -1, lock: 0, shift: false, crystal: 0, veil: false, hex: false, timer: 0, wander: false, sun: false });
+    return Object.assign(o, { kind, color: -1, lock: 0, shift: false, crystal: 0, veil: false, hex: false, timer: 0, wander: false, sun: false, flower: false });
   }
 
   // Can this orb join a match right now? (Thorns and crystal shells block it.)
@@ -215,9 +220,10 @@ class Board {
   }
 
   // End of a cast: hourglasses tick (and turn to stone at 0), nightshade
-  // spreads into one orb, shifting orbs recolour and wandering orbs hop.
+  // spreads into one orb (or, walled in, flowers and then blooms), shifting
+  // orbs recolour and wandering orbs hop.
   endOfCast(rng, colors) {
-    const out = { petrified: [], spread: [], hops: [], shifted: 0 };
+    const out = { petrified: [], spread: [], budded: [], bloomed: [], hops: [], loose: [], shifted: 0 };
     this.eachCell((r, c, o) => {
       if (o.timer > 0 && --o.timer === 0) {
         Board.become(o, 'stone');
@@ -225,9 +231,12 @@ class Board {
       }
     });
     // Nightshade: one plain, coloured orb beside it, each as likely as any other.
-    const targets = [], seen = new Set();
+    const targets = [], seen = new Set(), shades = [];
+    let flower = null;
     this.eachCell((r, c, o) => {
       if (o.kind !== 'shade') return;
+      shades.push([r, c]);
+      if (o.flower) flower = [r, c];
       for (const [nr, nc] of this.neighbors(r, c)) {
         const t = this.get(nr, nc), k = nr * 64 + nc;
         if (!t || seen.has(k) || t.kind !== 'n' || t.color < 0) continue;
@@ -235,35 +244,94 @@ class Board {
         targets.push([nr, nc]);
       }
     });
+    const plain = o => o.kind === 'n' && o.color >= 0;
     if (targets.length) {
       const [tr, tc] = targets[Math.floor(rng() * targets.length)];
       Board.become(this.get(tr, tc), 'shade');
       out.spread.push([tr, tc]);
+      if (flower) this.get(flower[0], flower[1]).flower = false; // no longer walled in: it closes
+    } else if (flower) {
+      // Still walled in: the flower blooms, seeding nightshade anywhere.
+      const anywhere = this.cells().filter(([, , o]) => plain(o));
+      this.get(flower[0], flower[1]).flower = false;
+      if (anywhere.length) {
+        const [tr, tc] = anywhere[Math.floor(rng() * anywhere.length)];
+        Board.become(this.get(tr, tc), 'shade');
+        out.bloomed.push([flower, [tr, tc]]);
+      }
+    } else if (shades.length && this.cells().some(([, , o]) => plain(o))) {
+      // Walled in for the first time: a piece of it flowers.
+      const [fr, fc] = shades[Math.floor(rng() * shades.length)];
+      this.get(fr, fc).flower = true;
+      out.budded.push([fr, fc]);
     }
     out.shifted = this.shiftColors(colors);
     out.hops = this.wander(rng);
+    out.loose = out.hops.length ? this.floating() : []; // left hanging by a wanderer: they fall
     return out;
   }
 
-  // Wandering orbs hop to a random empty neighbouring cell, as long as they
-  // stay attached and nothing else is left hanging. Returns [[from, to], ...].
+  // Wandering orbs fly up to WANDER_REACH cells after every cast, and are
+  // never stuck. Each, in order of preference: lands on an empty cell in
+  // reach that leaves nothing hanging; failing that, trades places with a
+  // plain orb in reach (flying past it, so the sky keeps its shape); failing
+  // both, lands where the fewest orbs are left hanging, and those fall
+  // (endOfCast returns them as `loose`). It never flies below the lowest row.
+  // Returns [[from, to], ...], with a third item true for a trade.
   wander(rng) {
     const movers = this.cells().filter(([, , o]) => o.wander);
     const hops = [];
+    const take = list => list.splice(Math.floor(rng() * list.length), 1)[0];
     for (const [r, c, o] of movers) {
       if (this.get(r, c) !== o) continue;
-      const options = this.neighbors(r, c).filter(([nr, nc]) => !this.get(nr, nc));
-      while (options.length) { // try every empty neighbour, in random order
-        const [nr, nc] = options.splice(Math.floor(rng() * options.length), 1)[0];
-        this.rows[r][c] = null;
-        this.set(nr, nc, o);
-        const attached = nr === 0 || this.neighbors(nr, nc).some(([a, b]) => this.get(a, b));
-        if (attached && !this.floating().length) { hops.push([[r, c], [nr, nc]]); break; }
+      const near = this.within(r, c, WANDER_REACH);
+      const options = near.filter(([nr, nc]) => !this.get(nr, nc));
+      let risky = null, worst = Infinity, moved = false;
+      this.rows[r][c] = null;
+      while (options.length) { // try every empty cell in reach, in random order
+        const [nr, nc] = take(options);
+        if (nr !== 0 && !this.neighbors(nr, nc).some(([a, b]) => this.get(a, b))) continue;
+        this.rows[nr][nc] = o;
+        const loose = this.floating().length;
         this.rows[nr][nc] = null;
-        this.rows[r][c] = o;
+        if (!loose) { this.rows[nr][nc] = o; hops.push([[r, c], [nr, nc]]); moved = true; break; }
+        if (loose < worst) { risky = [nr, nc]; worst = loose; }
+      }
+      this.rows[r][c] = o;
+      if (moved) { this.rows[r][c] = null; continue; }
+      const mates = near.filter(([a, b]) => { const t = this.get(a, b); return t && t.kind === 'n' && !t.wander; });
+      if (mates.length) {
+        const [a, b] = take(mates);
+        this.rows[r][c] = this.get(a, b);
+        this.rows[a][b] = o;
+        hops.push([[r, c], [a, b], true]);
+      } else if (risky) {
+        this.rows[r][c] = null;
+        this.rows[risky[0]][risky[1]] = o;
+        hops.push([[r, c], risky]);
       }
     }
     return hops;
+  }
+
+  // Every cell 1..steps moves from (r, c), going no lower than the lowest
+  // occupied row (or r, if that is lower).
+  within(r, c, steps) {
+    const floor = Math.max(r, this.lowestRow());
+    const seen = new Set([r * 64 + c]), out = [];
+    let ring = [[r, c]];
+    for (let s = 0; s < steps; s++) {
+      const next = [];
+      for (const [a, b] of ring) {
+        for (const [na, nb] of this.neighbors(a, b)) {
+          const k = na * 64 + nb;
+          if (na > floor || seen.has(k)) continue;
+          seen.add(k); next.push([na, nb]); out.push([na, nb]);
+        }
+      }
+      ring = next;
+    }
+    return out;
   }
 
   remove(list) {

@@ -1891,7 +1891,7 @@ function drawPreview(canvas, lvl, theme) {
 // ---------- Star Forge ----------
 const OBSTACLE_NAMES = {
   crystal: '💎 Crystal', lock: '🌿 Thorns', veil: '🌫️ Veiled', shift: '🌈 Shifting', timer: '⏳ Hourglass',
-  hex: '🧿 Hex', cauldron: '🧪 Cauldron', mirror: '🪞 Mirrors', shade: '🍄 Nightshade', wander: '🦇 Wandering', eclipse: '🌑 Eclipse',
+  hex: '🧿 Hex', cauldron: '🧪 Cauldron', mirror: '🪞 Mirrors', shade: '🍄 Nightshade', wander: '🪐 Wandering', eclipse: '🌑 Eclipse',
 };
 // The Star Forge opens at level OPENS.forge; before that its tile says when.
 function forgeOpen() {

@@ -50,8 +50,8 @@ Installed copies update themselves: when a new version is live, a "New version r
   | 91 | 🧿 Hex | Land beside it without popping anything and your next orb changes colour. |
   | 101 | 🧪 Cauldron | Fills from pops beside it; after three it boils over into a free Prism Orb. |
   | 111 | 🪞 Lunar mirror | Shots glance off it. The aim guide shows the bounce. |
-  | 121 | 🍄 Nightshade | Spreads into a neighbouring orb after every cast; a pop right beside it withers just that nightshade. |
-  | 131 | 🦇 Wandering | Hops to a new spot after every cast. |
+  | 121 | 🍄 Nightshade | Spreads into a neighbouring orb after every cast; a pop right beside it withers just that nightshade. Walled in with nothing to take, it flowers, and if still walled in next cast it blooms, seeding nightshade in a random orb anywhere. |
+  | 131 | 🪐 Wandering | Circled by a tiny moon. Flies up to 3 cells after every cast. Boxed in, it trades places with an orb; with no other move, it shakes orbs loose. |
   | 141 | 🌑 Eclipse | Every 7 casts the sky goes dark and the aim guide shrinks until you free the sun orb. |
 
   Star Forge uses them too: Mystic gets one gentle kind, Wicked thorns plus two others, Nightmare thorns, shifting orbs and three others.
