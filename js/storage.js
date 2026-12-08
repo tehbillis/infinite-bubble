@@ -5,19 +5,19 @@
 // `from`: the campaign level a player must reach before it opens. They come
 // one at a time, each with its own introduction (js/lessons.js).
 const POWERUPS = {
-  comet: { id: 'comet', name: 'Comet', icon: '☄️', from: 11, desc: 'Blazes through every orb in its path. It bounces off one wall, and burns out at the next.' },
-  bomb: { id: 'bomb', name: 'Moon Bomb', icon: '💣', from: 4, desc: 'Bursts every orb around where it lands, tombstones too.' },
-  prism: { id: 'prism', name: 'Prism Orb', icon: '🌈', from: 21, desc: 'Matches any colour it touches.' },
-  crystal: { id: 'crystal', name: 'Crystal Ball', icon: '🔮', from: 31, desc: 'Foresee the full path and landing spot for 5 casts.' },
+  comet: { id: 'comet', name: 'Comet', icon: '☄️', from: 17, desc: 'Blazes through every orb in its path. It bounces off one wall, and burns out at the next.' },
+  bomb: { id: 'bomb', name: 'Moon Bomb', icon: '💣', from: 8, desc: 'Bursts every orb around where it lands, tombstones too.' },
+  prism: { id: 'prism', name: 'Prism Orb', icon: '🌈', from: 31, desc: 'Matches any colour it touches.' },
+  crystal: { id: 'crystal', name: 'Crystal Ball', icon: '🔮', from: 47, desc: 'Foresee the full path and landing spot for 5 casts.' },
 };
 
 const POWERUP_IDS = Object.keys(POWERUPS);
 
 // The rest of the game that opens as a player goes: the campaign level to reach.
 const OPENS = {
-  meter: 5, // the Cosmic Meter (before it, nothing to charge it with)
-  festivals: 16, // Wheel of the Year festivals and their themes
-  forge: 51, // the Star Forge, and with it the Weekly Sky
+  meter: 21, // the Cosmic Meter (after two powerups, so it has something to load)
+  festivals: 64, // Wheel of the Year festivals and their themes
+  forge: 67, // the Star Forge, and with it the Weekly Sky
 };
 
 const Store = {
@@ -324,7 +324,8 @@ const Store = {
     const today = U.todayKey();
     if (!p.quests || p.quests.day !== today) {
       const rng = U.rng(U.hash(`${p.id}|quests|${today}`));
-      const picks = U.shuffle(rng, QUESTS.filter(q => q.id !== 'power' || this.openPowerups(p).length)).slice(0, 3);
+      const can = q => (q.id !== 'power' || this.openPowerups(p).length) && (q.id !== 'free' || (p.unlocked || 1) >= INTRO.rescue);
+      const picks = U.shuffle(rng, QUESTS.filter(can)).slice(0, 3);
       p.quests = {
         day: today, bonusClaimed: false,
         list: picks.map(q => {

@@ -90,12 +90,12 @@ test('a new player starts with no powerups, and they open one at a time', () => 
   const p = Store.newPlayer('Ada', 'leo');
   assert.deepEqual(Object.values(p.powerups).filter(Boolean), [], 'powerups come with their lessons');
   const at = n => { p.unlocked = n; return Store.openPowerups(p).sort().join(' '); };
-  assert.equal(at(1), '');
-  assert.equal(at(4), 'bomb');
-  assert.equal(at(11), 'bomb comet');
-  assert.equal(at(21), 'bomb comet prism');
-  assert.equal(at(31), 'bomb comet crystal prism');
-  for (const [what, from] of [['meter', 5], ['festivals', 16], ['forge', 51]]) {
+  assert.equal(at(7), '');
+  assert.equal(at(8), 'bomb');
+  assert.equal(at(17), 'bomb comet');
+  assert.equal(at(31), 'bomb comet prism');
+  assert.equal(at(47), 'bomb comet crystal prism');
+  for (const [what, from] of [['meter', 21], ['festivals', 64], ['forge', 67]]) {
     p.unlocked = from - 1;
     assert.equal(Store.opens(p, what), false, `${what} before level ${from}`);
     p.unlocked = from;

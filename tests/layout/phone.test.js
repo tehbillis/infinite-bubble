@@ -32,7 +32,7 @@ let browser;
 test.before(async () => { browser = await chromium.launch(); });
 test.after(async () => { await browser?.close(); });
 
-async function openGame({ width, height, phone, tallDvh = 0, unlocked = 7 }) {
+async function openGame({ width, height, phone, tallDvh = 0, unlocked = 37 }) {
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: phone ? 2.75 : 1, isMobile: phone, hasTouch: phone, serviceWorkers: 'block' });
   const page = await context.newPage();
   const errors = [];
@@ -48,7 +48,7 @@ async function openGame({ width, height, phone, tallDvh = 0, unlocked = 7 }) {
   });
   await page.goto('http://game.test/');
   await page.waitForFunction(() => typeof App !== 'undefined' && App.screen === 'playersScreen');
-  // A player partway through the first chapter.
+  // A player partway through the campaign (level 37 unless a test says otherwise).
   await page.evaluate(at => {
     const p = Store.addPlayer('Tester', 'leo');
     p.unlocked = at;
@@ -92,8 +92,9 @@ async function readLesson(page, step) {
 async function playThrough(size) {
   const { page, context, errors } = await openGame(size);
   try {
-    // Home -> Play. Level 7 for this player brings a lesson (golden orbs,
-    // skill shots and combos are all still to come), and so does the next start.
+    // Home -> Play. Level 37 for this player brings a lesson (its sky has
+    // familiars and is tall, both still new to this save, and combos arrive
+    // here), and so does the next start.
     await page.click('.btn-play', { force: true }); // force: its glow pulses, so it is never "stable"
     await toScreen(page, 'gameScreen');
     await readLesson(page, 'level started from Home');
@@ -127,8 +128,8 @@ test('small phone', () => playThrough({ width: 360, height: 640, phone: true }))
 test('desktop', () => playThrough({ width: 1280, height: 800, phone: false }));
 
 test('a new powerup: its own window first, the level waits, and the gift flies to the bar', async () => {
-  // Level 4 opens the Moon Bomb, with two to try.
-  const { page, context, errors } = await openGame({ width: 360, height: 640, phone: true, unlocked: 4 });
+  // Level 8 opens the Moon Bomb, with two to try.
+  const { page, context, errors } = await openGame({ width: 360, height: 640, phone: true, unlocked: 8 });
   try {
     await page.click('.btn-play', { force: true });
     await toScreen(page, 'gameScreen');

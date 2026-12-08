@@ -26,13 +26,27 @@ Installed copies update themselves: when a new version is live, a "New version r
 
   | Level | What arrives |
   | --- | --- |
-  | 1–10 | One lesson a level: casting, swapping, familiars, the Moon Bomb (4), the Cosmic Meter (5), falling orbs, tall skies, golden orbs, skill shots, combos |
-  | 11–12 | ☄️ Comet, then the Lucky Streak (on the first level that starts with one) |
-  | 16 | Festivals and their themes (a welcome on the home screen) |
-  | 21 | 🌈 Prism Orb |
-  | 31 | 🔮 Crystal Ball |
-  | 41+ | A new special orb with each constellation (below) |
-  | 51 | The Star Forge and the Weekly Sky (a welcome on the home screen) |
+  | 1 | Casting |
+  | 4 | Swapping the next orb |
+  | 8 | 💣 Moon Bomb |
+  | 11 | Falling orbs |
+  | 14 | Familiars to free |
+  | 17 | ☄️ Comet |
+  | 21 | The Cosmic Meter |
+  | 24 | Golden orbs |
+  | 27 | Tombstones |
+  | 31 | 🌈 Prism Orb |
+  | 34 | Tall skies |
+  | 37 | Combos |
+  | 41 | 💎 Crystal orbs, the first special orb (one more with each constellation, below) |
+  | 44 | Skill shots |
+  | 47 | 🔮 Crystal Ball |
+  | 54 | The Lucky Streak (on the first level from here that starts with one) |
+  | 58 | The sky descends |
+  | 64 | Festivals and their themes (a welcome on the home screen) |
+  | 67 | The Star Forge and the Weekly Sky (a welcome on the home screen) |
+
+  New things arrive at least three levels apart, so each has a couple of levels to sink in. The special orbs keep to the first level of each constellation (41, 51, 61…).
 
   Each powerup comes with two to try. Until it opens it is not in the bar, the Apothecary or the Cosmic Meter, and a reward that would give it gives an open one instead (stardust before any is open).
 - **Endless campaign.** Each 10-level chapter belongs to a zodiac sign and ends with a *Full Moon* boss. After Pisces the zodiac cycles round again (Aries II…), so the levels never run out.
