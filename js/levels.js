@@ -102,8 +102,9 @@ const REVEAL_PATTERNS = ['full', 'waves', 'columns', 'checker', 'full', 'hourgla
 const Levels = {
   // Pre-baked results for the first campaign levels (js/calibration.js), plus
   // anything calibrated this session.
-  // A sixth value of 0 marks an attempt the bot failed (the level re-rolls).
-  calibrated: new Map(typeof CALIBRATION !== 'undefined' ? Object.entries(CALIBRATION).map(([k, v]) => [k, { shots: v[0], botUsed: v[1], starScores: [0, v[2], v[3]], descendEvery: v[4], botWon: v[5] !== 0 }]) : []),
+  // A sixth value marks a layout that re-rolls: 0 the bot failed it, 2 a
+  // strong player wins it in a cast or two.
+  calibrated: new Map(typeof CALIBRATION !== 'undefined' ? Object.entries(CALIBRATION).map(([k, v]) => [k, { shots: v[0], botUsed: v[1], starScores: [0, v[2], v[3]], descendEvery: v[4], botWon: v[5] !== 0, quick: v[5] === 2 }]) : []),
 
   // Parameters for campaign level n (1-based). Each 10-level chapter belongs to
   // a zodiac sign; difficulty rises through the chapter, peaks at the full-moon
@@ -318,8 +319,9 @@ const Levels = {
     };
     if (calibrate) {
       this.calibrate(level, h);
-      // The bot couldn't solve it: re-roll from a derived seed (still deterministic).
-      if (!level.botWon && (p.attempt || 0) < 3) return this.generate({ ...p, seed: (p.seed + 0x9e3779b9) >>> 0, attempt: (p.attempt || 0) + 1 });
+      // The bot couldn't solve it, or it falls in a cast or two: re-roll from a
+      // derived seed (still deterministic).
+      if ((!level.botWon || level.quick) && (p.attempt || 0) < 3) return this.generate({ ...p, seed: (p.seed + 0x9e3779b9) >>> 0, attempt: (p.attempt || 0) + 1 });
     } else this.estimate(level, h);
     return level;
   },
@@ -343,8 +345,8 @@ const Levels = {
   // allowed are where that share of its games would have been won. Bots rank
   // levels well but don't predict people exactly, so the targets are the
   // dial; real pass rates (tuning data) can move them. A level is re-rolled
-  // only if a strong player can't win it at all. Stars come from the typical
-  // player's median game.
+  // if a strong player can't win it at all, or can win it in a cast or two.
+  // Stars come from the typical player's median game.
   calibrate(level, h) {
     const key = this.key(level);
     const hit = this.calibrated.get(key);
@@ -366,6 +368,12 @@ const Levels = {
       room = 1.15; // casts from the strong player's games, with a little room
     }
     level.botWon = won.length > 0;
+    // A sky a strong player brings down in one or two casts (one shot drops
+    // it all, or frees every familiar) is no puzzle, and the typical bot,
+    // missing that shot, would allow far more casts than it needs. Players
+    // won such levels in a cast and a few seconds. It depends on the orbs
+    // dealt, so a dozen deals are tried: cheaper than one full bot game.
+    level.quick = Array.from({ length: 12 }, (_, i) => i).some(i => Solver.play(level, { skill: 0.95, seed: level.seed ^ (0x77 + i * 0x35), angles: 40, maxShots: 2 }).won);
     let used, base, left, budget;
     if (won.length) {
       const sorted = won.map(r => r.used).sort((a, b) => a - b);
@@ -395,8 +403,8 @@ const Levels = {
     const s2 = base * 0.9 + left * 8 + 100 * Math.max(0, level.shots - used * 1.15);
     const s3 = base * 1.1 + left * 10 + 100 * Math.max(0, level.shots - used * 0.85);
     level.starScores = [0, Math.round(s2 / 10) * 10, Math.round(Math.max(s3, s2 * 1.2) / 10) * 10];
-    const { shots, botUsed, starScores, descendEvery, botWon } = level;
-    this.calibrated.set(key, { shots, botUsed, starScores, descendEvery, botWon });
+    const { shots, botUsed, starScores, descendEvery, botWon, quick } = level;
+    this.calibrated.set(key, { shots, botUsed, starScores, descendEvery, botWon, quick });
   },
 
   // Remove floating islands by hanging them from the ceiling on "chains" of orbs.
