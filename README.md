@@ -1,6 +1,8 @@
 <div align="center">
 
-# 🔮 Infinite Bubble
+<img src="img/icon-512.png" width="128" alt="Infinite Bubble app icon">
+
+# Infinite Bubble
 
 **A spooky, cosy, astrology-themed bubble shooter whose sky never runs out.**
 
@@ -19,18 +21,18 @@ Free the familiars, outwit wandering orbs and creeping nightshade, and race your
 
 Built mobile-first for phones, and it plays just as well on tablets and desktops. There are no accounts, no build step and no dependencies: it's plain HTML, CSS and JavaScript. Play it at **[infinitebubble.williamgreen.dev](https://infinitebubble.williamgreen.dev/)** or on **[GitHub Pages](https://tehbillis.github.io/infinite-bubble/)**.
 
-## ✨ Highlights
+## <img src=".github/media/icons/spark.svg" height="26" alt=""> Highlights
 
-- 🌌 **Endless campaign.** Every ten levels is a zodiac constellation ending in a *Full Moon* boss, and after Pisces the wheel turns again, so the levels never run out.
-- 🧩 **Eleven kinds of obstacle**: crystal shells, thorns, veils, shifting colours, hourglasses, hexes, cauldrons, lunar mirrors, spreading nightshade, wandering orbs and eclipses that darken the sky.
-- 🎓 **A gentle pace.** Something new arrives every few levels, each with its own little animated lesson.
-- 🏆 **The Star Race.** Weekly races with friends and everyone else: stars won, a shared Weekly Sky, and a goal your group reaches together.
-- 🌕 **The real sky counts.** Tonight's moon phase shines in the background, full moons pay bonus stardust, and the eight festivals of the Wheel of the Year bring their own themes.
-- 📜 **Long-term goals.** Sixteen sigils in the Grimoire, a Lucky Streak, Star Chests, daily Moon Tasks and a tarot card a day.
-- 🛠️ **Star Forge.** Build random skies at four difficulties and share them with a five-letter cosmic code.
-- 📱 **Installs like an app** and plays offline. Orbs differ by symbol as well as colour, so it stays playable for colour-blind players.
+- <img src=".github/media/icons/stars.svg" height="20" alt=""> **Endless campaign.** Every ten levels is a zodiac constellation ending in a *Full Moon* boss, and after Pisces the wheel turns again, so the levels never run out.
+- <img src=".github/media/icons/crystal.svg" height="20" alt=""> **Eleven kinds of obstacle**: crystal shells, thorns, veils, shifting colours, hourglasses, hexes, cauldrons, lunar mirrors, spreading nightshade, wandering orbs and eclipses that darken the sky.
+- <img src=".github/media/icons/hand.svg" height="20" alt=""> **A gentle pace.** Something new arrives every few levels, each with its own little animated lesson.
+- <img src=".github/media/icons/trophy.svg" height="20" alt=""> **The Star Race.** Weekly races with friends and everyone else: stars won, a shared Weekly Sky, and a goal your group reaches together.
+- <img src=".github/media/icons/moon.svg" height="20" alt=""> **The real sky counts.** Tonight's moon phase shines in the background, full moons pay bonus stardust, and the eight festivals of the Wheel of the Year bring their own themes.
+- <img src=".github/media/icons/book.svg" height="20" alt=""> **Long-term goals.** Sixteen sigils in the Grimoire, a Lucky Streak, Star Chests, daily Moon Tasks and a tarot card a day.
+- <img src=".github/media/icons/ball.svg" height="20" alt=""> **Star Forge.** Build random skies at four difficulties and share them with a five-letter cosmic code.
+- <img src=".github/media/icons/phone.svg" height="20" alt=""> **Installs like an app** and plays offline. Orbs differ by symbol as well as colour, so it stays playable for colour-blind players.
 
-## 📸 A look around
+## <img src=".github/media/icons/eye.svg" height="26" alt=""> A look around
 
 <table>
   <tr>
@@ -45,7 +47,7 @@ Built mobile-first for phones, and it plays just as well on tablets and desktops
   </tr>
 </table>
 
-## 🎓 Learn as you go
+## <img src=".github/media/icons/book.svg" height="26" alt=""> Learn as you go
 
 Each new thing gets a window of its own with a looping picture, drawn live by the game's own orb code:
 
@@ -53,24 +55,24 @@ Each new thing gets a window of its own with a looping picture, drawn live by th
   <tr>
     <td align="center" width="25%"><img src=".github/media/lessons/aim.webp" width="200" alt="Lesson: drag to aim, let go to cast"><br><sub>Casting</sub></td>
     <td align="center" width="25%"><img src=".github/media/lessons/swap.webp" width="200" alt="Lesson: tap the little orb to swap"><br><sub>Swapping</sub></td>
-    <td align="center" width="25%"><img src=".github/media/lessons/bomb.webp" width="200" alt="Lesson: the Moon Bomb bursts every orb around it"><br><sub>💣 Moon Bomb</sub></td>
-    <td align="center" width="25%"><img src=".github/media/lessons/comet.webp" width="200" alt="Lesson: the Comet blazes through a row of orbs"><br><sub>☄️ Comet</sub></td>
+    <td align="center" width="25%"><img src=".github/media/lessons/bomb.webp" width="200" alt="Lesson: the Moon Bomb bursts every orb around it"><br><sub><img src=".github/media/icons/bomb.svg" height="18" alt=""> Moon Bomb</sub></td>
+    <td align="center" width="25%"><img src=".github/media/lessons/comet.webp" width="200" alt="Lesson: the Comet blazes through a row of orbs"><br><sub><img src=".github/media/icons/comet.svg" height="18" alt=""> Comet</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src=".github/media/lessons/prism.webp" width="200" alt="Lesson: the Prism Orb matches two colours at once"><br><sub>🌈 Prism Orb</sub></td>
-    <td align="center"><img src=".github/media/lessons/mirror.webp" width="200" alt="Lesson: a cast glances off a lunar mirror"><br><sub>🪞 Lunar mirrors</sub></td>
-    <td align="center"><img src=".github/media/lessons/shade.webp" width="200" alt="Lesson: nightshade spreads into a neighbouring orb"><br><sub>🍄 Nightshade</sub></td>
-    <td align="center"><img src=".github/media/lessons/wander.webp" width="200" alt="Lesson: an orb with a tiny moon in orbit hops to new spots"><br><sub>🪐 Wandering orbs</sub></td>
+    <td align="center"><img src=".github/media/lessons/prism.webp" width="200" alt="Lesson: the Prism Orb matches two colours at once"><br><sub><img src=".github/media/icons/prism.svg" height="18" alt=""> Prism Orb</sub></td>
+    <td align="center"><img src=".github/media/lessons/mirror.webp" width="200" alt="Lesson: a cast glances off a lunar mirror"><br><sub><img src=".github/media/icons/mirror.svg" height="18" alt=""> Lunar mirrors</sub></td>
+    <td align="center"><img src=".github/media/lessons/shade.webp" width="200" alt="Lesson: nightshade spreads into a neighbouring orb"><br><sub><img src=".github/media/icons/mushroom.svg" height="18" alt=""> Nightshade</sub></td>
+    <td align="center"><img src=".github/media/lessons/wander.webp" width="200" alt="Lesson: an orb with a tiny moon in orbit hops to new spots"><br><sub><img src=".github/media/icons/orbit.svg" height="18" alt=""> Wandering orbs</sub></td>
   </tr>
 </table>
 
-## 🎨 Themes
+## <img src=".github/media/icons/palette.svg" height="26" alt=""> Themes
 
 Every theme restyles the orbs, the animated sky, the menus and the words of praise, and each festival brings one more that you can keep. Here are Midnight Zodiac, Haunted Hollow, Crystal Tarot and Blood Moon:
 
 <p align="center"><img src=".github/media/themes.webp" alt="The same level in four themes: Midnight Zodiac, Haunted Hollow, Crystal Tarot and Blood Moon"></p>
 
-## 🕹️ Play locally
+## <img src=".github/media/icons/home.svg" height="26" alt=""> Play locally
 
 ```sh
 python3 -m http.server 8000
@@ -79,16 +81,16 @@ python3 -m http.server 8000
 
 Opening `index.html` directly also works.
 
-## 📲 Install it on your phone
+## <img src=".github/media/icons/phone.svg" height="26" alt=""> Install it on your phone
 
 Infinite Bubble is a Progressive Web App (PWA), so you can install it from https://infinitebubble.williamgreen.dev/ or https://tehbillis.github.io/infinite-bubble/ and it opens full screen like a normal app, even offline. Both are the same game and race together on one server. Each keeps its own players and progress on the phone, though, as every web address has its own storage.
 
-- **Android (Chrome):** tap ⚙️ Settings → 📲 Install app, or use the browser menu → *Install app*.
-- **iPhone / iPad (Safari):** tap Share → *Add to Home Screen*. Settings → 📲 Install app shows the same steps.
+- **Android (Chrome):** tap <img src=".github/media/icons/gear.svg" height="20" alt=""> Settings → <img src=".github/media/icons/phone.svg" height="20" alt=""> Install app, or use the browser menu → *Install app*.
+- **iPhone / iPad (Safari):** tap Share → *Add to Home Screen*. Settings → <img src=".github/media/icons/phone.svg" height="20" alt=""> Install app shows the same steps.
 
 Installed copies update themselves: when a new version is live, a "New version ready" message appears on the menus (never mid-level), and tapping it refreshes. Saves stay on the device. On Android the installed app shares progress with Chrome; on iPhone the home-screen app keeps its own save, separate from Safari's.
 
-## 📖 Everything in it
+## <img src=".github/media/icons/great.svg" height="26" alt=""> Everything in it
 
 - **A gentle pace.** Things arrive one at a time, each in a window of its own before the level card, with a ribbon saying what kind of thing is new and a little looping picture drawn by the game's own orb code (js/lessons.js). How to Play shows only what a player has met so far:
 
@@ -96,17 +98,17 @@ Installed copies update themselves: when a new version is live, a "New version r
   | --- | --- |
   | 1 | Casting |
   | 4 | Swapping the next orb |
-  | 8 | 💣 Moon Bomb |
+  | 8 | <img src=".github/media/icons/bomb.svg" height="20" alt=""> Moon Bomb |
   | 11 | Falling orbs, and golden orbs |
   | 14 | Familiars to free |
-  | 17 | ☄️ Comet |
+  | 17 | <img src=".github/media/icons/comet.svg" height="20" alt=""> Comet |
   | 21 | The Cosmic Meter, and the Lucky Streak that charges it |
   | 27 | Tombstones |
-  | 31 | 🌈 Prism Orb |
+  | 31 | <img src=".github/media/icons/prism.svg" height="20" alt=""> Prism Orb |
   | 34 | Tall skies |
   | 37 | Combos, and skill shots |
-  | 41 | 💎 Crystal orbs, the first special orb (one more with each constellation, below) |
-  | 47 | 🔮 Crystal Ball |
+  | 41 | <img src=".github/media/icons/crystal.svg" height="20" alt=""> Crystal orbs, the first special orb (one more with each constellation, below) |
+  | 47 | <img src=".github/media/icons/ball.svg" height="20" alt=""> Crystal Ball |
   | 58 | The sky descends |
   | 64 | Festivals and their themes (a welcome on the home screen) |
   | 67 | The Star Forge and the Weekly Sky (a welcome on the home screen) |
@@ -121,23 +123,23 @@ Installed copies update themselves: when a new version is live, a "New version r
 
   | From | Obstacle | How it works |
   | --- | --- | --- |
-  | 41 | 💎 Crystal | An icy shell stops the orb matching. Land a cast beside it to crack it (some take two hits). |
-  | 51 | 🌿 Thorns | Can't match until a pop right beside it breaks the thorns. |
-  | 61 | 🌫️ Veiled | Its colour is hidden until a pop beside it lifts the veil. |
-  | 71 | 🌈 Shifting | Changes to the next colour after every cast. |
-  | 81 | ⏳ Hourglass | Pop or drop it within 8 casts for +3 casts, or it turns to stone. |
-  | 91 | 🧿 Hex | Land beside it without popping anything and your next orb changes colour. |
-  | 101 | 🧪 Cauldron | Fills from pops beside it; after three it boils over into a free Prism Orb. |
-  | 111 | 🪞 Lunar mirror | Shots glance off it. The aim guide shows the bounce. |
-  | 121 | 🍄 Nightshade | Spreads into a neighbouring orb after every cast; a pop right beside it withers just that nightshade. Walled in with nothing to take, it flowers, and if still walled in next cast it blooms, seeding nightshade in a random orb anywhere. |
-  | 131 | 🪐 Wandering | Circled by a tiny moon. Flies up to 3 cells after every cast. Boxed in, it trades places with an orb; with no other move, it shakes orbs loose, which score nothing (walled in by tombstones and the like, it waits). |
-  | 141 | 🌑 Eclipse | Every 7 casts the sky goes dark and the aim guide shrinks until you free the sun orb. |
+  | 41 | <img src=".github/media/icons/crystal.svg" height="20" alt=""> Crystal | An icy shell stops the orb matching. Land a cast beside it to crack it (some take two hits). |
+  | 51 | <img src=".github/media/icons/thorns.svg" height="20" alt=""> Thorns | Can't match until a pop right beside it breaks the thorns. |
+  | 61 | <img src=".github/media/icons/fog.svg" height="20" alt=""> Veiled | Its colour is hidden until a pop beside it lifts the veil. |
+  | 71 | <img src=".github/media/icons/prism.svg" height="20" alt=""> Shifting | Changes to the next colour after every cast. |
+  | 81 | <img src=".github/media/icons/hourglass.svg" height="20" alt=""> Hourglass | Pop or drop it within 8 casts for +3 casts, or it turns to stone. |
+  | 91 | <img src=".github/media/icons/eye.svg" height="20" alt=""> Hex | Land beside it without popping anything and your next orb changes colour. |
+  | 101 | <img src=".github/media/icons/potion.svg" height="20" alt=""> Cauldron | Fills from pops beside it; after three it boils over into a free Prism Orb. |
+  | 111 | <img src=".github/media/icons/mirror.svg" height="20" alt=""> Lunar mirror | Shots glance off it. The aim guide shows the bounce. |
+  | 121 | <img src=".github/media/icons/mushroom.svg" height="20" alt=""> Nightshade | Spreads into a neighbouring orb after every cast; a pop right beside it withers just that nightshade. Walled in with nothing to take, it flowers, and if still walled in next cast it blooms, seeding nightshade in a random orb anywhere. |
+  | 131 | <img src=".github/media/icons/orbit.svg" height="20" alt=""> Wandering | Circled by a tiny moon. Flies up to 3 cells after every cast. Boxed in, it trades places with an orb; with no other move, it shakes orbs loose, which score nothing (walled in by tombstones and the like, it waits). |
+  | 141 | <img src=".github/media/icons/eclipse.svg" height="20" alt=""> Eclipse | Every 7 casts the sky goes dark and the aim guide shrinks until you free the sun orb. |
 
   Star Forge uses them too: Mystic gets one gentle kind, Wicked thorns plus two others, Nightmare thorns, shifting orbs and three others.
 - **Skill shots.** A shot can slip through a gap narrower than an orb (two orbs a space apart) into the pocket behind, for +150. Two orbs that touch never let one through.
 - **Points.** A popped orb is worth 10, a fallen one 30 (40 each when five or more fall together). Each fall shows its points as it bounces off the floor of the sky. Combos multiply both: each popping cast in a row scores a quarter more.
 - **Star Forge.** A level builder that makes random levels at Gentle, Mystic, Wicked or Nightmare difficulty. Wicked and Nightmare also trim the casts the bot would allow. Every *cosmic code* (e.g. `K7Q2M`) builds the same level each time, so codes can be shared.
-- **Earned powerups.** Comet (it bounces off one wall and burns out at the next), Moon Bomb, Prism Orb and Crystal Ball are brewed in the Apothecary with stardust ✨. Stardust is earned by winning levels, popping golden orbs and drawing the Daily Fortune. Using a powerup doesn't spend a cast. Tap the little orb beside the launcher to *bank* a loaded powerup (including a Cosmic Charge) and keep casting orbs; tap again to bring it back.
+- **Earned powerups.** Comet (it bounces off one wall and burns out at the next), Moon Bomb, Prism Orb and Crystal Ball are brewed in the Apothecary with stardust <img src=".github/media/icons/dust.svg" height="20" alt="">. Stardust is earned by winning levels, popping golden orbs and drawing the Daily Fortune. Using a powerup doesn't spend a cast. Tap the little orb beside the launcher to *bank* a loaded powerup (including a Cosmic Charge) and keep casting orbs; tap again to bring it back.
 - **Cosmic Meter.** Every orb cleared fills the arc around the launcher. When it's full you get a free powerup.
 - **Lucky Streak.** Wins in a row light up to three flames on the home screen. One, two and three wins start the next level with the Cosmic Meter a quarter, half and all but full. Losing (or giving up) puts the flames out, and the lose screen says so.
 - **Star Chest.** Every 15 campaign stars fills a chest of stardust and powerups; every third one is a Grand chest with lives as well. Its bar fills on the win screen, where a full chest opens on the spot, and it sits on the home screen too. Only new stars count, so replays can't farm it.
@@ -169,7 +171,7 @@ Installed copies update themselves: when a new version is live, a "New version r
   For the race, only names, signs and race numbers are sent: no email or password. Each player gets a random key stored on the phone. If the server isn't set up or can't be reached, nothing about the race shows and the game plays as before; numbers are kept on the phone and sent when it's back.
 - **Players.** Like Memory Snap 2: pick who's playing, or create a player with a name and a zodiac sign. Progress is saved in the browser (`localStorage`).
 
-## 🖥️ The Star Race server
+## <img src=".github/media/icons/flag.svg" height="26" alt=""> The Star Race server
 
 The race runs on PHP 7.4+ and MySQL/MariaDB, so ordinary shared hosting (cPanel) works:
 
@@ -224,7 +226,7 @@ Click a column to sort; **Export** saves any of them as CSV. Players show as the
 
 To hide an unsuitable name, set `hidden` to 1 on that row of `racers` in phpMyAdmin. The racer stays in their groups but leaves the global boards.
 
-## ⚖️ How levels are balanced
+## <img src=".github/media/icons/chart.svg" height="26" alt=""> How levels are balanced
 
 Levels are generated from a seed (`js/levels.js`). Difficulty is set the way mobile puzzle games set it: as a **target pass rate**, the share of first attempts a typical player should win.
 
@@ -245,7 +247,7 @@ node tools/sim.js bake 500     # regenerate js/calibration.js (do this after cha
 
 `npm test` fails when the table no longer matches what the bot decides, so a stale table can't slip through.
 
-## ✅ Checks
+## <img src=".github/media/icons/target.svg" height="26" alt=""> Checks
 
 The game needs nothing installed. The checks need Node.js 22 or newer:
 
@@ -260,7 +262,7 @@ npm run check                    # all three
 
 GitHub Actions runs all three on every pull request and every push to `main` (`.github/workflows/checks.yml`).
 
-## 🚀 Publishing
+## <img src=".github/media/icons/shoot.svg" height="26" alt=""> Publishing
 
 `main` is published to two addresses:
 
@@ -277,7 +279,7 @@ The upload logs in with three repository secrets (**Settings → Secrets and var
 
 The upload keeps a record of what it sent (`.ftp-deploy-sync-state.json`, refused to visitors), so later uploads only send changes and delete files that left the game. It leaves alone anything else in the folder, such as `cgi-bin`.
 
-## 🗺️ Code map
+## <img src=".github/media/icons/map.svg" height="26" alt=""> Code map
 
 | File | What it does |
 | --- | --- |
@@ -309,7 +311,7 @@ The upload keeps a record of what it sent (`.ftp-deploy-sync-state.json`, refuse
 | `tests/layout/` | Phone and desktop layout check in a real browser (`npm run test:layout`) |
 | `.github/media/` | The pictures in this README (kept out of `img/`, so they aren't uploaded with the game) |
 
-## 📄 License
+## <img src=".github/media/icons/card.svg" height="26" alt=""> License
 
 © 2026 William Green. Infinite Bubble is licensed under [Creative Commons Attribution-NonCommercial 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (CC BY-NC 4.0). See [LICENSE](LICENSE).
 

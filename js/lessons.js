@@ -847,8 +847,10 @@ const SCENES = {
   } },
 
   wander: { len: 4.8, still: 1.25, draw(s, t) {
-    s.grid([[orb(0), 0, 0], [orb(2), 1, 0], [orb(3), 2, 0], [orb(1), 3, 0], [orb(0), 4, 0], [orb(2), 5, 0]], t);
-    const spots = [hx(1, 1), hx(3, 1), hx(3, 2)], hops = [1.0, 2.4, 3.8];
+    // It hops among spots in the sky, each attached and within three cells:
+    // under the top row, along it, then up into the gap in it, and back.
+    s.grid([[orb(0), 0, 0], [orb(2), 1, 0], [orb(3), 2, 0], [orb(0), 3, 0], [orb(2), 5, 0], [orb(3), 0, 1], [orb(0), 4, 1]], t);
+    const spots = [hx(1, 1), hx(3, 1), hx(4, 0)], hops = [1.0, 2.4, 3.8];
     let at = spots[0];
     hops.forEach((h, i) => {
       const k = smooth(span(t, h, h + 0.5));
