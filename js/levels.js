@@ -46,7 +46,7 @@ const OBSTACLES = [
   { id: 'cauldron', from: 101, count: [1, 2] }, // fills from pops beside it, spills a Prism
   { id: 'mirror', from: 111, count: [2, 4] }, // bounces shots
   { id: 'shade', from: 121, count: [1, 3] }, // nightshade: spreads, withers when popped beside
-  { id: 'wander', from: 131, count: [1, 3] }, // hops to a new spot every cast
+  { id: 'wander', from: 131, count: [2, 4] }, // flies to a new spot every cast
   { id: 'eclipse', from: 141, count: [1, 1] }, // the sky darkens until the sun orb is freed
 ];
 const HOURGLASS_CASTS = 8;

@@ -44,8 +44,8 @@ const LESSONS = [
   { id: 'hex', group: 'orbs', title: 'Hex orbs', text: 'An orb with a watching eye is cursed. Land beside it without popping anything and your next orb changes colour.', at: (n, l) => skyHas(l, o => o.hex) },
   { id: 'cauldron', group: 'orbs', kicker: 'New in the sky', title: 'Cauldrons', text: 'Every pop beside a cauldron fills it. After three it boils over and gives you a free Prism Orb.', at: (n, l) => skyHas(l, o => o.kind === 'cauldron') },
   { id: 'mirror', group: 'orbs', kicker: 'New in the sky', title: 'Lunar mirrors', text: 'Casts glance off silver mirrors. Use them to reach orbs you can’t hit straight on; the aim guide shows the bounce.', at: (n, l) => skyHas(l, o => o.kind === 'mirror') },
-  { id: 'shade', group: 'orbs', kicker: 'New in the sky', title: 'Nightshade', text: 'Nightshade creeps into an orb beside it after every cast. Pop orbs right beside it to make it wither, before it takes over.', at: (n, l) => skyHas(l, o => o.kind === 'shade') },
-  { id: 'wander', group: 'orbs', title: 'Wandering orbs', text: 'Orbs with bat wings hop to a new spot after every cast. Aim where they will be!', at: (n, l) => skyHas(l, o => o.wander) },
+  { id: 'shade', group: 'orbs', kicker: 'New in the sky', title: 'Nightshade', text: 'Nightshade creeps into an orb beside it after every cast. Pop orbs right beside it to make it wither, before it takes over. Walled in, it flowers, and then blooms, seeding itself anywhere in the sky.', at: (n, l) => skyHas(l, o => o.kind === 'shade') },
+  { id: 'wander', group: 'orbs', title: 'Wandering orbs', text: 'Orbs with a tiny moon in orbit fly to a new spot after every cast, up to three spaces away. Boxed in, they trade places with an orb. Aim where they will be!', at: (n, l) => skyHas(l, o => o.wander) },
   { id: 'eclipse', group: 'orbs', kicker: 'New in the sky', title: 'Eclipse', text: 'Every few casts the sky goes dark and your aim guide shrinks. Pop or drop the glowing sun orb to bring back the light.', at: (n, l) => l.eclipseEvery > 0 },
 
   // The skies themselves, on the first level that has each.
@@ -838,7 +838,7 @@ const SCENES = {
       const from = spots[i], to = spots[(i + 1) % 3];
       at = [U.lerp(from[0], to[0], k), U.lerp(from[1], to[1], k) - Math.sin(k * Math.PI) * 26];
     });
-    s.put(orb(1, { wander: true, ph: t * 3 }), ...at);
+    s.put(orb(1, { wander: true }), ...at);
     s.launcher();
     for (const h of hops) s.ring(STAGE.LX, STAGE.LY, span(t, h - 0.25, h + 0.2), s.theme.ui.accent, 30, 42, 2);
     s.hold(orb(3));

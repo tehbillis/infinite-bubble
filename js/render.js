@@ -112,6 +112,42 @@ const OVERLAYS = {
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('☠︎', 0, R * 0.12);
   },
+  // Nightshade in flower (walled in, about to bloom): the berry, with a
+  // five-petalled violet flower opening on top in place of its leaves.
+  shadeFlower(g, R) {
+    const grad = g.createRadialGradient(-R * 0.3, -R * 0.3, R * 0.1, 0, 0, R);
+    grad.addColorStop(0, '#b07cff');
+    grad.addColorStop(0.55, '#4a1d8f');
+    grad.addColorStop(1, '#14052e');
+    g.fillStyle = grad;
+    g.beginPath(); g.arc(0, 0, R * 0.92, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.35)';
+    g.beginPath(); g.arc(-R * 0.3, -R * 0.1, R * 0.16, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#e9d6ff';
+    g.font = `700 ${R * 0.62}px Nunito, system-ui, sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('☠︎', 0, R * 0.36);
+    // The flower, on a short green collar.
+    const fy = -R * 0.42;
+    g.fillStyle = '#3fae5a';
+    for (const a of [-0.5, 0.5]) {
+      g.save(); g.translate(0, fy + R * 0.18); g.rotate(a);
+      g.beginPath(); g.ellipse(0, R * 0.1, R * 0.12, R * 0.3, 0, 0, Math.PI * 2); g.fill();
+      g.restore();
+    }
+    g.strokeStyle = '#2a0a4f'; g.lineWidth = 1.6;
+    for (let i = 0; i < 5; i++) {
+      g.save(); g.translate(0, fy); g.rotate((i / 5) * Math.PI * 2);
+      const pg = g.createLinearGradient(0, 0, 0, -R * 0.5);
+      pg.addColorStop(0, '#7a2fd0'); pg.addColorStop(1, '#f0a6ff');
+      g.fillStyle = pg;
+      g.beginPath(); g.ellipse(0, -R * 0.27, R * 0.17, R * 0.27, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.restore();
+    }
+    g.fillStyle = '#ffe066';
+    g.beginPath(); g.arc(0, fy, R * 0.12, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#a0701a'; g.lineWidth = 1; g.stroke();
+  },
   // Cauldron: the iron pot under the brew, then its rim and fill count above it.
   cauldron(g, R) {
     g.fillStyle = '#1d1a26';

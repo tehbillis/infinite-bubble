@@ -575,14 +575,46 @@ class Game {
       this.floatText(x, y - 20, 'Nightshade spreads!', '#c58cff', 14);
       Sound.tone({ freq: 140, slide: 1.3, dur: 0.35, vol: 0.16, type: 'sawtooth' });
     }
-    for (const [[fr, fc], [tr, tc]] of eoc.hops) {
+    // Walled in, nightshade flowers; still walled in, the flower blooms and
+    // its seeds drift to an orb anywhere in the sky.
+    for (const [r, c] of eoc.budded) {
+      const x = board.x(r, c), y = board.y(r) + off;
+      board.get(r, c).s = 0.6;
+      this.burst(x, y, '#e27cff', 12, 120);
+      this.floatText(x, y - 24, 'Nightshade flowers…', '#e9b8ff', 14);
+      Sound.tone({ freq: 330, slide: 1.4, dur: 0.4, vol: 0.12, type: 'sine' });
+    }
+    for (const [[fr, fc], [tr, tc]] of eoc.bloomed) {
+      const fx = board.x(fr, fc), fy = board.y(fr) + off, tx = board.x(tr, tc), ty = board.y(tr) + off;
+      this.burst(fx, fy, '#e27cff', 18, 180);
+      for (let i = 0; i < 6; i++) this.parts.push({ type: 'dust', x: fx, y: fy, tx, ty, t: -i * 0.05, life: 1, color: i % 2 ? '#f0a6ff' : '#9a5cff' });
+      const o = board.get(tr, tc);
+      o.s = 0.3;
+      this.burst(tx, ty, '#9a5cff', 16, 140);
+      this.floatText(tx, ty - 20, 'Nightshade blooms!', '#e9b8ff', 15);
+      Sound.tone({ freq: 220, slide: 0.5, dur: 0.5, vol: 0.16, type: 'sawtooth' });
+    }
+    for (const [[fr, fc], [tr, tc], trade] of eoc.hops) {
       const o = board.get(tr, tc);
       o.wx += board.x(fr, fc) - board.x(tr, tc);
       o.wy += board.y(fr) - board.y(tr);
       o.vy -= 120;
+      if (trade) { // the orb it fluttered past slides into its old place
+        const other = board.get(fr, fc);
+        other.wx += board.x(tr, tc) - board.x(fr, fc);
+        other.wy += board.y(tr) - board.y(fr);
+      }
       Sound.tone({ freq: 900, slide: 1.5, dur: 0.08, vol: 0.05, type: 'sine' });
     }
-    if (eoc.spread.length || eoc.petrified.length) this.aim.trace = null;
+    // A wanderer left orbs hanging: they fall, but score nothing (the player
+    // didn't drop them).
+    if (eoc.loose.length) {
+      this.dropCells(eoc.loose, 0.25);
+      const [r, c] = eoc.loose[0];
+      this.floatText(board.x(r, c), board.y(r) + off - 20, 'Shaken loose!', '#d6c8ff', 15);
+      board.trim();
+    }
+    if (eoc.spread.length || eoc.bloomed.length || eoc.petrified.length || eoc.hops.length) this.aim.trace = null;
 
     // Eclipse: every few casts the sky goes dark until the sun orb is freed.
     if (this.level.eclipseEvery) {
@@ -1296,9 +1328,10 @@ class Game {
     if (o.kind === 'spirit') { y += Math.sin(this.t * 3 + o.ph) * 1.5; s *= 1 + Math.sin(this.t * 4 + o.ph) * 0.03; }
     if (FIXED_BLOCKERS.has(o.kind)) { this.drawBlocker(o, x, y, s, alpha); return; }
     if (o.kind === 'comet') { this.drawComet(x, y, o.ang ?? -Math.PI / 4, s, alpha, o.tail ?? 0.5); return; }
-    if (o.wander) this.drawWings(x, y, s, alpha, o.ph || 0);
+    if (o.wander) this.drawMoonlet(x, y, s, alpha, o.ph || 0, false);
     if (o.veil) this.drawVeil(x, y, s, alpha, o.ph || 0);
     else this.drawSprite(Sprites.orbKey(o), x, y, s, alpha, rot);
+    if (o.wander) this.drawMoonlet(x, y, s, alpha, o.ph || 0, true);
     if (o.crystal) this.drawCrystal(x, y, s, alpha, o.crystal);
     if (o.lock) this.drawSprite('thorns', x, y, s, alpha, o.ph || 0);
     if (o.shift) this.drawSprite('shift', x, y, s, alpha * 0.9, this.t * 2);
@@ -1379,6 +1412,15 @@ class Game {
         g.beginPath(); g.moveTo(x - R * 0.6, y + R * 0.2); g.lineTo(x - R * 0.1, y - R * 0.55); g.stroke();
         g.restore();
       }
+    } else if (o.kind === 'shade' && o.flower) {
+      // In flower: it glows and swells, ready to bloom at the end of the cast.
+      const beat = 0.5 + 0.5 * Math.sin(this.t * 5);
+      const glow = g.createRadialGradient(x, y, R * 0.5, x, y, R * 1.6);
+      glow.addColorStop(0, `rgba(220,120,255,${0.45 * alpha * (0.6 + 0.4 * beat)})`);
+      glow.addColorStop(1, 'rgba(220,120,255,0)');
+      g.fillStyle = glow;
+      g.beginPath(); g.arc(x, y, R * 1.6, 0, Math.PI * 2); g.fill();
+      this.drawSprite('shadeFlower', x, y, s * (1.02 + beat * 0.06), alpha);
     } else if (o.kind === 'shade') {
       this.drawSprite('shade', x, y, s * (1 + Math.sin(this.t * 3 + (o.ph || 0)) * 0.04), alpha);
     } else {
@@ -1499,27 +1541,30 @@ class Game {
     this.drawSprite(`timer:${left}${urgent ? 'u' : ''}`, x, y, s, alpha);
   }
 
-  // Wandering orb: little bat wings that flap.
-  drawWings(x, y, s, alpha, ph) {
-    const g = this.ctx, R = GRID.R * s;
-    const flap = Math.sin(this.t * 9 + ph) * 0.35;
+  // Wandering orb: a tiny moon on a tilted gold orbit ("planet" means
+  // wanderer). Drawn in two halves, the far one before the orb and the near
+  // one after, so the moon passes behind it and then in front.
+  drawMoonlet(x, y, s, alpha, ph, front) {
+    const g = this.ctx, R = GRID.R * s, rx = R * 1.32, ry = R * 0.36;
+    const a = this.t * 1.5 + ph, mx = Math.cos(a) * rx, my = Math.sin(a) * ry;
     g.save();
-    g.globalAlpha = alpha;
     g.translate(x, y);
-    g.fillStyle = '#2a1640';
-    g.strokeStyle = '#c9a8ff'; g.lineWidth = 1.2 * s;
-    for (const side of [-1, 1]) {
-      g.save();
-      g.scale(side, 1);
-      g.rotate(-flap);
-      g.beginPath();
-      g.moveTo(R * 0.7, -R * 0.2);
-      g.quadraticCurveTo(R * 1.3, -R * 0.9, R * 1.55, -R * 0.3);
-      g.quadraticCurveTo(R * 1.3, -R * 0.25, R * 1.25, 0);
-      g.quadraticCurveTo(R * 1.05, -R * 0.1, R * 0.95, R * 0.15);
-      g.quadraticCurveTo(R * 0.85, 0, R * 0.7, R * 0.2);
-      g.closePath(); g.fill(); g.stroke();
-      g.restore();
+    g.rotate(-0.35);
+    g.strokeStyle = this.theme.ui.foil;
+    g.lineWidth = R * 0.08;
+    g.globalAlpha = alpha * (front ? 0.9 : 0.5);
+    g.beginPath(); g.ellipse(0, 0, rx, ry, 0, front ? 0 : Math.PI, front ? Math.PI : Math.PI * 2); g.stroke();
+    g.globalAlpha = alpha;
+    if ((Math.sin(a) > 0) === front) {
+      const m = R * (front ? 0.28 : 0.23);
+      const gr = g.createRadialGradient(mx - m * 0.35, my - m * 0.35, m * 0.1, mx, my, m);
+      gr.addColorStop(0, '#fffaf0'); gr.addColorStop(0.6, '#d9d3e6'); gr.addColorStop(1, '#8c84a3');
+      g.shadowColor = 'rgba(255,240,200,0.8)'; g.shadowBlur = R * 0.4;
+      g.fillStyle = gr;
+      g.beginPath(); g.arc(mx, my, m, 0, Math.PI * 2); g.fill();
+      g.shadowBlur = 0;
+      g.fillStyle = 'rgba(70,60,100,0.35)';
+      g.beginPath(); g.arc(mx + m * 0.25, my + m * 0.1, m * 0.22, 0, Math.PI * 2); g.fill();
     }
     g.restore();
   }
@@ -1587,15 +1632,19 @@ class Game {
       g.restore();
     }
 
-    // The field.
+    // The field. Wandering orbs go on top, so their moons' orbits aren't
+    // hidden under the orbs around them.
     const jitter = this.lostT > 0 ? Math.min(3, this.lostT * 4) : 0;
-    board.eachCell((r, c, o) => {
+    const field = wander => board.eachCell((r, c, o) => {
+      if (!o.wander !== !wander) return;
       const y = board.y(r) + off + o.wy;
       if (y < -GRID.D || y > this.H + GRID.D || o.delay > 0) return;
       const x = board.x(r, c) + o.wx + (jitter ? (Math.random() - 0.5) * jitter : 0);
       const s = o.s < 1 ? U.easeOutBack(Math.min(1, o.s)) : o.s;
       this.drawOrb(o, x, y, s);
     });
+    field(false);
+    field(true);
     // Eclipse: the sky goes dark; only the sun orb glows through.
     if (this.eclipse) {
       g.fillStyle = 'rgba(5,0,15,0.62)';
