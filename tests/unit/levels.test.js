@@ -31,6 +31,15 @@ test('the baked table matches what the bot decides today', () => {
   assert.deepEqual(drifted, [], `The bot no longer agrees with js/calibration.js on levels ${drifted.join(' ')}. ${BAKE}`);
 });
 
+test('a preview (no bot) shows the very sky that is played, re-rolls and all', () => {
+  const differ = [];
+  for (let n = 1; n <= 500; n++) {
+    const c = baked.Levels.campaign(n);
+    if (sky(baked.Levels.generate(c, { calibrate: false })) !== sky(baked.Levels.generate(c))) differ.push(n);
+  }
+  assert.deepEqual(differ, [], `levels ${differ.join(' ')}`);
+});
+
 test('a campaign level builds the same sky every time', () => {
   for (const n of [1, 37, 161]) {
     const a = load(LOGIC).Levels, b = load(LOGIC).Levels;

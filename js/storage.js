@@ -3,17 +3,20 @@
 // like Memory Snap 2, anyone on the device can create a player and pick a sign.
 
 // `from`: the campaign level a player must reach before it opens. They come
-// one at a time, each with its own introduction (js/lessons.js).
+// one at a time, each with its own introduction (js/lessons.js); `lesson` is
+// that introduction's id. Once met, a powerup stays open, even if `from` has
+// since moved later (as it did when new things were spaced further apart).
 const POWERUPS = {
-  comet: { id: 'comet', name: 'Comet', icon: '☄️', from: 17, desc: 'Blazes through every orb in its path. It bounces off one wall, and burns out at the next.' },
-  bomb: { id: 'bomb', name: 'Moon Bomb', icon: '💣', from: 8, desc: 'Bursts every orb around where it lands, tombstones too.' },
-  prism: { id: 'prism', name: 'Prism Orb', icon: '🌈', from: 31, desc: 'Matches any colour it touches.' },
-  crystal: { id: 'crystal', name: 'Crystal Ball', icon: '🔮', from: 47, desc: 'Foresee the full path and landing spot for 5 casts.' },
+  comet: { id: 'comet', name: 'Comet', icon: '☄️', from: 17, lesson: 'comet', desc: 'Blazes through every orb in its path. It bounces off one wall, and burns out at the next.' },
+  bomb: { id: 'bomb', name: 'Moon Bomb', icon: '💣', from: 8, lesson: 'bomb', desc: 'Bursts every orb around where it lands, tombstones too.' },
+  prism: { id: 'prism', name: 'Prism Orb', icon: '🌈', from: 31, lesson: 'prism', desc: 'Matches any colour it touches.' },
+  crystal: { id: 'crystal', name: 'Crystal Ball', icon: '🔮', from: 47, lesson: 'ball', desc: 'Foresee the full path and landing spot for 5 casts.' },
 };
 
 const POWERUP_IDS = Object.keys(POWERUPS);
 
-// The rest of the game that opens as a player goes: the campaign level to reach.
+// The rest of the game that opens as a player goes: the campaign level to
+// reach. Each key is also its lesson's id: once met, it stays open.
 const OPENS = {
   meter: 21, // the Cosmic Meter (after two powerups, so it has something to load)
   festivals: 64, // Wheel of the Year festivals and their themes
@@ -150,8 +153,8 @@ const Store = {
   },
 
   // What a player can use yet (see POWERUPS' `from` and OPENS).
-  openPowerups(p) { return POWERUP_IDS.filter(id => (p?.unlocked || 1) >= POWERUPS[id].from); },
-  opens(p, what) { return (p?.unlocked || 1) >= OPENS[what]; },
+  openPowerups(p) { return POWERUP_IDS.filter(id => (p?.unlocked || 1) >= POWERUPS[id].from || !!p?.tips?.[POWERUPS[id].lesson]); },
+  opens(p, what) { return (p?.unlocked || 1) >= OPENS[what] || !!p?.tips?.[what]; },
 
   // A reward's powerups, made fit for this player: one they can't use yet
   // becomes one they can, or stardust before any is open. Changes `r` itself,
@@ -324,8 +327,7 @@ const Store = {
     const today = U.todayKey();
     if (!p.quests || p.quests.day !== today) {
       const rng = U.rng(U.hash(`${p.id}|quests|${today}`));
-      const can = q => (q.id !== 'power' || this.openPowerups(p).length) && (q.id !== 'free' || (p.unlocked || 1) >= INTRO.rescue);
-      const picks = U.shuffle(rng, QUESTS.filter(can)).slice(0, 3);
+      const picks = U.shuffle(rng, QUESTS.filter(q => !q.open || q.open(p))).slice(0, 3);
       p.quests = {
         day: today, bonusClaimed: false,
         list: picks.map(q => {

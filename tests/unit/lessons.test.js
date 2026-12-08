@@ -17,8 +17,7 @@ function playThrough(g, p, last) {
   for (let n = 1; n <= last; n++) {
     p.unlocked = n;
     p.winStreak = n - 1;
-    const l = g.Lessons.due(p, n, g.Levels.generate(g.Levels.campaign(n), { calibrate: false }));
-    if (l) { g.Lessons.learn(p, l); shown[l.id] = n; }
+    for (const l of g.Lessons.dueAll(p, n, g.Levels.generate(g.Levels.campaign(n), { calibrate: false }))) { g.Lessons.learn(p, l); shown[l.id] = n; }
   }
   return shown;
 }
@@ -40,13 +39,35 @@ test('new things arrive at least three levels apart', () => {
   for (let n = 1; n <= 160; n++) {
     p.unlocked = n;
     p.winStreak = n - 1;
-    const l = g.Lessons.due(p, n, g.Levels.generate(g.Levels.campaign(n), { calibrate: false }));
+    const ls = g.Lessons.dueAll(p, n, g.Levels.generate(g.Levels.campaign(n), { calibrate: false }));
     const h = g.Lessons.dueHome(p);
-    if (l) g.Lessons.learn(p, l);
+    for (const l of ls) g.Lessons.learn(p, l);
     if (h) g.Lessons.learn(p, h);
-    if (l || h) at.push(n);
+    if (ls.length || h) at.push(n);
   }
   for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= 3, `levels ${at[i - 1]} and ${at[i]}`);
+});
+
+test('close pairs are met together, on one level', () => {
+  const g = game();
+  const p = g.Store.newPlayer('Ada', 'leo');
+  g.Lessons.migrate(p);
+  const shown = playThrough(g, p, 60);
+  assert.deepEqual([shown.drop, shown.golden], [11, 11]);
+  assert.deepEqual([shown.meter, shown.streak], [21, 21]);
+  assert.deepEqual([shown.combo, shown.skill], [37, 37]);
+  for (const l of g.LESSONS.filter(x => x.with)) {
+    assert.ok(g.LESSONS.indexOf(l) > g.LESSONS.findIndex(x => x.id === l.with), `${l.id} comes after ${l.with}`);
+  }
+});
+
+test('a lesson whose partner was met before it shows on its own', () => {
+  const g = game();
+  const p = g.Store.newPlayer('Ada', 'leo');
+  Object.assign(p, { unlocked: 30, tips: {}, lessons: 1 });
+  for (const l of g.LESSONS) if (l.id !== 'streak') p.tips[l.id] = true;
+  const due = g.Lessons.dueAll(p, 30, g.Levels.generate(g.Levels.campaign(30), { calibrate: false }));
+  assert.deepEqual([...due.map(l => l.id)], ['streak']);
 });
 
 test('every special orb is introduced on the first level of its constellation', () => {

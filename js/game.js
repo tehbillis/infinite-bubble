@@ -594,22 +594,23 @@ class Game {
       this.floatText(tx, ty - 20, 'Nightshade blooms!', '#e9b8ff', 15);
       Sound.tone({ freq: 220, slide: 0.5, dur: 0.5, vol: 0.16, type: 'sawtooth' });
     }
-    for (const [[fr, fc], [tr, tc], trade] of eoc.hops) {
+    for (const [[fr, fc], [tr, tc], trade, mate] of eoc.hops) {
       const o = board.get(tr, tc);
       o.wx += board.x(fr, fc) - board.x(tr, tc);
       o.wy += board.y(fr) - board.y(tr);
       o.vy -= 120;
       if (trade) { // the orb it fluttered past slides into its old place
-        const other = board.get(fr, fc);
-        other.wx += board.x(tr, tc) - board.x(fr, fc);
-        other.wy += board.y(tr) - board.y(fr);
+        // (by reference: a second wanderer may have traded with it since,
+        // and the offsets add up to its whole journey)
+        mate.wx += board.x(tr, tc) - board.x(fr, fc);
+        mate.wy += board.y(tr) - board.y(fr);
       }
       Sound.tone({ freq: 900, slide: 1.5, dur: 0.08, vol: 0.05, type: 'sine' });
     }
     // A wanderer left orbs hanging: they fall, but score nothing (the player
-    // didn't drop them).
+    // didn't drop them), nor earn an hourglass's casts or free the sun.
     if (eoc.loose.length) {
-      this.dropCells(eoc.loose, 0.25);
+      this.dropCells(eoc.loose, 0.25, true);
       const [r, c] = eoc.loose[0];
       this.floatText(board.x(r, c), board.y(r) + off - 20, 'Shaken loose!', '#d6c8ff', 15);
       board.trim();
@@ -619,7 +620,8 @@ class Game {
     // Eclipse: every few casts the sky goes dark until the sun orb is freed.
     if (this.level.eclipseEvery) {
       if (this.eclipse && !board.count(o => o.sun)) {
-        // Freed by the player ends it; lost to stone or nightshade moves it.
+        // Freed by the player ends it; lost to stone or nightshade, or shaken
+        // loose by a wanderer, moves it.
         if (this.sunFreed) this.endEclipse(); else if (!this.placeSun()) this.endEclipse();
       }
       else if (!this.eclipse && ++this.sinceEclipse >= this.level.eclipseEvery && !this.objectiveMet()) this.startEclipse();
@@ -656,7 +658,8 @@ class Game {
     return n;
   }
 
-  dropCells(cells, baseDelay) {
+  // shaken: knocked loose by a wanderer, not by the player (see orbLeaves).
+  dropCells(cells, baseDelay, shaken = false) {
     const board = this.board, off = this.offsetY();
     let n = 0;
     for (const [r, c] of cells) {
@@ -667,7 +670,7 @@ class Game {
       const x = board.x(r, c), y = board.y(r) + off;
       if (o.kind === 'spirit') this.freeSpirit(x, y, baseDelay + 0.2);
       if (o.kind === 'star') this.collectStar(x, y);
-      this.orbLeaves(o, x, y);
+      this.orbLeaves(o, x, y, shaken);
       this.falls.push({ o, x, y, vx: (Math.random() - 0.5) * 160, vy: -60 - Math.random() * 120, rot: 0, vr: (Math.random() - 0.5) * 8, delay: baseDelay + Math.random() * 0.08, bounced: false, life: 1 });
     }
     if (n) for (let i = 0; i < Math.min(n, 10); i++) Sound.drop(i);
@@ -764,8 +767,12 @@ class Game {
   }
 
   // An orb is leaving the board (popped or dropped): hourglass and sun rewards.
-  orbLeaves(o, x, y) {
+  // An orb leaves the sky. One the player brought down pays an hourglass's
+  // casts and frees the sun; one a wanderer shook loose (shaken) does
+  // neither: the eclipse check then moves the sun, as when it is lost.
+  orbLeaves(o, x, y, shaken = false) {
     if (o.veil) o.veil = false; // show its true colour as it goes
+    if (shaken) { o.timer = 0; o.sun = false; }
     if (o.timer > 0 && !this.won) {
       o.timer = 0;
       this.shots += HOURGLASS_BONUS;

@@ -120,6 +120,32 @@ test('with no safe spot and nothing to trade, a wandering orb moves anyway and s
   }
 });
 
+test('orbs one wanderer shook loose don\'t stop a later one finding a safe spot', () => {
+  let checked = 0;
+  for (let seed = 1; seed <= 30; seed++) {
+    // The first wanderer, walled in by tombstones, can only shake (4,5) loose;
+    // the second, at (4,10), is far from it with room to land.
+    const b = sky(['....SSSS.3.', '..S.SSSS.3.', '..SS.SSS.3.', '..SSW.SS.3.', '..SS.S.S..W']);
+    const out = b.endOfCast(U.rng(seed), [1, 3]);
+    if (!out.loose.length) continue;
+    checked++;
+    const second = plain(out.hops).find(([from]) => from[0] === 4 && from[1] === 10);
+    assert.ok(second && !second[2], `seed ${seed}: lands rather than trades`);
+    assert.deepEqual(plain(out.loose), [[4, 5]], `seed ${seed}: nothing more falls`);
+  }
+  assert.ok(checked > 10, `${checked}`);
+});
+
+test('a trade names the orb traded with, even when two wanderers trade with the same one', () => {
+  const b = sky(['SSSSSSSSSSS', 'SSSSW2WSSSS', 'SSSSSSSSSSS']);
+  const mate = b.get(1, 5);
+  const out = b.endOfCast(U.rng(1), [1, 2]);
+  assert.equal(out.hops.length, 2);
+  for (const hop of out.hops) { assert.equal(hop[2], true); assert.equal(hop[3], mate); }
+  assert.equal(b.get(1, 6), mate, 'it ends where the second wanderer started');
+  assert.ok(b.get(1, 4).wander && b.get(1, 5).wander);
+});
+
 test('an hourglass that runs out turns to stone and loses every special', () => {
   const b = new Board(0);
   b.set(0, 0, orb(2, { timer: 1, lock: 1, crystal: 1, veil: true, hex: true, shift: true, sun: true }));

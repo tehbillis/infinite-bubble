@@ -85,15 +85,16 @@ function starChestReward(nth, rng = Math.random) {
   return { stardust: big ? 80 : 40, powerups, lives: big ? 2 : 0, big };
 }
 
-// Daily Moon Tasks: three a day, picked per player and date.
+// Daily Moon Tasks: three a day, picked per player and date. open(p): only
+// offered once the player can do it.
 const QUESTS = [
   { id: 'pop', icon: '🫧', text: n => `Pop or drop ${n} orbs`, goals: [120, 180, 260], stat: 'orbs' },
-  { id: 'free', icon: '🐾', text: n => `Free ${n} familiars`, goals: [4, 8, 12], stat: 'freed' },
+  { id: 'free', icon: '🐾', text: n => `Free ${n} familiars`, goals: [4, 8, 12], stat: 'freed', open: p => (p.unlocked || 1) >= INTRO.rescue },
   { id: 'win', icon: '🏆', text: n => `Win ${n} levels`, goals: [2, 3, 4], stat: 'wins' },
   { id: 'combo', icon: '🔥', text: n => `Reach a ×${n} combo`, goals: [3, 4, 5], stat: 'combo', max: true },
   { id: 'drop', icon: '🌠', text: n => `Drop ${n} orbs in one cast`, goals: [8, 12, 18], stat: 'bigDrop', max: true },
   { id: 'stars', icon: '⭐', text: n => `Earn ${n} stars`, goals: [4, 6, 9], stat: 'stars' },
-  { id: 'power', icon: '🧪', text: n => `Use ${n} powerup${n === 1 ? '' : 's'}`, goals: [1, 2, 3], stat: 'powerups' },
+  { id: 'power', icon: '🧪', text: n => `Use ${n} powerup${n === 1 ? '' : 's'}`, goals: [1, 2, 3], stat: 'powerups', open: p => Store.openPowerups(p).length > 0 },
   { id: 'gold', icon: '✨', text: n => `Pop ${n} golden orbs`, goals: [2, 4, 6], stat: 'golden' },
 ];
 const QUEST_REWARDS = [20, 30, 45];

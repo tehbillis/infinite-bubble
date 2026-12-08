@@ -199,7 +199,7 @@ const Levels = {
   },
 
   // Build the actual board from parameters.
-  generate(p, { calibrate = true } = {}) {
+  generate(p, { calibrate = true, follow = true } = {}) {
     const rng = U.rng(p.seed);
     const h = U.clamp(p.heat, 0, 1.1);
     const numColors = h < 0.06 ? 3 : h < 0.22 ? 4 : h < 0.98 ? 5 : 6;
@@ -322,7 +322,13 @@ const Levels = {
       // The bot couldn't solve it, or it falls in a cast or two: re-roll from a
       // derived seed (still deterministic).
       if ((!level.botWon || level.quick) && (p.attempt || 0) < 3) return this.generate({ ...p, seed: (p.seed + 0x9e3779b9) >>> 0, attempt: (p.attempt || 0) + 1 });
-    } else this.estimate(level, h);
+    } else {
+      this.estimate(level, h);
+      // Known to re-roll (from the table, or calibrated this session): follow
+      // it, so a preview shows the sky that will be played (follow: false,
+      // for the bake, gives this one attempt).
+      if (follow && !level.estimated && (!level.botWon || level.quick) && (p.attempt || 0) < 3) return this.generate({ ...p, seed: (p.seed + 0x9e3779b9) >>> 0, attempt: (p.attempt || 0) + 1 }, { calibrate: false });
+    }
     return level;
   },
 
@@ -373,7 +379,8 @@ const Levels = {
     // missing that shot, would allow far more casts than it needs. Players
     // won such levels in a cast and a few seconds. It depends on the orbs
     // dealt, so a dozen deals are tried: cheaper than one full bot game.
-    level.quick = Array.from({ length: 12 }, (_, i) => i).some(i => Solver.play(level, { skill: 0.95, seed: level.seed ^ (0x77 + i * 0x35), angles: 40, maxShots: 2 }).won);
+    // Two real casts: an hourglass's extra casts don't stretch the limit.
+    level.quick = Array.from({ length: 12 }, (_, i) => i).some(i => Solver.play(level, { skill: 0.95, seed: level.seed ^ (0x77 + i * 0x35), angles: 40, maxShots: 2, hourglass: false }).won);
     let used, base, left, budget;
     if (won.length) {
       const sorted = won.map(r => r.used).sort((a, b) => a - b);

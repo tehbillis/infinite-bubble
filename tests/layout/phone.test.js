@@ -74,9 +74,15 @@ async function assertOnScreen(page, step) {
 }
 
 // A level that brings something new shows it first, in a window that fits the
-// screen with its button in view. Read it: the level card follows.
+// screen with its button in view (and a lesson that goes with it, in one of
+// its own). Read them: the level card follows.
 async function readLesson(page, step) {
   await page.waitForSelector('#modal .lesson-modal', { state: 'visible' });
+  for (let i = 0; i < 3 && await page.evaluate(() => document.getElementById('modalActions').textContent.includes('Next')); i++) {
+    assert.equal(await page.evaluate(() => document.getElementById('introCard').hidden), true, `${step}: the level card is up between lessons`);
+    await page.click('#modalActions .btn-primary');
+    await page.waitForFunction(() => !document.getElementById('modal').hidden && document.querySelector('#modal .lesson-modal'));
+  }
   const at = await page.evaluate(() => {
     const box = s => document.querySelector(s).getBoundingClientRect();
     return { modal: box('#modal .modal'), ok: box('#modalActions .btn-primary'), card: !document.getElementById('introCard').hidden, height: innerHeight, width: innerWidth };
@@ -181,6 +187,28 @@ test('banking a powerup brings up the orb pictured in the next slot', async () =
     });
     assert.deepEqual(seen.banked, { launcher: 1, banked: 'bomb', loaded: null }, 'after banking');
     assert.deepEqual(seen.back, { loaded: 'bomb', next: 1, banked: null }, 'after bringing the bomb back');
+    assert.deepEqual(errors, [], 'script errors on the page');
+  } finally {
+    await context.close();
+  }
+});
+
+test('orbs a wanderer shakes loose pay no hourglass casts and don\'t free the sun', async () => {
+  const { page, context, errors } = await openGame({ width: 393, height: 851, phone: true });
+  try {
+    await page.click('.btn-play', { force: true });
+    await toScreen(page, 'gameScreen');
+    await page.evaluate(() => App.game.dismissIntro());
+    await page.waitForFunction(() => App.game.phase === 'aim');
+    const seen = await page.evaluate(() => {
+      const g = App.game, shots = g.shots;
+      g.orbLeaves({ kind: 'n', color: 0, timer: 4, sun: true }, 100, 100, true);
+      const shaken = { casts: g.shots - shots, sunFreed: !!g.sunFreed };
+      g.orbLeaves({ kind: 'n', color: 0, timer: 4, sun: true }, 100, 100);
+      return { shaken, dropped: { casts: g.shots - shots, sunFreed: !!g.sunFreed } };
+    });
+    assert.deepEqual(seen.shaken, { casts: 0, sunFreed: false }, 'shaken loose');
+    assert.deepEqual(seen.dropped, { casts: 3, sunFreed: true }, 'brought down by the player');
     assert.deepEqual(errors, [], 'script errors on the page');
   } finally {
     await context.close();

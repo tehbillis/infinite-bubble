@@ -103,6 +103,16 @@ test('a new player starts with no powerups, and they open one at a time', () => 
   }
 });
 
+test('a powerup or feature already met stays open, even when its level has moved later', () => {
+  const { Store } = game();
+  const p = Store.newPlayer('Ada', 'leo');
+  // Met the Comet at level 9 and the Cosmic Meter at 12, when they came sooner.
+  Object.assign(p, { unlocked: 13, tips: { bomb: true, comet: true, meter: true } });
+  assert.equal(Store.openPowerups(p).sort().join(' '), 'bomb comet');
+  assert.equal(Store.opens(p, 'meter'), true);
+  assert.equal(Store.opens(p, 'forge'), false, 'not what they have yet to meet');
+});
+
 test('a reward never gives a powerup the player cannot use yet', () => {
   const { Store } = game();
   const p = Store.newPlayer('Ada', 'leo');
