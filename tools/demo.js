@@ -1,10 +1,14 @@
 'use strict';
-// Records the README's gameplay demo, .github/media/gameplay.avif, frame by
-// frame, so it is as sharp and smooth as the game itself.
+// Records the README's moving pictures frame by frame, so they are as sharp
+// and smooth as the game itself: the gameplay demo, .github/media/gameplay.avif,
+// and the lesson pictures in How to Play, .github/media/lessons/*.avif.
 //
-//   node tools/demo.js                  record and encode the demo
+//   node tools/demo.js                  record and encode the gameplay demo
 //   node tools/demo.js --dry            play it through fast, without pictures
 //   options: --level 140 --seed 54 --casts 12 --crf 24 --date 2027-05-20
+//   node tools/demo.js --lessons        record the README's lesson pictures
+//   node tools/demo.js --lessons aim    just these ones
+//   --keep                              keep the frames, in the system's temp folder
 //
 // Needs ffmpeg with libaom-av1 for the encoding.
 //
@@ -24,6 +28,12 @@
 //
 // The day is one with a full moon and no festival, so no seasonal snow or
 // tokens date the demo.
+//
+// A lesson picture is one loop of its scene (js/lessons.js), in its gilded
+// frame from the lesson window, at the 2x the game draws it at. The sky's
+// twinkles, the launcher's ring and the frame's stars run on a clock of their
+// own that doesn't loop with the scene, so the clip's last moments fade into
+// its first: the scene is at the same point in both, and only those drift.
 //
 // It is encoded as an animated AVIF: AV1 predicts each frame from the last,
 // so it stays small at a high quality where an animated WebP or GIF, which
@@ -51,11 +61,16 @@ const CASTS = Number(arg('casts', 12));
 const CRF = Number(arg('crf', 24)); // AV1 quality: lower is better and bigger
 const DATE = arg('date', '2027-05-20');
 const DRY = process.argv.includes('--dry');
-const OUT = path.join(ROOT, '.github', 'media', 'gameplay.avif');
+const MEDIA = path.join(ROOT, '.github', 'media');
 const FRAMES = path.join(os.tmpdir(), 'infinite-bubble-demo');
 const FPS = 30;
 const STEPS = 2; // game updates per frame: 60 Hz
 const FADE = 0.3; // seconds of the fireworks fading into the empty sky
+// --lessons, then any lesson ids: by default those in the README's How to Play.
+const README_LESSONS = ['aim', 'swap', 'bomb', 'comet', 'prism', 'mirror', 'shade', 'wander'];
+const LESSONS_ARG = process.argv.indexOf('--lessons');
+const LESSON_IDS = LESSONS_ARG < 0 ? null : process.argv.slice(LESSONS_ARG + 1).filter(a => /^[a-z]+$/.test(a));
+const LESSON_FADE = 0.4; // seconds of a lesson's end fading into its start
 
 // Installed before the game's scripts: the virtual clock and a seeded random.
 function virtualTime(seed) {
@@ -151,7 +166,7 @@ async function record(page) {
   let frame = 0;
   const shoot = async () => {
     await step();
-    if (!DRY) await page.screenshot({ path: path.join(FRAMES, `${String(frame).padStart(4, '0')}.png`) });
+    if (!DRY) await page.screenshot({ path: framePath(FRAMES, frame) });
     frame++;
   };
   const hold = async sec => { for (let i = Math.round(sec * FPS); i > 0; i--) await shoot(); };
@@ -224,11 +239,69 @@ async function record(page) {
   return { frames: frame, opening };
 }
 
-// The frames from the full board to the end, fading into the first frame (the
-// empty sky), then the orbs arriving: back to the full board.
-function encode({ frames, opening }) {
-  const input = path.join(FRAMES, '%04d.png');
-  const fade = `xfade=transition=fade:duration=${FADE}:offset=${((frames - opening) / FPS - FADE).toFixed(4)}`;
+const framePath = (dir, n) => path.join(dir, `${String(n).padStart(4, '0')}.png`);
+
+// The lesson pictures: each lesson's window opened in turn, and its picture
+// recorded from LESSON_FADE seconds before the end of its loop for one loop
+// more. That first stretch is recorded twice, the scene at the same point
+// both times, and the encoder fades the second into the first.
+async function recordLessons(page) {
+  const step = () => page.evaluate(ms => window.__demo.step(ms), 1000 / FPS);
+  const hold = async sec => { for (let i = Math.round(sec * FPS); i > 0; i--) await step(); };
+  await page.evaluate(() => {
+    const p = Store.addPlayer('Demo', 'leo');
+    Object.assign(p.settings, { sound: false, music: false });
+    for (const l of LESSONS) p.tips[l.id] = true;
+    Store.save();
+    selectPlayer(p);
+  });
+  await hold(1.5);
+  await page.evaluate(() => { while (modalOpen()) closeModal(); });
+  await hold(0.6);
+
+  const takes = [];
+  for (const id of LESSON_IDS.length ? LESSON_IDS : README_LESSONS) {
+    const len = await page.evaluate(id => {
+      const lesson = Lessons.get(id);
+      if (!lesson) throw new Error(`no lesson ${id}`);
+      lessonWindow(lesson);
+      return SCENES[id]?.len;
+    }, id);
+    if (!len) throw new Error(`lesson ${id} has no picture`);
+    await hold(1.2); // the window settles in
+    await page.waitForFunction(() => Demos.byCanvas.get(document.querySelector('#modal .lesson-demo'))?.visible, null, { polling: 50 });
+    // The frame around the picture, its stars and a little of the card, in
+    // whole CSS pixels: every picture the same size, with even sides at 2x.
+    const box = await page.evaluate(() => {
+      const r = document.querySelector('#modal .lesson-stage').getBoundingClientRect();
+      return { x: Math.round(r.left) - 10, y: Math.round(r.top) - 10, width: Math.round(r.width) + 20, height: Math.round(r.height) + 20 };
+    });
+    // The next step draws the scene at LESSON_FADE before its end.
+    await page.evaluate(([len, fade, fps]) => {
+      const e = Demos.byCanvas.get(document.querySelector('#modal .lesson-demo'));
+      e.t0 = (performance.now() + 1000 / fps) / 1000 - (len - fade) - 1e-6;
+    }, [len, LESSON_FADE, FPS]);
+    const dir = path.join(FRAMES, id);
+    fs.mkdirSync(dir, { recursive: true });
+    const frames = Math.round((len + LESSON_FADE) * FPS);
+    for (let f = 0; f < frames; f++) {
+      await step();
+      await page.screenshot({ path: framePath(dir, f), clip: box });
+    }
+    takes.push({ id, dir, frames, opening: Math.round(LESSON_FADE * FPS), fade: LESSON_FADE });
+    await page.evaluate(() => closeModal());
+    await hold(0.6);
+    console.log(`${id}: ${len} s, ${box.width * 2} x ${box.height * 2}`);
+  }
+  return takes;
+}
+
+// The frames from `opening` to the end, their last `fade` seconds fading
+// into the first frames, up to `opening`: from there the clip goes on
+// where it began, so it loops without a seam.
+function encode({ dir, frames, opening, fade }, out) {
+  const input = path.join(dir, '%04d.png');
+  const xfade = `xfade=transition=fade:duration=${fade}:offset=${((frames - opening) / FPS - fade).toFixed(4)}`;
   execFileSync('ffmpeg', [
     '-hide_banner', '-loglevel', 'error', '-y',
     '-framerate', String(FPS), '-start_number', String(opening), '-i', input,
@@ -236,19 +309,18 @@ function encode({ frames, opening }) {
     '-filter_complex', [
       '[0:v]format=gbrp[play]',
       `[1:v]trim=end_frame=${opening},setpts=PTS-STARTPTS,format=gbrp[arrive]`,
-      `[play][arrive]${fade},scale=out_color_matrix=bt709:out_range=pc:flags=accurate_rnd+full_chroma_int,format=yuv420p10le,setparams=range=pc:colorspace=bt709:color_primaries=bt709:color_trc=iec61966-2-1`,
+      `[play][arrive]${xfade},scale=out_color_matrix=bt709:out_range=pc:flags=accurate_rnd+full_chroma_int,format=yuv420p10le,setparams=range=pc:colorspace=bt709:color_primaries=bt709:color_trc=iec61966-2-1`,
     ].join(';'),
     '-c:v', 'libaom-av1', '-crf', String(CRF), '-b:v', '0', '-cpu-used', '3', '-row-mt', '1',
     '-color_range', 'pc', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'iec61966-2-1',
-    '-loop', '0', '-f', 'avif', OUT,
+    '-loop', '0', '-f', 'avif', out,
   ], { stdio: 'inherit' });
-  fs.rmSync(FRAMES, { recursive: true, force: true }); // a few hundred MB of PNGs
-  console.log(`${path.relative(ROOT, OUT)}: ${(fs.statSync(OUT).size / 1e6).toFixed(2)} MB`);
+  console.log(`${path.relative(ROOT, out)}: ${(fs.statSync(out).size / 1e6).toFixed(2)} MB`);
 }
 
 async function main() {
   if (!DRY) {
-    fs.rmSync(FRAMES, { recursive: true, force: true });
+    fs.rmSync(FRAMES, { recursive: true, force: true }); // a few hundred MB of PNGs
     fs.mkdirSync(FRAMES, { recursive: true });
   }
   const browser = await chromium.launch();
@@ -268,10 +340,16 @@ async function main() {
     await page.goto(`http://game.test/?date=${DATE}`); // Seasons.now() reads the day from the address
     await page.waitForFunction(() => typeof App !== 'undefined' && App.screen === 'playersScreen', null, { polling: 50 });
     await page.evaluate(() => document.fonts.ready);
-    const take = await record(page);
-    if (!DRY) encode(take);
+    if (LESSON_IDS) {
+      const takes = await recordLessons(page);
+      for (const take of takes) encode(take, path.join(MEDIA, 'lessons', `${take.id}.avif`));
+    } else {
+      const take = await record(page);
+      if (!DRY) encode({ ...take, dir: FRAMES, fade: FADE }, path.join(MEDIA, 'gameplay.avif'));
+    }
   } finally {
     await browser.close();
+    if (!process.argv.includes('--keep')) fs.rmSync(FRAMES, { recursive: true, force: true });
   }
 }
 
