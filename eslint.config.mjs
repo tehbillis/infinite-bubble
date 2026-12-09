@@ -69,7 +69,7 @@ export default [
   },
   {
     // Functions given to page.evaluate run inside the game page.
-    files: ['tests/layout/**/*.js'],
+    files: ['tests/layout/**/*.js', 'tools/demo.js'],
     languageOptions: { globals: { ...globals.node, ...globals.browser, ...sharedFrom(null) } },
   },
 ];
