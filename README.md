@@ -15,7 +15,7 @@ Free the familiars, outwit wandering orbs and creeping nightshade, and race your
 ![No build step, no dependencies](https://img.shields.io/badge/build_step-none-3fd6b8)
 [![License: CC BY-NC 4.0](https://img.shields.io/badge/license-CC_BY--NC_4.0-a3a9bd)](LICENSE)
 
-<img src=".github/media/gameplay.webp" width="320" alt="A level in play: casting orbs that pop in threes, orbs falling, and wandering orbs circled by tiny moons hopping to new spots">
+<img src=".github/media/gameplay.avif" width="320" alt="A level in play: orbs cast and popped in growing combos, a comet from the Cosmic Charge, then one great drop that frees every owl familiar and wins the level in shooting stars and fireworks">
 
 </div>
 
@@ -306,6 +306,7 @@ The upload keeps a record of what it sent (`.ftp-deploy-sync-state.json`, refuse
 | `tools/race-smoke.js` | End-to-end check of a Star Race server |
 | `tools/site.js` | Gathers the game's files to upload to its own address |
 | `tools/load.js` | Runs the logic files in Node, for the simulator and the tests |
+| `tools/demo.js` | Records the gameplay demo at the top of this README, frame by frame (needs ffmpeg) |
 | `tests/unit/` | Unit tests (`npm test`) |
 | `server/` | The Star Race server (PHP + MySQL) |
 | `tests/layout/` | Phone and desktop layout check in a real browser (`npm run test:layout`) |
