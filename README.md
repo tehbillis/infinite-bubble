@@ -53,16 +53,16 @@ Each new thing gets a window of its own with a looping picture, drawn live by th
 
 <table>
   <tr>
-    <td align="center" width="25%"><img src=".github/media/lessons/aim.webp" width="200" alt="Lesson: drag to aim, let go to cast"><br><sub>Casting</sub></td>
-    <td align="center" width="25%"><img src=".github/media/lessons/swap.webp" width="200" alt="Lesson: tap the little orb to swap"><br><sub>Swapping</sub></td>
-    <td align="center" width="25%"><img src=".github/media/lessons/bomb.webp" width="200" alt="Lesson: the Moon Bomb bursts every orb around it"><br><sub><img src=".github/media/icons/bomb.svg" height="18" alt=""> Moon Bomb</sub></td>
-    <td align="center" width="25%"><img src=".github/media/lessons/comet.webp" width="200" alt="Lesson: the Comet blazes through a row of orbs"><br><sub><img src=".github/media/icons/comet.svg" height="18" alt=""> Comet</sub></td>
+    <td align="center" width="25%"><img src=".github/media/lessons/aim.avif" width="200" alt="Lesson: drag to aim, let go to cast"><br><sub>Casting</sub></td>
+    <td align="center" width="25%"><img src=".github/media/lessons/swap.avif" width="200" alt="Lesson: tap the little orb to swap"><br><sub>Swapping</sub></td>
+    <td align="center" width="25%"><img src=".github/media/lessons/bomb.avif" width="200" alt="Lesson: the Moon Bomb bursts every orb around it"><br><sub><img src=".github/media/icons/bomb.svg" height="18" alt=""> Moon Bomb</sub></td>
+    <td align="center" width="25%"><img src=".github/media/lessons/comet.avif" width="200" alt="Lesson: the Comet blazes through a row of orbs"><br><sub><img src=".github/media/icons/comet.svg" height="18" alt=""> Comet</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src=".github/media/lessons/prism.webp" width="200" alt="Lesson: the Prism Orb matches two colours at once"><br><sub><img src=".github/media/icons/prism.svg" height="18" alt=""> Prism Orb</sub></td>
-    <td align="center"><img src=".github/media/lessons/mirror.webp" width="200" alt="Lesson: a cast glances off a lunar mirror"><br><sub><img src=".github/media/icons/mirror.svg" height="18" alt=""> Lunar mirrors</sub></td>
-    <td align="center"><img src=".github/media/lessons/shade.webp" width="200" alt="Lesson: nightshade spreads into a neighbouring orb"><br><sub><img src=".github/media/icons/mushroom.svg" height="18" alt=""> Nightshade</sub></td>
-    <td align="center"><img src=".github/media/lessons/wander.webp" width="200" alt="Lesson: an orb with a tiny moon in orbit hops to new spots"><br><sub><img src=".github/media/icons/orbit.svg" height="18" alt=""> Wandering orbs</sub></td>
+    <td align="center"><img src=".github/media/lessons/prism.avif" width="200" alt="Lesson: the Prism Orb matches two colours at once"><br><sub><img src=".github/media/icons/prism.svg" height="18" alt=""> Prism Orb</sub></td>
+    <td align="center"><img src=".github/media/lessons/mirror.avif" width="200" alt="Lesson: a cast glances off a lunar mirror"><br><sub><img src=".github/media/icons/mirror.svg" height="18" alt=""> Lunar mirrors</sub></td>
+    <td align="center"><img src=".github/media/lessons/shade.avif" width="200" alt="Lesson: nightshade spreads into a neighbouring orb"><br><sub><img src=".github/media/icons/mushroom.svg" height="18" alt=""> Nightshade</sub></td>
+    <td align="center"><img src=".github/media/lessons/wander.avif" width="200" alt="Lesson: an orb with a tiny moon in orbit hops to new spots"><br><sub><img src=".github/media/icons/orbit.svg" height="18" alt=""> Wandering orbs</sub></td>
   </tr>
 </table>
 
@@ -306,7 +306,7 @@ The upload keeps a record of what it sent (`.ftp-deploy-sync-state.json`, refuse
 | `tools/race-smoke.js` | End-to-end check of a Star Race server |
 | `tools/site.js` | Gathers the game's files to upload to its own address |
 | `tools/load.js` | Runs the logic files in Node, for the simulator and the tests |
-| `tools/demo.js` | Records the gameplay demo at the top of this README, frame by frame (needs ffmpeg) |
+| `tools/demo.js` | Records this README's gameplay demo and lesson pictures, frame by frame (needs ffmpeg) |
 | `tests/unit/` | Unit tests (`npm test`) |
 | `server/` | The Star Race server (PHP + MySQL) |
 | `tests/layout/` | Phone and desktop layout check in a real browser (`npm run test:layout`) |
