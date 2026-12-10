@@ -58,6 +58,75 @@ function mixHex(a, b, t) {
 // The black of the deck: the theme's card stock, darkened.
 const jetOf = theme => mixHex(theme.ui.card, '#000000', 0.65);
 
+// Light and finish for the special orbs, drawn the way the colour orbs are
+// lacquered: board units, an orb's own radius passed in (0.9 of GRID.R).
+// Shared by the sprites below and the live drawing in game.js.
+const Lacquer = {
+  TAU: Math.PI * 2,
+  mix: mixHex,
+  rgba: (hex, a) => `rgba(${hexRgb(hex).join(',')},${Math.max(0, Math.min(1, a))})`,
+  // The deck's inks: its foil, seal colour, card stock and black.
+  pal: theme => ({ foil: theme.ui.foil, seal: theme.ui.seal, card: theme.ui.card, card2: theme.ui.card2, jet: jetOf(theme) }),
+  // A lacquered sphere (or ellipse) lit from the upper left.
+  sphere(g, cx, cy, rx, ry, fill) {
+    g.save();
+    g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); g.clip();
+    const r = Math.max(rx, ry);
+    const gr = g.createRadialGradient(cx - rx * 0.38, cy - ry * 0.42, r * 0.04, cx + rx * 0.1, cy + ry * 0.1, r * 1.45);
+    gr.addColorStop(0, mixHex(fill, '#ffffff', 0.5));
+    gr.addColorStop(0.3, fill);
+    gr.addColorStop(0.78, mixHex(fill, '#000000', 0.38));
+    gr.addColorStop(1, mixHex(fill, '#000000', 0.7));
+    g.fillStyle = gr;
+    g.fillRect(cx - rx, cy - ry, rx * 2, ry * 2);
+    g.restore();
+  },
+  // Light catching the far edge, lower right, in the sphere's own colour.
+  rimLight(g, cx, cy, rx, ry, base, strength = 0.9) {
+    g.save();
+    g.beginPath();
+    g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    g.moveTo(cx - rx * 0.09 + rx * 0.95, cy - ry * 0.11);
+    g.ellipse(cx - rx * 0.09, cy - ry * 0.11, rx * 0.95, ry * 0.95, 0, 0, Math.PI * 2);
+    const L = g.createLinearGradient(cx - rx * 0.5, cy - ry * 0.6, cx + rx * 0.7, cy + ry * 0.75);
+    const c = mixHex(base, '#ffffff', 0.45);
+    L.addColorStop(0, Lacquer.rgba(c, 0));
+    L.addColorStop(0.55, Lacquer.rgba(c, 0.2 * strength));
+    L.addColorStop(1, Lacquer.rgba(mixHex(base, '#ffffff', 0.5), strength));
+    g.fillStyle = L;
+    g.fill('evenodd');
+    g.restore();
+  },
+  // The hard white highlight every orb carries.
+  gloss(g, cx, cy, r, a = 0.92) {
+    g.fillStyle = `rgba(255,255,255,${a})`;
+    g.beginPath(); g.ellipse(cx - r * 0.4, cy - r * 0.5, r * 0.24, r * 0.12, -0.7, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(cx - r * 0.1, cy - r * 0.7, r * 0.055, 0, Math.PI * 2); g.fill();
+  },
+  glow(g, x, y, r0, r1, color, a) {
+    const gr = g.createRadialGradient(x, y, r0, x, y, r1);
+    gr.addColorStop(0, Lacquer.rgba(color, a));
+    gr.addColorStop(1, Lacquer.rgba(color, 0));
+    g.fillStyle = gr;
+    g.beginPath(); g.arc(x, y, r1, 0, Math.PI * 2); g.fill();
+  },
+  // The deck's foil with a glint passing over it now and then (t in seconds).
+  foilGrad(g, foil, t, r) {
+    const p = ((t * 0.5) % 2.4) - 0.7;
+    const gr = g.createLinearGradient(-r, -r, r, r);
+    [[0, foil], [p - 0.24, foil], [p, '#fffbea'], [p + 0.24, foil], [1, foil]]
+      .filter(([k]) => k >= 0 && k <= 1).forEach(([k, c]) => gr.addColorStop(k, c));
+    return gr;
+  },
+  // A four-pointed twinkle.
+  sparkle(g, x, y, s, color) {
+    g.fillStyle = color;
+    g.beginPath();
+    g.moveTo(x, y - s); g.quadraticCurveTo(x, y, x + s, y); g.quadraticCurveTo(x, y, x, y + s);
+    g.quadraticCurveTo(x, y, x - s, y); g.quadraticCurveTo(x, y, x, y - s); g.fill();
+  },
+};
+
 // The still parts of special orbs and blockers, painted once into sprites
 // rather than every frame (gradients and text are the costly canvas calls on
 // phones). Board units, centred on 0,0, orb radius R. Game draws the moving
