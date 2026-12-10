@@ -42,7 +42,7 @@ const LESSONS = [
   { id: 'crystal', group: 'orbs', title: 'Crystal orbs', text: 'An icy shell keeps the orb inside from matching. Land a cast right beside it to crack the shell; some take two.', at: (n, l) => skyHas(l, o => o.crystal) },
   { id: 'locks', group: 'orbs', title: 'Thorn-locked orbs', text: 'Thorns keep an orb from matching. Pop orbs right beside it and the thorns break off (or drop it).', at: (n, l) => skyHas(l, o => o.lock) },
   { id: 'veil', group: 'orbs', title: 'Veiled orbs', text: 'Smoke hides these orbs’ colours. Pop something right beside one to lift its veil.', at: (n, l) => skyHas(l, o => o.veil) },
-  { id: 'shift', group: 'orbs', title: 'Shifting orbs', text: 'An orb with a rainbow halo changes colour after every cast. Catch it on the right one!', at: (n, l) => skyHas(l, o => o.shift) },
+  { id: 'shift', group: 'orbs', title: 'Shifting orbs', text: 'A shifting orb changes colour after every cast, to the one waiting in its little bubble. Catch it on the right one!', at: (n, l) => skyHas(l, o => o.shift) },
   { id: 'timer', group: 'orbs', title: 'Hourglass orbs', text: 'Stone spreads over an hourglass orb with every cast. Pop or drop it before its count runs out for +3 casts, or it turns to stone.', at: (n, l) => skyHas(l, o => o.timer) },
   { id: 'hex', group: 'orbs', title: 'Hex orbs', text: 'An orb with a watching eye is cursed. Land beside it without popping anything and your next orb changes colour.', at: (n, l) => skyHas(l, o => o.hex) },
   { id: 'cauldron', group: 'orbs', kicker: 'New in the sky', title: 'Cauldrons', text: 'Every pop beside a cauldron fills it. After three it boils over and gives you a free Prism Orb.', at: (n, l) => skyHas(l, o => o.kind === 'cauldron') },
@@ -739,9 +739,12 @@ const SCENES = {
   shift: { len: 4.6, still: 1.2, draw(s, t) {
     const ticks = [0.9, 1.8], P = 2.5, B = 3.8, [sx, sy] = hx(2, 0), land = hx(1, 1);
     s.grid([[orb(3), 0, 0], [orb(2), 1, 0, P, B], [orb(1), 3, 0], [orb(0), 4, 0], [orb(1), 5, 0], [orb(1), 0, 1], [orb(3), 2, 1]], t);
-    const color = t >= B || t < ticks[0] ? 0 : t < ticks[1] ? 3 : 2;
-    if (t >= B) s.put(orb(0, { shift: true }), sx, sy, grow(span(t, B, B + 0.4)));
-    else if (t < P) s.put(orb(color, { shift: true }), sx, sy);
+    // It moves through CYCLE, the next colour waiting in its bubble; at each
+    // tick the bubble swells into it (shiftT is on the stage's clock).
+    const CYCLE = [0, 3, 2, 1], step = t >= B || t < ticks[0] ? 0 : t < ticks[1] ? 1 : 2;
+    const shifting = { shift: true, next: CYCLE[step + 1], was: step ? CYCLE[step - 1] : undefined, shiftT: step ? s.t - (t - ticks[step - 1]) : undefined };
+    if (t >= B) s.put(orb(0, { shift: true, next: CYCLE[1] }), sx, sy, grow(span(t, B, B + 0.4)));
+    else if (t < P) s.put(orb(CYCLE[step], shifting), sx, sy);
     else s.burst(sx, sy, (t - P) / 0.45, s.orbColor(orb(2)));
     for (const at of ticks) { s.ring(sx, sy, span(t, at, at + 0.4), '#ffffff', 16, 30, 2); s.ring(STAGE.LX, STAGE.LY, span(t, at - 0.1, at + 0.3), s.theme.ui.accent, 30, 40, 2); }
     s.launcher();

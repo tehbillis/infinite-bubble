@@ -562,16 +562,17 @@ const OVERLAYS = {
   // Crystal shell, by hits left (arg 2 or 1). Its glint twinkles live.
   crystal(g, R, arg, theme) { Shell.draw(g, R * 0.9, theme, +arg || 1); },
   // Rainbow halo over a shifting orb (spun live).
-  shift(g, R) {
-    g.lineWidth = 3;
-    const cols = ['#ff6b8b', '#ffd34d', '#7ef0a0', '#7ec8ff', '#d98cff'];
-    for (let i = 0; i < 5; i++) {
-      g.strokeStyle = cols[i];
-      g.beginPath();
-      g.arc(0, 0, R * 1.02, (i / 5) * Math.PI * 2, ((i + 0.7) / 5) * Math.PI * 2);
-      g.stroke();
-    }
+  // Tombstone: a runestone (Runestone, below), whole, its glow at rest...
+  stone(g, R, arg, theme) {
+    const r = R * 0.9;
+    Runestone.body(g, theme, r);
+    g.globalAlpha = Runestone.GLOW * 0.55; Runestone.glow(g, theme, r); g.globalAlpha = 1;
+    Runestone.carving(g, theme, r);
   },
+  // ...and in three layers, so the glow can breathe between them.
+  runeBase(g, R, arg, theme) { Runestone.body(g, theme, R * 0.9); },
+  runeGlow(g, R, arg, theme) { Runestone.glow(g, theme, R * 0.9); },
+  runeTop(g, R, arg, theme) { Runestone.carving(g, theme, R * 0.9); },
   // Festival collectible badge (arg: its emoji), at the orb's upper right: a
   // black disc ringed in foil, the collectible struck in foil.
   token(g, R, glyph, theme) {
@@ -687,9 +688,8 @@ const Sprites = {
       g.beginPath(); g.arc(cx - R * 0.1, cy - R * 0.7, R * 0.055, 0, Math.PI * 2); g.fill();
     };
     // `fill` is a colour, or a gradient already made (the prism's) with
-    // `base` standing in for it in the rim light. A `ring` colour marks an orb
-    // that is not like the others (the stone).
-    const lacquer = (fill, ring = null, base = fill) => {
+    // `base` standing in for it in the rim light.
+    const lacquer = (fill, base = fill) => {
       g.save();
       g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.clip();
       if (typeof fill === 'string') {
@@ -723,11 +723,6 @@ const Sprites = {
       g.fill('evenodd');
       highlight();
       g.restore();
-      if (ring) {
-        g.strokeStyle = ring;
-        g.lineWidth = r * 0.06;
-        g.beginPath(); g.arc(cx, cy, R * 0.97, 0, Math.PI * 2); g.stroke();
-      }
     };
     // A glyph in ink: text symbols in the symbol font, emoji as silhouettes.
     // `fill` is the orb's colour: an emoji's light parts print in a pale tint of it.
@@ -748,11 +743,6 @@ const Sprites = {
       const o = theme.orbs[Number(key.slice(1))];
       lacquer(o.fill);
       glyph(o.glyph, jet, 1, theme.emoji, o.fill);
-    } else if (key === 'stone') {
-      // A blocker: dull stone in a dim foil ring, its mark struck in foil. It is
-      // the one orb with a ring, so it never passes for one you can match.
-      lacquer(theme.stone.fill, mixHex(theme.ui.foil, theme.ui.card, 0.5));
-      glyph(theme.stone.glyph, theme.ui.foil, 0.9, theme.emoji || /\p{Extended_Pictographic}/u.test(theme.stone.glyph));
     } else if (key === 'spirit') {
       // A familiar keeps its own colours: the one living thing on the card.
       lacquer(theme.spirit.fill);
@@ -763,7 +753,7 @@ const Sprites = {
       g.save();
       const cg = g.createConicGradient ? g.createConicGradient(0, cx, cy) : null;
       if (cg) ['#ff4f6d', '#ffb627', '#ffe066', '#3fe0a0', '#58b8ff', '#9a63ff', '#ff7fd1', '#ff4f6d'].forEach((c, i, a) => cg.addColorStop(i / (a.length - 1), c));
-      lacquer(cg || '#ff7fd1', null, '#ff7fd1');
+      lacquer(cg || '#ff7fd1', '#ff7fd1');
       g.restore();
       const tri = (half) => {
         g.beginPath();
@@ -1346,5 +1336,214 @@ const Blight = {
     g.lineJoin = 'round'; g.strokeStyle = jet; g.lineWidth = R * 0.16;
     g.strokeText(o.glyph, 0, R * 0.05);
     g.fillStyle = mixHex(o.fill, '#ffffff', 0.35); g.fillText(o.glyph, 0, R * 0.05);
+  },
+};
+
+// ---- Shifting orbs and tombstones ----
+
+// A shifting orb shows the colour it takes next in a bubble at its lower
+// left: a small orb on a jet disc, ringed in the deck's foil, with a foil
+// arrowhead on the ring pointing into the orb. Each cast the bubble swells
+// into the orb and the colour after that pops into a fresh bubble.
+// Game.drawShift draws it live, from the colour orbs' own sprites. `r` is a
+// full orb's radius; `k` how far the bubble has grown (0 to 1, a little past
+// 1 as it overshoots).
+const Shifter = {
+  AT: 0.74, // the bubble's centre: this many orb radii left of and below the orb's
+  SIZE: 0.4, // the bubble's orb, against a full one
+  SWELL: 0.5, // seconds the bubble takes to swell into the orb
+  POP: [0.3, 0.25], // the fresh bubble pops in this far into the swell, taking this long
+  ease: k => k * k * (3 - 2 * k),
+  backOut: k => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2); },
+  // How far the bubble has grown, `since` seconds after a shift.
+  grown(since) {
+    const [a, d] = Shifter.POP;
+    return since < a ? 0 : since < a + d ? Shifter.backOut((since - a) / d) : 1;
+  },
+  // The jet disc behind the bubble's orb...
+  back(g, theme, x, y, r, k) {
+    g.fillStyle = jetOf(theme);
+    g.beginPath(); g.arc(x, y, r * Shifter.SIZE * k + r * 0.08, 0, Math.PI * 2); g.fill();
+  },
+  // ...and the foil ring and arrowhead over it (`rot` turns the arrowhead
+  // with a tumbling orb).
+  front(g, theme, x, y, r, k, rot = 0) {
+    const b = r * Shifter.SIZE * k, foil = theme.ui.foil, a = -Math.PI / 4 + rot, h = r * 0.15 * k;
+    g.strokeStyle = foil; g.lineWidth = r * 0.05;
+    g.beginPath(); g.arc(x, y, b + r * 0.025, 0, Math.PI * 2); g.stroke();
+    g.save();
+    g.translate(x + Math.cos(a) * (b + r * 0.06), y + Math.sin(a) * (b + r * 0.06)); g.rotate(a);
+    g.beginPath(); g.moveTo(h * 1.1, 0); g.lineTo(-h * 0.3, -h * 0.75); g.lineTo(-h * 0.3, h * 0.75); g.closePath();
+    g.strokeStyle = jetOf(theme); g.lineWidth = r * 0.06; g.lineJoin = 'round'; g.stroke();
+    g.fillStyle = foil; g.fill();
+    g.restore();
+  },
+};
+
+// Tombstone: a rough standing stone in the deck's stone colour, ringed in
+// jet and lit from the upper left, its right-hand face in shadow, lichen low
+// down and grass at its foot. The deck's own mark (never one of its orb
+// glyphs) is carved in it, laid in foil, and glows faintly in the seal
+// colour; Game.drawStone breathes the glow between the stone and the
+// carving. Board units; `r` is an orb's radius.
+const Runestone = {
+  SHAPE: [[-0.5, 0.95], [-0.67, 0.22], [-0.57, -0.6], [-0.24, -1.1], [0.32, -1.0], [0.6, -0.5], [0.67, 0.28], [0.53, 0.95]],
+  MARK: [-0.02, -0.12, 0.36], // where the mark is carved, and its half-width, in orb radii
+  GLOW: 0.35, // the glow at its brightest
+  // Each deck's mark, as strokes and shapes on a unit square: l a line (w
+  // its width), f a filled shape, c a circle and e an ellipse (filled, or
+  // ringed when they have a width). A `cut` part is carved into the foil,
+  // a `col: 'seal'` part laid in the seal colour.
+  MARKS: (() => {
+    const L = (w, ...pts) => ({ t: 'l', w, pts });
+    const F = (...pts) => ({ t: 'f', pts });
+    const C = (x, y, r, w) => ({ t: 'c', x, y, r, w });
+    const E = (x, y, rx, ry, rot, w) => ({ t: 'e', x, y, rx, ry, rot, w });
+    const cut = p => ({ ...p, cut: true });
+    const quad = (a, c, b, n = 12) => Array.from({ length: n + 1 }, (_, k) => {
+      const u = k / n, v = 1 - u;
+      return [v * v * a[0] + 2 * v * u * c[0] + u * u * b[0], v * v * a[1] + 2 * v * u * c[1] + u * u * b[1]];
+    });
+    const arcPts = (cx, cy, r, a0, a1, n = 14) => Array.from({ length: n + 1 }, (_, k) => { const a = a0 + (a1 - a0) * (k / n); return [cx + Math.cos(a) * r, cy + Math.sin(a) * r]; });
+    const turn = (pts, a, dx = 0, dy = 0) => pts.map(([x, y]) => [x * Math.cos(a) - y * Math.sin(a) + dx, x * Math.sin(a) + y * Math.cos(a) + dy]);
+    const mirror = p => ({ ...p, pts: p.pts && p.pts.map(([x, y]) => [-x, y]), x: p.x != null ? -p.x : p.x, rot: p.rot != null ? -p.rot : p.rot });
+    // A holly leaf from 0,0 along +x: three spikes a side.
+    const leaf = (len, wid) => {
+      const top = [[0, 0]];
+      for (let j = 1; j <= 5; j++) {
+        const x = (len * j) / 6, env = Math.pow(Math.sin((Math.PI * j) / 6), 0.6);
+        top.push(j % 2 ? [x + len * 0.05, -wid * env * 1.3] : [x, -wid * env * 0.5]);
+      }
+      top.push([len, 0]);
+      return top.concat(top.slice(1, -1).reverse().map(([x, y]) => [x, -y]));
+    };
+    const holly = () => {
+      const out = [];
+      for (const a of [Math.PI - 0.42, 0.42]) {
+        out.push(F(...turn(leaf(1.02, 0.3), a, 0, 0.02)));
+        out.push(cut(L(0.07, ...turn([[0.08, 0], [0.8, 0]], a, 0, 0.02))));
+      }
+      out.push({ ...C(-0.21, -0.2, 0.2), col: 'seal' }, { ...C(0.21, -0.2, 0.2), col: 'seal' }, { ...C(0, -0.52, 0.2), col: 'seal' });
+      return out.map(p => ({ ...p, pts: p.pts && p.pts.map(([x, y]) => [x, y + 0.2]), y: p.y != null ? p.y + 0.2 : p.y }));
+    };
+    const loops = () => [-Math.PI / 2, Math.PI / 6, (5 * Math.PI) / 6].map(a => {
+      const tip = [Math.cos(a) * 0.95, Math.sin(a) * 0.95], m = [tip[0] / 2, tip[1] / 2], p = [-Math.sin(a) * 0.62, Math.cos(a) * 0.62];
+      return L(0.13, ...quad([0, 0], [m[0] + p[0], m[1] + p[1]], tip), ...quad(tip, [m[0] - p[0], m[1] - p[1]], [0, 0]).slice(1));
+    });
+    const sword = [L(0.16, [-0.62, 0.62], [0.8, -0.8]), L(0.14, [-0.63, 0.21], [-0.21, 0.63]), C(-0.74, 0.74, 0.12)];
+    const pattee = [[-0.5, -1], [0.5, -1], [0.17, -0.17], [1, -0.5], [1, 0.5], [0.17, 0.17], [0.5, 1], [-0.5, 1], [-0.17, 0.17], [-1, 0.5], [-1, -0.5], [-0.17, -0.17]];
+    const pan = s => [L(0.06, [s * 0.82, -0.52], [s * 1.0, 0.08]), L(0.06, [s * 0.82, -0.52], [s * 0.64, 0.08]), L(0.12, ...arcPts(s * 0.82, 0.08, 0.24, 0, Math.PI))];
+    // A sheaf tied at the waist: stalks splay below, plump heads above.
+    const sheaf = () => {
+      const out = [], Y = 0.24;
+      for (const x of [-0.36, 0, 0.36]) out.push(L(0.09, [x * 0.15, Y], [x, 0.98]));
+      for (const [x, y] of [[-0.6, -0.72], [0, -0.92], [0.6, -0.72]]) {
+        const a = Math.atan2(y - Y, x) + Math.PI / 2, hx = x * 0.78, hy = Y + (y - Y) * 0.78;
+        out.push(L(0.09, [x * 0.1, Y], [hx, hy]));
+        out.push(E(hx, hy, 0.17, 0.36, a));
+        for (const k of [-0.12, 0.08]) {
+          const cx = hx + Math.sin(a) * k * -1, cy = hy + Math.cos(a) * k;
+          out.push(cut(L(0.05, [cx - Math.cos(a) * 0.12 + Math.sin(a) * 0.06, cy - Math.sin(a) * 0.12 - Math.cos(a) * 0.06], [cx, cy], [cx + Math.cos(a) * 0.12 + Math.sin(a) * 0.06, cy + Math.sin(a) * 0.12 - Math.cos(a) * 0.06])));
+        }
+      }
+      out.push(L(0.2, [-0.3, Y], [0.3, Y]));
+      return out;
+    };
+    return {
+      zodiac: [L(0.27, [0, -1], [0, 1]), L(0.27, [-0.58, -0.36], [0.58, -0.36])], // a cross
+      haunted: [F([-0.32, -1], [0.32, -1], [0.6, -0.42], [0.34, 1], [-0.34, 1], [-0.6, -0.42]), cut(L(0.13, [0, -0.64], [0, 0.32])), cut(L(0.13, [-0.25, -0.36], [0.25, -0.36]))], // a coffin
+      tarot: [...sword, ...sword.map(mirror)], // crossed swords
+      bloodmoon: [F(...pattee.map(([x, y]) => [x * 0.9, y * 0.9]))], // a cross pattée
+      yule: holly(),
+      imbolc: [L(0.2, [0.1, 0.3], [0.1, -1]), L(0.2, [-0.3, 0.1], [1, 0.1]), L(0.2, [-0.1, -0.3], [-0.1, 1]), L(0.2, [0.3, -0.1], [-1, -0.1]), L(0.1, [-0.08, -0.8], [0.28, -0.8]), L(0.1, [0.8, -0.08], [0.8, 0.28]), L(0.1, [0.08, 0.8], [-0.28, 0.8]), L(0.1, [-0.8, 0.08], [-0.8, -0.28])], // Brigid's cross
+      ostara: [E(0, 0.04, 0.64, 0.88, 0, 0.17), L(0.12, [-0.57, 0.1], [-0.38, -0.1], [-0.19, 0.1], [0, -0.1], [0.19, 0.1], [0.38, -0.1], [0.57, 0.1]), C(0, -0.48, 0.1), C(-0.24, 0.46, 0.09), C(0.24, 0.46, 0.09)], // a painted egg
+      beltane: [...loops(), C(0, 0, 0.52, 0.11)], // a Celtic knot
+      litha: [C(0, 0, 0.84, 0.17), C(0, 0, 0.2), ...Array.from({ length: 8 }, (_, k) => { const a = (k * Math.PI) / 4 + Math.PI / 8; return L(0.12, [Math.cos(a) * 0.2, Math.sin(a) * 0.2], [Math.cos(a) * 0.8, Math.sin(a) * 0.8]); })], // a sun wheel
+      lughnasadh: sheaf(), // a wheat sheaf
+      mabon: [L(0.13, [0, -0.7], [0, 0.84]), L(0.15, [-0.42, 0.88], [0.42, 0.88]), L(0.12, [-0.82, -0.52], [0.82, -0.52]), C(0, -0.8, 0.12), ...pan(-1), ...pan(1)], // balanced scales
+      samhain: [L(0.13, [0.42, 0.98], [-0.22, -0.92]), L(0.11, [0.05, 0.38], [0.36, 0.27]), F(...quad([-0.24, -0.94], [0.3, -1.28], [0.98, -0.62]), ...quad([0.98, -0.62], [0.32, -0.98], [-0.16, -0.76]).slice(1))], // a scythe
+    };
+  })(),
+  // Stone's texture: specks, fixed so they never crawl.
+  SPECKS: Array.from({ length: 34 }, (_, i) => { const a = i * 2.39996, d = Math.sqrt(((i * 0.618034) % 1)) * 1.05; return [Math.cos(a) * d, Math.sin(a) * d, i % 3]; }),
+  markOf: theme => Runestone.MARKS[theme.id] || Runestone.MARKS.zodiac,
+  moss: theme => mixHex('#5f8a3e', theme.ui.card2, 0.3),
+  trace(g, pts, close) {
+    g.beginPath(); pts.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y)));
+    if (close) g.closePath();
+  },
+  // Paints a mark's parts S across, every line and edge `grow` wider: the
+  // cut parts or the rest, those `only` lets through.
+  paint(g, prims, S, grow, cuts, only = () => true) {
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    for (const p of prims) {
+      if (!!p.cut !== cuts || !only(p)) continue;
+      const solid = p.w == null;
+      if (p.t === 'l') { g.lineWidth = p.w * S + grow; Runestone.trace(g, p.pts.map(([x, y]) => [x * S, y * S])); g.stroke(); continue; }
+      if (p.t === 'f') Runestone.trace(g, p.pts.map(([x, y]) => [x * S, y * S]), true);
+      else if (p.t === 'c') { g.beginPath(); g.arc(p.x * S, p.y * S, p.r * S, 0, Math.PI * 2); }
+      else { g.beginPath(); g.ellipse(p.x * S, p.y * S, p.rx * S, p.ry * S, p.rot || 0, 0, Math.PI * 2); }
+      if (p.t === 'f' || solid) { g.fill(); if (grow > 0) { g.lineWidth = grow; g.stroke(); } } else { g.lineWidth = p.w * S + grow; g.stroke(); }
+    }
+  },
+  shape(g, r) { Runestone.trace(g, Runestone.SHAPE.map(([x, y]) => [x * r, y * r]), true); },
+  // The stone: ringed in jet, lacquered and speckled, its right face in
+  // shadow past a lit ridge, lichen low down.
+  body(g, theme, r) {
+    const stone = theme.stone.fill, rr = r * 1.05, cx = -r * 0.05, cy = -r * 0.1;
+    g.lineJoin = 'round';
+    g.strokeStyle = jetOf(theme); g.lineWidth = r * 0.15; Runestone.shape(g, r); g.stroke();
+    g.save(); Runestone.shape(g, r); g.clip();
+    const gr = g.createRadialGradient(cx - rr * 0.38, cy - rr * 0.42, rr * 0.04, cx + rr * 0.1, cy + rr * 0.1, rr * 1.45);
+    gr.addColorStop(0, mixHex(stone, '#ffffff', 0.45)); gr.addColorStop(0.3, stone); gr.addColorStop(0.78, mixHex(stone, '#000000', 0.38)); gr.addColorStop(1, mixHex(stone, '#000000', 0.65));
+    g.fillStyle = gr; g.fillRect(cx - rr * 1.6, cy - rr * 1.6, rr * 3.2, rr * 3.2);
+    for (const [x, y, k] of Runestone.SPECKS) {
+      g.fillStyle = Lacquer.rgba(mixHex(stone, k ? '#ffffff' : '#000000', k ? 0.35 : 0.45), 0.5);
+      g.beginPath(); g.arc(cx + x * rr, cy + y * rr, r * (k ? 0.025 : 0.035), 0, Math.PI * 2); g.fill();
+    }
+    g.fillStyle = 'rgba(0,0,0,0.26)';
+    Runestone.trace(g, [[-0.24 * r, -1.2 * r], [0.06 * r, r], [r, r], [r, -1.2 * r]], true); g.fill();
+    g.strokeStyle = Lacquer.rgba(mixHex(stone, '#ffffff', 0.5), 0.5); g.lineWidth = r * 0.03;
+    Runestone.trace(g, [[-0.24 * r, -1.1 * r], [-0.06 * r, -0.2 * r], [0.06 * r, r]]); g.stroke();
+    g.fillStyle = Lacquer.rgba(Runestone.moss(theme), 0.8);
+    for (const [x, y, d] of [[-0.4, 0.7, 0.09], [-0.3, 0.82, 0.06], [0.36, 0.78, 0.07], [-0.5, 0.5, 0.05], [0.45, 0.6, 0.05]]) { g.beginPath(); g.arc(x * r, y * r, d * r, 0, Math.PI * 2); g.fill(); }
+    g.restore();
+  },
+  // The glow round the mark, in the seal colour, at full strength.
+  glow(g, theme, r) {
+    const [mx, my, ms] = Runestone.MARK;
+    g.save(); g.translate(mx * r, my * r);
+    g.fillStyle = g.strokeStyle = theme.ui.seal;
+    Runestone.paint(g, Runestone.markOf(theme), ms * r, r * 0.26, false);
+    g.restore();
+  },
+  // The carving: a lit lip, the groove and the foil laid in it (seal parts
+  // in the seal colour), the cuts in the foil; then grass at the foot.
+  carving(g, theme, r) {
+    const [mx, my, ms] = Runestone.MARK, S = ms * r, stone = theme.stone.fill, prims = Runestone.markOf(theme);
+    const e = r * 0.075, d = r * 0.03, foil = theme.ui.foil, seal = theme.ui.seal;
+    g.save(); g.translate(mx * r, my * r);
+    g.translate(d, d); g.fillStyle = g.strokeStyle = mixHex(stone, '#ffffff', 0.4); Runestone.paint(g, prims, S, e, false);
+    g.translate(-d, -d); g.fillStyle = g.strokeStyle = mixHex(stone, '#000000', 0.6); Runestone.paint(g, prims, S, e, false);
+    const fg = g.createLinearGradient(0, -S, 0, S);
+    fg.addColorStop(0, mixHex(foil, '#ffffff', 0.4)); fg.addColorStop(0.5, foil); fg.addColorStop(1, mixHex(foil, '#000000', 0.25));
+    g.fillStyle = g.strokeStyle = fg; Runestone.paint(g, prims, S, 0, false, p => !p.col);
+    if (prims.some(p => p.col)) {
+      const cg = g.createLinearGradient(0, -S, 0, S);
+      cg.addColorStop(0, mixHex(seal, '#ffffff', 0.5)); cg.addColorStop(0.6, seal); cg.addColorStop(1, mixHex(seal, '#000000', 0.3));
+      g.fillStyle = g.strokeStyle = cg; Runestone.paint(g, prims, S, 0, false, p => p.col);
+    }
+    g.fillStyle = g.strokeStyle = mixHex(stone, '#000000', 0.55); Runestone.paint(g, prims, S, 0, true);
+    g.restore();
+    const moss = Runestone.moss(theme), jet = jetOf(theme);
+    for (const [x, y, s] of [[-r * 0.42, r * 0.96, 0.9], [r * 0.36, r * 0.96, 0.75]]) {
+      const blades = () => {
+        g.beginPath();
+        for (let k = -2; k <= 2; k++) { g.moveTo(x + k * r * 0.07 * s, y); g.quadraticCurveTo(x + k * r * 0.09 * s, y - r * 0.14 * s, x + k * r * 0.13 * s, y - r * (0.24 - Math.abs(k) * 0.04) * s); }
+      };
+      g.lineCap = 'round';
+      g.strokeStyle = jet; g.lineWidth = r * 0.085 * s; blades(); g.stroke();
+      g.strokeStyle = moss; g.lineWidth = r * 0.045 * s; blades(); g.stroke();
+    }
   },
 };

@@ -70,7 +70,7 @@ const STEPS = 2; // game updates per frame: 60 Hz
 const FADE = 0.3; // seconds of the fireworks fading into the empty sky
 // --lessons, then any lesson ids: by default those in the README (How to Play
 // and Special orbs).
-const README_LESSONS = ['aim', 'swap', 'bomb', 'comet', 'prism', 'wander', 'crystal', 'locks', 'veil', 'timer', 'hex', 'cauldron', 'mirror', 'shade'];
+const README_LESSONS = ['aim', 'swap', 'bomb', 'comet', 'prism', 'ball', 'stones', 'crystal', 'locks', 'veil', 'shift', 'timer', 'hex', 'cauldron', 'mirror', 'shade', 'wander', 'eclipse'];
 const LESSONS_ARG = process.argv.indexOf('--lessons');
 const LESSON_IDS = LESSONS_ARG < 0 ? null : process.argv.slice(LESSONS_ARG + 1).filter(a => /^[a-z]+$/.test(a));
 const LESSON_FADE = 0.4; // seconds of a lesson's end fading into its start
