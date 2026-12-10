@@ -37,7 +37,7 @@ Built mobile-first for phones, and it plays just as well on tablets and desktops
 <table>
   <tr>
     <td align="center" width="33%"><img src=".github/media/home.webp" width="240" alt="The home screen: today's horoscope, the Play button, the Yule festival track, the Lucky Streak, the Star Chest and Moon Tasks"><br><sub><b>Home.</b> Today's reading, festivals, streaks and chests.</sub></td>
-    <td align="center" width="33%"><img src=".github/media/play.webp" width="240" alt="A level of the Capricorn constellation, with golden orbs and hex orbs"><br><sub><b>A level.</b> Aim, bank off the walls, drop whole clusters.</sub></td>
+    <td align="center" width="33%"><img src=".github/media/play.webp" width="240" alt="The Full Moon in Scorpio: familiars to free among hex orbs, veiled orbs, nightshade and hourglass orbs"><br><sub><b>A level.</b> Aim, bank off the walls, drop whole clusters.</sub></td>
     <td align="center" width="33%"><img src=".github/media/map.webp" width="240" alt="The Star Map: a winding path of numbered levels drawn over the Scorpio constellation"><br><sub><b>Star Map.</b> Each chapter sits on its constellation.</sub></td>
   </tr>
   <tr>
@@ -53,16 +53,33 @@ Each new thing gets a window of its own with a looping picture, drawn live by th
 
 <table>
   <tr>
-    <td align="center" width="25%"><img src=".github/media/lessons/aim.avif" width="200" alt="Lesson: drag to aim, let go to cast"><br><sub>Casting</sub></td>
-    <td align="center" width="25%"><img src=".github/media/lessons/swap.avif" width="200" alt="Lesson: tap the little orb to swap"><br><sub>Swapping</sub></td>
-    <td align="center" width="25%"><img src=".github/media/lessons/bomb.avif" width="200" alt="Lesson: the Moon Bomb bursts every orb around it"><br><sub><img src=".github/media/icons/bomb.svg" height="18" alt=""> Moon Bomb</sub></td>
-    <td align="center" width="25%"><img src=".github/media/lessons/comet.avif" width="200" alt="Lesson: the Comet blazes through a row of orbs"><br><sub><img src=".github/media/icons/comet.svg" height="18" alt=""> Comet</sub></td>
+    <td align="center" width="33%"><img src=".github/media/lessons/aim.avif" width="200" alt="Lesson: drag to aim, let go to cast"><br><sub>Casting</sub></td>
+    <td align="center" width="33%"><img src=".github/media/lessons/swap.avif" width="200" alt="Lesson: tap the little orb to swap"><br><sub>Swapping</sub></td>
+    <td align="center" width="33%"><img src=".github/media/lessons/bomb.avif" width="200" alt="Lesson: the Moon Bomb bursts every orb around it"><br><sub><img src=".github/media/icons/bomb.svg" height="18" alt=""> Moon Bomb</sub></td>
   </tr>
   <tr>
+    <td align="center"><img src=".github/media/lessons/comet.avif" width="200" alt="Lesson: the Comet blazes through a row of orbs"><br><sub><img src=".github/media/icons/comet.svg" height="18" alt=""> Comet</sub></td>
     <td align="center"><img src=".github/media/lessons/prism.avif" width="200" alt="Lesson: the Prism Orb matches two colours at once"><br><sub><img src=".github/media/icons/prism.svg" height="18" alt=""> Prism Orb</sub></td>
-    <td align="center"><img src=".github/media/lessons/mirror.avif" width="200" alt="Lesson: a cast glances off a lunar mirror"><br><sub><img src=".github/media/icons/mirror.svg" height="18" alt=""> Lunar mirrors</sub></td>
-    <td align="center"><img src=".github/media/lessons/shade.avif" width="200" alt="Lesson: nightshade spreads into a neighbouring orb"><br><sub><img src=".github/media/icons/mushroom.svg" height="18" alt=""> Nightshade</sub></td>
     <td align="center"><img src=".github/media/lessons/wander.avif" width="200" alt="Lesson: an orb with a tiny moon in orbit hops to new spots"><br><sub><img src=".github/media/icons/orbit.svg" height="18" alt=""> Wandering orbs</sub></td>
+  </tr>
+</table>
+
+### Special orbs
+
+Each special orb below is lacquered like the colour orbs and finished in its deck's own foil and seal colours, so it fits whichever theme you play:
+
+<table>
+  <tr>
+    <td align="center" width="25%"><img src=".github/media/lessons/crystal.avif" width="200" alt="Lesson: casts land beside a crystal orb, the first knocking off its frosted frame and the second shattering the cut hexagon inside"><br><sub><img src=".github/media/icons/crystal.svg" height="18" alt=""> Crystal shells</sub></td>
+    <td align="center" width="25%"><img src=".github/media/lessons/locks.avif" width="200" alt="Lesson: a pop beside a thorn-locked orb breaks its bramble wreath"><br><sub><img src=".github/media/icons/thorns.svg" height="18" alt=""> Thorns</sub></td>
+    <td align="center" width="25%"><img src=".github/media/lessons/veil.avif" width="200" alt="Lesson: a pop beside a veiled orb clears its coloured smoke and shows its true colour"><br><sub><img src=".github/media/icons/fog.svg" height="18" alt=""> Veiled orbs</sub></td>
+    <td align="center" width="25%"><img src=".github/media/lessons/timer.avif" width="200" alt="Lesson: stone blight spreads over an hourglass orb with each cast until a pop frees it for three more casts"><br><sub><img src=".github/media/icons/hourglass.svg" height="18" alt=""> Hourglass orbs</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src=".github/media/lessons/hex.avif" width="200" alt="Lesson: a hex orb watches the launcher, and landing beside it without a pop curses the next orb"><br><sub><img src=".github/media/icons/eye.svg" height="18" alt=""> Hex orbs</sub></td>
+    <td align="center"><img src=".github/media/lessons/cauldron.avif" width="200" alt="Lesson: three pops beside an iron cauldron fill it until it boils over into a free Prism Orb"><br><sub><img src=".github/media/icons/potion.svg" height="18" alt=""> Cauldrons</sub></td>
+    <td align="center"><img src=".github/media/lessons/mirror.avif" width="200" alt="Lesson: a cast glances off a framed lunar mirror"><br><sub><img src=".github/media/icons/mirror.svg" height="18" alt=""> Lunar mirrors</sub></td>
+    <td align="center"><img src=".github/media/lessons/shade.avif" width="200" alt="Lesson: nightshade, a violet tarot seal, spreads into a neighbouring orb, then withers when orbs pop beside it"><br><sub><img src=".github/media/icons/mushroom.svg" height="18" alt=""> Nightshade</sub></td>
   </tr>
 </table>
 

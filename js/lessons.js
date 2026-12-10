@@ -41,9 +41,9 @@ const LESSONS = [
   // Special orbs: on the first level that has one.
   { id: 'crystal', group: 'orbs', title: 'Crystal orbs', text: 'An icy shell keeps the orb inside from matching. Land a cast right beside it to crack the shell; some take two.', at: (n, l) => skyHas(l, o => o.crystal) },
   { id: 'locks', group: 'orbs', title: 'Thorn-locked orbs', text: 'Thorns keep an orb from matching. Pop orbs right beside it and the thorns break off (or drop it).', at: (n, l) => skyHas(l, o => o.lock) },
-  { id: 'veil', group: 'orbs', title: 'Veiled orbs', text: 'Mist hides these orbs’ colours. Pop something right beside one to lift its veil.', at: (n, l) => skyHas(l, o => o.veil) },
+  { id: 'veil', group: 'orbs', title: 'Veiled orbs', text: 'Smoke hides these orbs’ colours. Pop something right beside one to lift its veil.', at: (n, l) => skyHas(l, o => o.veil) },
   { id: 'shift', group: 'orbs', title: 'Shifting orbs', text: 'An orb with a rainbow halo changes colour after every cast. Catch it on the right one!', at: (n, l) => skyHas(l, o => o.shift) },
-  { id: 'timer', group: 'orbs', title: 'Hourglass orbs', text: 'Pop or drop an hourglass orb before its sand runs out for +3 casts. Wait too long and it turns to stone.', at: (n, l) => skyHas(l, o => o.timer) },
+  { id: 'timer', group: 'orbs', title: 'Hourglass orbs', text: 'Stone spreads over an hourglass orb with every cast. Pop or drop it before its count runs out for +3 casts, or it turns to stone.', at: (n, l) => skyHas(l, o => o.timer) },
   { id: 'hex', group: 'orbs', title: 'Hex orbs', text: 'An orb with a watching eye is cursed. Land beside it without popping anything and your next orb changes colour.', at: (n, l) => skyHas(l, o => o.hex) },
   { id: 'cauldron', group: 'orbs', kicker: 'New in the sky', title: 'Cauldrons', text: 'Every pop beside a cauldron fills it. After three it boils over and gives you a free Prism Orb.', at: (n, l) => skyHas(l, o => o.kind === 'cauldron') },
   { id: 'mirror', group: 'orbs', kicker: 'New in the sky', title: 'Lunar mirrors', text: 'Casts glance off silver mirrors. Use them to reach orbs you can’t hit straight on; the aim guide shows the bounce.', at: (n, l) => skyHas(l, o => o.kind === 'mirror') },
