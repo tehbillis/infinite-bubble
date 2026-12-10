@@ -561,6 +561,7 @@ class Game {
     const inPlay = this.presentColors();
     const eoc = board.endOfCast(Math.random, this.level.palette.filter(k => inPlay.has(k)));
     if (eoc.shifted) board.eachCell((r, c, o) => { if (o.shift) o.s = 0.8; });
+    board.eachCell((r, c, o) => { if (o.timer > 0) o.tickT = this.t; });
     for (const [r, c] of eoc.petrified) {
       const x = board.x(r, c), y = board.y(r) + off;
       this.burst(x, y, '#bdb6cf', 14, 160);
@@ -1337,14 +1338,13 @@ class Game {
     if (o.kind === 'comet') { this.drawComet(x, y, o.ang ?? -Math.PI / 4, s, alpha, o.tail ?? 0.5); return; }
     if (o.wander) this.drawMoonlet(x, y, s, alpha, o.ph || 0, false);
     if (o.veil) this.drawVeil(x, y, s, alpha, o.ph || 0);
+    else if (o.hex || o.cursed) this.drawEye(o, x, y, s, alpha, rot);
     else this.drawSprite(Sprites.orbKey(o), x, y, s, alpha, rot);
     if (o.wander) this.drawMoonlet(x, y, s, alpha, o.ph || 0, true);
     if (o.crystal) this.drawCrystal(x, y, s, alpha, o.crystal);
     if (o.lock) this.drawSprite('thorns', x, y, s, alpha, o.ph || 0);
     if (o.shift) this.drawSprite('shift', x, y, s, alpha * 0.9, this.t * 2);
-    if (o.hex) this.drawHex(x, y, s, alpha);
-    if (o.timer > 0) this.drawTimer(x, y, s, alpha, o.timer);
-    if (o.cursed) this.drawHex(x, y, s * 0.8, alpha * 0.8);
+    if (o.timer > 0) this.drawBlight(o, x, y, s, alpha, rot);
     if (o.token && this.token) this.drawToken(x, y, s, alpha, o.ph || 0, o.token > this.tokenMult);
     if (o.kind === 'star') {
       this.drawSprite('star', x, y, s * (1 + Math.sin(this.t * 5 + o.ph) * 0.05), alpha);
@@ -1515,37 +1515,57 @@ class Game {
     g.restore();
   }
 
-  // Hex sigil: a watching eye on the orb.
-  drawHex(x, y, s, alpha) {
-    const g = this.ctx, R = GRID.R * s;
+  // Hex orb: the orb is an eye between lacquered lids (Eye in render.js),
+  // turned to look at the launcher and following your aim, blinking now and
+  // then. The cursed orb in the launcher glares up at the sky, lids part shut.
+  // The lids are sprites, one for each sixteenth open a blink passes through.
+  drawEye(o, x, y, s, alpha, rot = 0) {
+    const g = this.ctx, r = GRID.R * 0.9 * s, cursed = !o.hex;
+    const level = Eye.level(cursed, Eye.blink(this.t, (o.ph || 0) * 0.37 + 0.5));
+    let [lx, ly] = cursed ? [0, -1] : this.hexLook(x, y);
+    // Tumbling as it falls, it still looks your way.
+    if (rot) [lx, ly] = [lx * Math.cos(rot) + ly * Math.sin(rot), ly * Math.cos(rot) - lx * Math.sin(rot)];
     g.save();
-    g.globalAlpha = alpha;
     g.translate(x, y);
-    g.strokeStyle = '#2a0a3d'; g.lineWidth = 4 * s;
-    g.beginPath(); g.arc(0, 0, R * 0.93, 0, Math.PI * 2); g.stroke();
-    g.strokeStyle = '#d38cff'; g.lineWidth = 2 * s;
-    g.setLineDash([4 * s, 3 * s]);
-    g.lineDashOffset = -this.t * 10;
-    g.beginPath(); g.arc(0, 0, R * 0.93, 0, Math.PI * 2); g.stroke();
-    g.setLineDash([]);
-    g.fillStyle = 'rgba(30,5,50,0.75)';
-    g.beginPath(); g.ellipse(0, R * 0.05, R * 0.5, R * 0.3, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#e3b3ff';
-    const look = Math.sin(this.t * 1.3) * R * 0.15;
-    g.beginPath(); g.arc(look, R * 0.05, R * 0.16, 0, Math.PI * 2); g.fill();
+    if (rot) g.rotate(rot);
+    g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.clip();
+    Eye.almond(g, r, level / 16); g.clip();
+    this.drawSprite(Sprites.orbKey(o), lx * r * 0.12, ly * r * 0.1, s, alpha);
     g.restore();
+    this.drawSprite(`lids:${level}`, x, y, s, alpha, rot);
   }
 
-  // Hourglass orb: a ring of casts left before it turns to stone.
-  drawTimer(x, y, s, alpha, left) {
-    const g = this.ctx, urgent = left <= 2;
+  // Where a hex orb at (x, y) looks: a unit vector toward the launcher,
+  // nudged along the aim so the eyes follow it. (A lesson has no aim.)
+  hexLook(x, y) {
+    const a = Number.isFinite(this.aim?.angle) ? this.aim.angle : Math.PI / 2;
+    const tx = (this.shooterX ?? x) + Math.cos(a) * 60, ty = (this.shooterY ?? y + 200) - Math.sin(a) * 60;
+    const d = Math.hypot(tx - x, ty - y) || 1;
+    return [(tx - x) / d, (ty - y) / d];
+  }
+
+  // Hourglass orb: stone spreads over it a step each cast (Blight in
+  // render.js), the count on a stone tablet. Still, it is one sprite per
+  // colour and count. For 0.4 s after a tick the stone spreads and the count
+  // turns over, drawn live from sprites of the parts that never change. With
+  // two casts or fewer its spreading edge glows.
+  drawBlight(o, x, y, s, alpha, rot) {
+    const g = this.ctx, left = o.timer, r = GRID.R * 0.9, key = `blight:${o.color}.${left}`;
+    const dt = o.tickT == null || left >= HOURGLASS_CASTS ? Infinity : this.t - o.tickT;
+    const since = dt >= 0 ? dt : Infinity, ticking = since < Blight.TICK;
+    if (left > 2 && !ticking) { this.drawSprite(key, x, y, s, alpha, rot); return; }
     g.save();
     g.globalAlpha = alpha;
-    g.strokeStyle = urgent ? `rgba(255,90,90,${0.6 + 0.4 * Math.sin(this.t * 10)})` : '#ffe9a0';
-    g.lineWidth = 3 * s;
-    g.beginPath(); g.arc(x, y, GRID.R * s * 0.98, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * left) / HOURGLASS_CASTS); g.stroke();
+    g.translate(x, y); g.rotate(rot); g.scale(s, s);
+    if (left <= 2) Blight.glow(g, this.theme, left, since, r, this.t);
+    if (!ticking) this.drawSprite(key, 0, 0);
+    else Blight.paint(g, this.theme, left, since, r, {
+      skin: () => this.drawSprite('stoneSkin', 0, 0),
+      glyph: () => this.drawSprite(`paleGlyph:${o.color}`, 0, 0),
+      shine: () => this.drawSprite('blightShine', 0, 0),
+      plate: urgent => this.drawSprite(urgent ? 'blightPlate:u' : 'blightPlate', 0, 0),
+    });
     g.restore();
-    this.drawSprite(`timer:${left}${urgent ? 'u' : ''}`, x, y, s, alpha);
   }
 
   // Wandering orb: a tiny moon on a tilted gold orbit ("planet" means

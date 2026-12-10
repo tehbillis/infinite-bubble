@@ -131,7 +131,7 @@ const Lacquer = {
 // rather than every frame (gradients and text are the costly canvas calls on
 // phones). Board units, centred on 0,0, orb radius R. Game draws the moving
 // parts (glints, swirls, brew, rings) live. `arg` follows ':' in the sprite
-// key, e.g. 'timer:5u'.
+// key, e.g. 'blight:3.6'.
 const OVERLAYS = {
   veil(g, R) {
     const grad = g.createRadialGradient(-R * 0.3, -R * 0.35, R * 0.1, 0, 0, R);
@@ -291,18 +291,34 @@ const OVERLAYS = {
     g.beginPath(); g.arc(x, y, r - R * 0.13, 0, Math.PI * 2); g.stroke();
     inkText(g, glyph, x, y + R * 0.03, R * 0.6, theme.ui.foil);
   },
-  // Hourglass badge: casts left (arg '5', or '2u' when urgent). The ring is live.
-  timer(g, R, arg, theme) {
-    const urgent = arg.endsWith('u');
-    g.fillStyle = theme.ui.card;
-    g.strokeStyle = urgent ? theme.ui.seal : theme.ui.foil;
-    g.lineWidth = R * 0.06;
-    g.beginPath(); g.arc(R * 0.55, R * 0.55, R * 0.42, 0, Math.PI * 2); g.fill(); g.stroke();
-    g.fillStyle = urgent ? '#ff8a8a' : theme.ui.foil;
-    g.font = `900 ${R * 0.55}px Nunito, system-ui, sans-serif`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(String(parseInt(arg, 10)), R * 0.55, R * 0.58);
-    inkText(g, '⏳', -R * 0.5, -R * 0.55, R * 0.5, theme.ui.foil);
+  // Hex orbs: the lids, lashes and shine around the eye, open by arg
+  // sixteenths ('16' wide open, '12' the cursed orb's glare; a blink passes
+  // through the rest). The orb itself is drawn live, turned toward the
+  // launcher (Game.drawEye).
+  lids(g, R, arg, theme) {
+    Eye.lids(g, theme, R * 0.9, Number(arg) / 16);
+  },
+  // Hourglass orbs: the stone that has taken the orb so far, with its spores,
+  // shine and tablet (arg 'colour.casts', e.g. '3.6'). Drawn over the orb.
+  blight(g, R, arg, theme) {
+    const [color, left] = arg.split('.').map(Number);
+    Blight.paint(g, theme, left, Infinity, R * 0.9, Blight.art(g, theme, color, R));
+  },
+  // The blight's parts that never change, for the moments its stone spreads
+  // and it is drawn live: the stone over the whole orb, an orb's glyph as
+  // the stone keeps it (arg colour), the shine, and the tablet's face (arg
+  // 'u' when the count is urgent).
+  stoneSkin(g, R, arg, theme) {
+    Blight.skin(g, theme, R * 0.9);
+  },
+  paleGlyph(g, R, color, theme) {
+    Blight.paleGlyph(g, theme, Number(color), R);
+  },
+  blightShine(g, R, arg, theme) {
+    Blight.shine(g, theme, R * 0.9);
+  },
+  blightPlate(g, R, arg, theme) {
+    Blight.plate(g, theme, R * 0.9, arg === 'u');
   },
 };
 
@@ -822,5 +838,206 @@ const Sky = {
       }
     }
     g.globalAlpha = 1;
+  },
+};
+
+// ---------- Hex and hourglass orbs ----------
+// A hex orb is an eye: the orb seen between lids of the deck's dark lacquer,
+// lined and lashed in its foil. Game.drawEye turns the orb to look at the
+// launcher and blinks it. `r` is the orb's radius; `open` 1 is wide open.
+const Eye = {
+  CURSED: 0.75, // the cursed orb glares, its lids part shut
+  almond(g, r, open, fresh = true) {
+    const top = r * 1.22 * open, bot = r * 1.1 * open;
+    if (fresh) g.beginPath();
+    g.moveTo(-r * 1.02, 0); g.quadraticCurveTo(0, -top, r * 1.02, 0); g.quadraticCurveTo(0, bot, -r * 1.02, 0); g.closePath();
+  },
+  // Everything but the orb, centred on 0,0: the upper lid's shadow on the
+  // eye, the lids, their lines and lashes, and the sphere's shine.
+  lids(g, theme, r, open) {
+    const L = Lacquer, P = L.pal(theme), lid = L.mix(theme.ui.card2, P.seal, 0.4);
+    const top = r * 1.22 * open, bot = r * 1.1 * open;
+    g.save();
+    g.beginPath(); g.arc(0, 0, r, 0, L.TAU); g.clip();
+    Eye.almond(g, r, open); g.clip();
+    const sh = g.createLinearGradient(0, -top * 0.5, 0, 0);
+    sh.addColorStop(0, L.rgba(P.jet, 0.5)); sh.addColorStop(1, L.rgba(P.jet, 0));
+    g.fillStyle = sh; g.fillRect(-r, -r, r * 2, r);
+    g.restore();
+    g.save();
+    g.beginPath(); g.arc(0, 0, r, 0, L.TAU); Eye.almond(g, r, open, false); g.clip('evenodd');
+    L.sphere(g, 0, 0, r, r, lid);
+    g.restore();
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    const upper = () => { g.beginPath(); g.moveTo(-r, 0); g.quadraticCurveTo(0, -top, r, 0); };
+    const lower = () => { g.beginPath(); g.moveTo(-r, 0); g.quadraticCurveTo(0, bot, r, 0); };
+    g.strokeStyle = L.rgba(P.jet, 0.95); g.lineWidth = r * 0.12; upper(); g.stroke();
+    g.strokeStyle = P.foil; g.lineWidth = r * 0.05; upper(); g.stroke();
+    g.strokeStyle = L.rgba(P.jet, 0.9); g.lineWidth = r * 0.08; lower(); g.stroke();
+    g.strokeStyle = L.rgba(P.foil, 0.8); g.lineWidth = r * 0.03; lower(); g.stroke();
+    // Five lashes fanning up from the upper lid, four shorter ones down.
+    g.strokeStyle = P.foil; g.lineWidth = r * 0.05;
+    for (let i = 0; i < 5; i++) {
+      const u = 0.2 + i * 0.15, x = (u * 2 - 1) * r, y = -2 * u * (1 - u) * top - 0.02 * r - r * 0.05;
+      const a = -Math.PI / 2 + (u - 0.5) * 1.6;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * r * 0.18, y + Math.sin(a) * r * 0.18); g.stroke();
+    }
+    g.lineWidth = r * 0.042;
+    for (let i = 0; i < 4; i++) {
+      const u = 0.26 + i * 0.16, x = (u * 2 - 1) * r, y = 2 * u * (1 - u) * bot + 0.02 * r + r * 0.035;
+      const a = Math.PI / 2 - (u - 0.5) * 1.5;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * r * 0.13, y + Math.sin(a) * r * 0.13); g.stroke();
+    }
+    L.rimLight(g, 0, 0, r, r, lid, 0.7);
+    L.gloss(g, 0, 0, r, 0.85);
+  },
+  // How open an eye is, in sixteenths, as its lids are cached: wide open or
+  // the cursed orb's glare, closing as it blinks.
+  level(cursed, blink) {
+    return Math.max(2, Math.round((cursed ? Eye.CURSED : 1) * (1 - 0.85 * blink) * 16));
+  },
+  // How shut the eye is at time t, 0 to 1: a quick blink every few seconds.
+  blink(t, seed) {
+    const k = (((t * 0.3 + seed) % 1) + 1) % 1;
+    return k < 0.05 ? Math.sin((k / 0.05) * Math.PI) : 0;
+  },
+};
+
+// An hourglass orb is consumed by stone a step each cast: lichen-like patches
+// spreading from low on the right, spores landing ahead of them. Where the
+// stone has the glyph it stays, pale in the orb's own colour, so the orb can
+// still be matched; the count is carved on a stone tablet. `left` is casts to
+// go, `since` seconds since the last tick (the stone spreads over 0.4 s).
+const Blight = {
+  SEED: [0.66, 0.64],
+  TICK: 0.4,
+  // The patches, in orb radii: each starts growing at p0 (how far consumed).
+  PATCHES: (() => {
+    let s = 11;
+    const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    const out = [{ x: 0.66, y: 0.64, r: 0.42 }];
+    for (let i = 0; i < 34; i++) { const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * 1.02; out.push({ x: Math.cos(a) * d, y: Math.sin(a) * d, r: 0.2 + rnd() * 0.16 }); }
+    out.forEach(b => { b.d = Math.hypot(b.x - 0.66, b.y - 0.64); });
+    const far = Math.max(...out.map(b => b.d));
+    out.forEach(b => { b.p0 = (b.d / far) * 0.98; });
+    return out;
+  })(),
+  // Specks in the stone, fixed so they never crawl.
+  SPECKS: Array.from({ length: 30 }, (_, i) => { const a = i * 2.39996, d = Math.sqrt((i * 0.618034) % 1) * 0.97; return [Math.cos(a) * d, Math.sin(a) * d, i % 3]; }),
+  ease: k => k * k * (3 - 2 * k),
+  // How far it is consumed, 0 to 1, easing in over the tick.
+  progress(left, since) {
+    const n = HOURGLASS_CASTS, gone = n - left;
+    return left < n && since < Blight.TICK ? (gone - 1 + Blight.ease(since / Blight.TICK)) / n : gone / n;
+  },
+  // How much shows as stone: 72% at one cast left, so the colour still reads.
+  vis: p => (p <= 7 / 8 ? (0.72 * p) / (7 / 8) : 0.72 + (p - 7 / 8) * 8 * 0.28),
+  // The patches grown so far, at radius r.
+  grown(left, since, r) {
+    const v = Blight.vis(Blight.progress(left, since));
+    const live = [];
+    for (const b of Blight.PATCHES) {
+      const rr = b.r * r * Blight.ease(Math.max(0, Math.min(1, (v - b.p0) / 0.2)));
+      if (rr > r * 0.03) live.push({ x: b.x * r, y: b.y * r, rr });
+    }
+    if (v > 0.74) live.push({ x: Blight.SEED[0] * 0.4 * r, y: Blight.SEED[1] * 0.4 * r, rr: r * 1.6 * Blight.ease((v - 0.74) / 0.26) });
+    return { v, live };
+  },
+  union(g, live, grow) {
+    g.beginPath();
+    for (const b of live) { g.moveTo(b.x + b.rr + grow, b.y); g.arc(b.x, b.y, b.rr + grow, 0, Math.PI * 2); }
+  },
+  // The stone, its glyph and spores, the shine and the tablet, over the orb.
+  // `art` paints the parts that never change (Blight.art): straight onto a
+  // sprite, or from sprites of their own while the stone spreads.
+  paint(g, theme, left, since, r, art) {
+    const L = Lacquer, P = L.pal(theme), stone = theme.stone.fill, { v, live } = Blight.grown(left, since, r);
+    if (live.length) {
+      g.save();
+      g.beginPath(); g.arc(0, 0, r, 0, L.TAU); g.clip();
+      g.fillStyle = L.rgba(P.jet, 0.92); Blight.union(g, live, r * 0.065); g.fill();
+      g.fillStyle = L.mix(stone, '#ffffff', 0.45); Blight.union(g, live, r * 0.025); g.fill();
+      g.save(); Blight.union(g, live, 0); g.clip(); art.skin(); art.glyph(); g.restore();
+      // Spores: the next patches, starting as specks just ahead of the stone.
+      for (const b of Blight.PATCHES) {
+        const ahead = b.p0 - v;
+        if (ahead <= 0 || ahead > 0.14) continue;
+        const sr = r * 0.075 * (1 - ahead / 0.14) + r * 0.02;
+        g.fillStyle = L.rgba(P.jet, 0.9); g.beginPath(); g.arc(b.x * r, b.y * r, sr + r * 0.03, 0, L.TAU); g.fill();
+        g.fillStyle = L.mix(stone, '#ffffff', 0.2); g.beginPath(); g.arc(b.x * r, b.y * r, sr, 0, L.TAU); g.fill();
+      }
+      g.restore();
+    }
+    art.shine();
+    if (left > 0) { art.plate(left <= 2); Blight.count(g, theme, left, since, r); }
+  },
+  // Painters for the parts that never change, straight onto `g`. `R` is
+  // GRID.R, as the orbs' glyphs are sized.
+  art(g, theme, color, R) {
+    const r = R * 0.9;
+    return {
+      skin: () => Blight.skin(g, theme, r), glyph: () => Blight.paleGlyph(g, theme, color, R),
+      shine: () => Blight.shine(g, theme, r), plate: urgent => Blight.plate(g, theme, r, urgent),
+    };
+  },
+  // The stone's rim light and the sphere's shine, over all of it.
+  shine(g, theme, r) {
+    Lacquer.rimLight(g, 0, 0, r, r, theme.stone.fill, 0.3);
+    Lacquer.gloss(g, 0, 0, r, 0.9);
+  },
+  // With two casts or fewer, the spreading edge glows in the deck's danger
+  // colour, throbbing (drawn live, between the orb and the stone).
+  glow(g, theme, left, since, r, t) {
+    const { live } = Blight.grown(left, since, r);
+    if (!live.length) return;
+    g.save();
+    g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.clip();
+    g.globalAlpha *= 0.65 * (0.5 + 0.5 * Math.sin(t * 8));
+    g.fillStyle = theme.ui.danger;
+    Blight.union(g, live, r * 0.14); g.fill();
+    g.restore();
+  },
+  // The tablet the count is carved on, low on the left: stone, ringed in
+  // foil, or in danger red at two casts or fewer.
+  plate(g, theme, r, urgent) {
+    const L = Lacquer, P = L.pal(theme), x = -r * 0.6, y = r * 0.6, tr = r * 0.42;
+    g.fillStyle = P.jet; g.beginPath(); g.arc(x, y, tr + r * 0.06, 0, L.TAU); g.fill();
+    L.sphere(g, x, y, tr, tr, theme.stone.fill);
+    g.strokeStyle = urgent ? theme.ui.danger : P.foil; g.lineWidth = r * 0.07; g.beginPath(); g.arc(x, y, tr, 0, L.TAU); g.stroke();
+  },
+  // The count on the tablet. On a tick the old count folds away and the new
+  // one unfolds.
+  count(g, theme, left, since, r) {
+    const P = Lacquer.pal(theme), x = -r * 0.6, y = r * 0.61, px = r * 0.5, k = Math.max(0, Math.min(1, since / 0.35));
+    const ink = left <= 2 ? Lacquer.mix(theme.ui.danger, '#ffffff', 0.25) : P.foil;
+    if (k < 0.5) Blight.numeral(g, left + 1, x, y, px, ink, P.jet, 1 - k * 2);
+    else Blight.numeral(g, left, x, y, px, ink, P.jet, k * 2 - 1);
+  },
+  numeral(g, n, x, y, px, color, jet, sy) {
+    g.save();
+    g.translate(x, y); g.scale(1, Math.max(0.001, sy));
+    g.font = `900 ${px.toFixed(2)}px Nunito, system-ui, sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineJoin = 'round'; g.strokeStyle = Lacquer.rgba(jet, 0.9); g.lineWidth = px * 0.2;
+    g.strokeText(String(n), 0, px * 0.05);
+    g.fillStyle = color; g.fillText(String(n), 0, px * 0.05);
+    g.restore();
+  },
+  // The stone's lacquer and specks, over the whole orb.
+  skin(g, theme, r) {
+    const stone = theme.stone.fill, light = Lacquer.rgba(mixHex(stone, '#ffffff', 0.35), 0.5), dark = Lacquer.rgba(mixHex(stone, '#000000', 0.4), 0.55);
+    Lacquer.sphere(g, 0, 0, r, r, stone);
+    for (const [x, y, k] of Blight.SPECKS) { g.fillStyle = k ? light : dark; g.beginPath(); g.arc(x * r, y * r, r * (k ? 0.025 : 0.035), 0, Math.PI * 2); g.fill(); }
+  },
+  // The orb's glyph as the stone keeps it: pale, in the orb's own colour,
+  // outlined in ink. `R` is GRID.R, as the orbs' glyphs are sized.
+  paleGlyph(g, theme, color, R) {
+    const o = theme.orbs[color], jet = jetOf(theme);
+    if (!o) return;
+    if (theme.emoji) { inkText(g, o.glyph, 0, R * 0.04, R * 0.9, jet, { light: mixHex(o.fill, '#ffffff', 0.62) }); return; }
+    g.font = `bold ${R}px ${SYMBOL_FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineJoin = 'round'; g.strokeStyle = jet; g.lineWidth = R * 0.16;
+    g.strokeText(o.glyph, 0, R * 0.05);
+    g.fillStyle = mixHex(o.fill, '#ffffff', 0.35); g.fillText(o.glyph, 0, R * 0.05);
   },
 };
