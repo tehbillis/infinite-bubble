@@ -572,9 +572,10 @@ class Game {
 
     // End of the cast: hourglasses tick, nightshade spreads, shifting orbs
     // recolour and wandering orbs hop.
-    const inPlay = this.presentColors();
+    const inPlay = this.presentColors(), was = new Map();
+    board.eachCell((r, c, o) => { if (o.shift) was.set(o, o.color); });
     const eoc = board.endOfCast(Math.random, this.level.palette.filter(k => inPlay.has(k)));
-    if (eoc.shifted) board.eachCell((r, c, o) => { if (o.shift) o.s = 0.8; });
+    if (eoc.shifted) board.eachCell((r, c, o) => { if (was.has(o)) { o.was = was.get(o); o.shiftT = this.t; } });
     board.eachCell((r, c, o) => { if (o.timer > 0) o.tickT = this.t; });
     for (const [r, c] of eoc.petrified) {
       const x = board.x(r, c), y = board.y(r) + off;
@@ -1367,11 +1368,12 @@ class Game {
     if (o.wander) this.drawMoonlet(x, y, s, alpha, o.ph || 0, false);
     if (o.veil || this.t - o.unveiled < VEIL_LIFT) this.drawVeil(o, x, y, s, alpha, rot);
     else if (o.hex || o.cursed) this.drawEye(o, x, y, s, alpha, rot);
+    else if (o.shift) this.drawShift(o, x, y, s, alpha, rot);
+    else if (o.kind === 'stone') this.drawStone(o, x, y, s, alpha, rot);
     else this.drawSprite(Sprites.orbKey(o), x, y, s, alpha, rot);
     if (o.wander) this.drawMoonlet(x, y, s, alpha, o.ph || 0, true);
     if (o.crystal) this.drawCrystal(x, y, s, alpha, o.crystal, o.ph || 0);
     if (o.lock) this.drawSprite(this.thornKey(o), x, y, s, alpha);
-    if (o.shift) this.drawSprite('shift', x, y, s, alpha * 0.9, this.t * 2);
     if (o.timer > 0) this.drawBlight(o, x, y, s, alpha, rot);
     if (o.token && this.token) this.drawToken(x, y, s, alpha, o.ph || 0, o.token > this.tokenMult);
     if (o.kind === 'star') {
@@ -1724,6 +1726,57 @@ class Game {
     g.restore();
   }
 
+  // Shifting orb: the colour it takes next waits in a bubble at its lower
+  // left (Shifter in render.js). For SWELL seconds after a shift the bubble
+  // swells into the orb, over the colour it had, and the colour after that
+  // pops into a fresh bubble. A lesson gives the next colour (o.next).
+  drawShift(o, x, y, s, alpha, rot = 0) {
+    const g = this.ctx, r = GRID.R * 0.9 * s, S = Shifter, cos = Math.cos(rot), sin = Math.sin(rot);
+    const since = o.shiftT == null ? Infinity : Math.max(0, this.t - o.shiftT);
+    const next = o.next ?? this.nextShift(o.color), bob = Math.sin(this.t * 2.2 + (o.ph || 0)) * 0.03;
+    // A point in orb radii from its centre, turned as the orb tumbles.
+    const at = (u, v) => [x + (u * cos - v * sin) * r, y + (u * sin + v * cos) * r];
+    let k = 1;
+    if (since < S.SWELL) {
+      const e = S.ease(since / S.SWELL), [mx, my] = at(-S.AT * (1 - e), S.AT * (1 - e));
+      this.drawSprite(Sprites.orbKey({ kind: 'n', color: o.was ?? o.color }), x, y, s, alpha, rot);
+      this.drawSprite(Sprites.orbKey(o), mx, my, s * (S.SIZE + (1 - S.SIZE) * e), alpha, rot);
+      k = S.grown(since);
+    } else {
+      this.drawSprite(Sprites.orbKey(o), x, y, s, alpha, rot);
+      if (since < S.POP[0] + S.POP[1]) k = S.grown(since);
+    }
+    if (k <= 0.025) return;
+    const [bx, by] = at(-S.AT, S.AT + bob);
+    g.save(); g.globalAlpha *= alpha; S.back(g, this.theme, bx, by, r, k); g.restore();
+    this.drawSprite(Sprites.orbKey({ kind: 'n', color: next }), bx, by, s * S.SIZE * k, alpha, rot);
+    g.save(); g.globalAlpha *= alpha; S.front(g, this.theme, bx, by, r, k, rot); g.restore();
+  }
+
+  // The colour a shifting orb of `color` takes after the next cast: the next
+  // colour still in play, in the level's order (Board.shiftColors' rule).
+  // Worked out once a frame.
+  nextShift(color) {
+    if (!this.board || !this.level) return color;
+    if (this.cycleT !== this.t) {
+      const inPlay = this.presentColors();
+      this.cycle = this.level.palette.filter(k => inPlay.has(k));
+      this.cycleT = this.t;
+    }
+    const cyc = this.cycle;
+    return cyc.length ? cyc[(cyc.indexOf(color) + 1) % cyc.length] : color;
+  }
+
+  // Tombstone: a runestone (Runestone in render.js). The stone and its
+  // carving are sprites; the glow between them breathes, each stone in its
+  // own time.
+  drawStone(o, x, y, s, alpha, rot = 0) {
+    const glow = Runestone.GLOW * (0.55 + 0.45 * Math.sin(this.t * 2.2 + (o.ph || 0) * 3));
+    this.drawSprite('runeBase', x, y, s, alpha, rot);
+    this.drawSprite('runeGlow', x, y, s, alpha * glow, rot);
+    this.drawSprite('runeTop', x, y, s, alpha, rot);
+  }
+
   // Wandering orb: a tiny moon on a tilted gold orbit ("planet" means
   // wanderer). Drawn in two halves, the far one before the orb and the near
   // one after, so the moon passes behind it and then in front.
@@ -1815,11 +1868,11 @@ class Game {
       g.restore();
     }
 
-    // The field. Wandering orbs go on top, so their moons' orbits aren't
-    // hidden under the orbs around them.
+    // The field. Wandering and shifting orbs go on top, so their moons'
+    // orbits and their bubbles aren't hidden under the orbs around them.
     const jitter = this.lostT > 0 ? Math.min(3, this.lostT * 4) : 0;
     const field = wander => board.eachCell((r, c, o) => {
-      if (!o.wander !== !wander) return;
+      if (!(o.wander || o.shift) !== !wander) return;
       const y = board.y(r) + off + o.wy;
       if (y < -GRID.D || y > this.H + GRID.D || o.delay > 0) return;
       const x = board.x(r, c) + o.wx + (jitter ? (Math.random() - 0.5) * jitter : 0);
