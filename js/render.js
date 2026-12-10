@@ -127,25 +127,168 @@ const Lacquer = {
   },
 };
 
+// The bramble wreath of a thorn-locked orb: a braided living vine on the
+// orb's edge, thorns tipped in the deck's foil reaching out past it, two
+// leaves and a rosebud in the deck's seal colour. `r` is the orb's radius;
+// `turn` turns where the thorns, leaves and bud fall (the light stays put).
+const Bramble = {
+  // Living green, nudged toward the deck's card colours.
+  stem: theme => ({ dk: mixHex('#173414', theme.ui.card, 0.25), md: mixHex('#2f6a26', theme.ui.card2, 0.15), hi: '#7fbf5a' }),
+  // A lacquered tube along a path: dark edge, body, and a highlight up-left.
+  tube(g, path, w, S) {
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    g.strokeStyle = S.dk; g.lineWidth = w; path(); g.stroke();
+    g.strokeStyle = S.md; g.lineWidth = w * 0.62; path(); g.stroke();
+    g.save(); g.translate(-w * 0.14, -w * 0.18);
+    g.strokeStyle = Lacquer.rgba(S.hi, 0.75); g.lineWidth = w * 0.2; path(); g.stroke();
+    g.restore();
+  },
+  // A thorn at (x, y) pointing along angle a: dark body, foil tip.
+  thorn(g, x, y, a, len, wid, body, tip) {
+    const nx = Math.cos(a + Math.PI / 2), ny = Math.sin(a + Math.PI / 2), ex = x + Math.cos(a) * len, ey = y + Math.sin(a) * len;
+    g.fillStyle = body;
+    g.beginPath(); g.moveTo(x + nx * wid, y + ny * wid); g.quadraticCurveTo(x + Math.cos(a) * len * 0.5, y + Math.sin(a) * len * 0.5, ex, ey); g.lineTo(x - nx * wid, y - ny * wid); g.closePath(); g.fill();
+    g.fillStyle = tip;
+    const mx = x + Math.cos(a) * len * 0.55, my = y + Math.sin(a) * len * 0.55;
+    g.beginPath(); g.moveTo(mx + nx * wid * 0.45, my + ny * wid * 0.45); g.lineTo(ex, ey); g.lineTo(mx - nx * wid * 0.45, my - ny * wid * 0.45); g.closePath(); g.fill();
+  },
+  leaf(g, x, y, a, s, S) {
+    g.save(); g.translate(x, y); g.rotate(a);
+    g.fillStyle = S.md; g.strokeStyle = S.dk; g.lineWidth = s * 0.12;
+    g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(s * 0.5, -s * 0.45, s, 0); g.quadraticCurveTo(s * 0.5, s * 0.45, 0, 0); g.fill(); g.stroke();
+    g.strokeStyle = Lacquer.rgba(S.hi, 0.7); g.lineWidth = s * 0.08;
+    g.beginPath(); g.moveTo(s * 0.1, 0); g.lineTo(s * 0.85, 0); g.stroke();
+    g.restore();
+  },
+  rose(g, x, y, s, seal) {
+    Lacquer.sphere(g, x, y, s, s, seal);
+    g.strokeStyle = Lacquer.rgba(mixHex(seal, '#000000', 0.6), 0.8); g.lineWidth = s * 0.16; g.lineCap = 'round';
+    g.beginPath(); g.arc(x + s * 0.05, y + s * 0.05, s * 0.5, -0.4, 2.6); g.stroke();
+    g.beginPath(); g.arc(x - s * 0.05, y, s * 0.22, 1.8, 5.2); g.stroke();
+    Lacquer.gloss(g, x, y, s, 0.7);
+  },
+  wreath(g, r, theme, turn = 0) {
+    const S = Bramble.stem(theme), foil = theme.ui.foil, r0 = r * 0.96, TAU = Math.PI * 2;
+    for (const sgn of [1, -1]) {
+      const path = () => {
+        g.beginPath();
+        for (let i = 0; i <= 72; i++) {
+          const a = (i / 72) * TAU, rr = r0 + Math.sin((a - turn) * 7) * r * 0.05 * sgn;
+          g[i ? 'lineTo' : 'moveTo'](Math.cos(a) * rr, Math.sin(a) * rr);
+        }
+      };
+      Bramble.tube(g, path, r * 0.15, S);
+    }
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * TAU + 0.15 + turn, rr = r * 1.02;
+      Bramble.thorn(g, Math.cos(a) * rr, Math.sin(a) * rr, a + (i % 2 ? 0.3 : -0.3), r * 0.32, r * 0.095, S.dk, foil);
+    }
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * TAU + 0.45 + turn, rr = r * 0.87;
+      Bramble.thorn(g, Math.cos(a) * rr, Math.sin(a) * rr, a + Math.PI + 0.4, r * 0.16, r * 0.05, S.dk, foil);
+    }
+    const at = a => [Math.cos(a + turn) * r0, Math.sin(a + turn) * r0];
+    Bramble.leaf(g, ...at(2.5), 2.5 + turn + 1.9, r * 0.3, S);
+    Bramble.leaf(g, ...at(0.9), 0.9 + turn - 1.8, r * 0.26, S);
+    Bramble.rose(g, ...at(-0.75), r * 0.2, theme.ui.seal);
+  },
+};
+
+// The crystal shell: a clear cut hexagon over the orb, and while it has two
+// hits left a frosted hexagon frame round it, which the first hit knocks off.
+// Ink outlines with a white edge, so the ice reads on white orbs too. `r` is
+// the orb's radius.
+const Shell = {
+  // Light falls from the upper left, as on the orbs.
+  lit: a => 0.5 + 0.5 * Math.cos(a - Math.atan2(-0.8, -0.6)),
+  // Pointy-top hexagon corners, radius r.
+  hex: r => Array.from({ length: 6 }, (_, i) => [Math.cos(Math.PI / 6 + (i / 6) * Math.PI * 2) * r, Math.sin(Math.PI / 6 + (i / 6) * Math.PI * 2) * r]),
+  lerp: ([ax, ay], [bx, by], k) => [ax + (bx - ax) * k, ay + (by - ay) * k],
+  poly(g, pts) { g.beginPath(); pts.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x, y)); g.closePath(); },
+  // A facet's wash: lit faces nearly white, faces in shade ice blue.
+  face: (b, a0, a1) => Lacquer.rgba(mixHex('#5d9cc6', '#f4fcff', b), a0 + (a1 - a0) * b),
+  // Frost: nearly opaque, white where lit and ice blue in shade.
+  frost: b => Lacquer.rgba(mixHex('#93c2e4', '#f7fcff', b), 0.84 + 0.12 * b),
+  // A ring of facets between outer corners O and inner corners I.
+  band(g, O, I, J, r, o) {
+    const n = O.length, ink = o.ink;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, q = [O[i], O[j], I[j], I[i]];
+      const cx = q.reduce((t, p) => t + p[0], 0) / 4, cy = q.reduce((t, p) => t + p[1], 0) / 4, b = Shell.lit(Math.atan2(cy, cx));
+      g.fillStyle = o.frost ? Shell.frost(b) : Shell.face(b, o.a0, o.a1);
+      Shell.poly(g, [I[i], O[i], O[j], I[j]]); g.fill();
+      if (o.frost) {
+        // A brighter line along each facet's inner edge, so the bevel reads as cut.
+        const a = Shell.lerp(I[i], O[i], 0.3), c = Shell.lerp(I[j], O[j], 0.3);
+        g.strokeStyle = `rgba(255,255,255,${0.35 + 0.5 * b})`; g.lineWidth = r * 0.035;
+        g.beginPath(); g.moveTo(...Shell.lerp(a, c, 0.08)); g.lineTo(...Shell.lerp(a, c, 0.92)); g.stroke();
+      }
+    }
+    g.strokeStyle = 'rgba(255,255,255,0.8)'; g.lineWidth = r * 0.03;
+    g.beginPath(); for (let i = 0; i < n; i++) { g.moveTo(...I[i]); g.lineTo(...O[i]); } g.stroke();
+    const outlines = () => { Shell.poly(g, O); I.forEach(([x, y], k) => g[k ? 'lineTo' : 'moveTo'](x, y)); g.closePath(); };
+    g.lineJoin = 'round';
+    g.strokeStyle = Lacquer.rgba(J, 0.9); g.lineWidth = ink; outlines(); g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,0.92)'; g.lineWidth = ink * 0.4; outlines(); g.stroke();
+  },
+  // The clear window over the glyph: a thin wash and a streak of light.
+  pane(g, I) {
+    g.fillStyle = 'rgba(225,245,255,0.14)'; Shell.poly(g, I); g.fill();
+    const r = Math.hypot(...I[0]);
+    g.save(); Shell.poly(g, I); g.clip();
+    g.fillStyle = 'rgba(255,255,255,0.24)';
+    g.beginPath(); g.moveTo(-r, -r * 0.1); g.lineTo(-r * 0.1, -r); g.lineTo(r * 0.12, -r); g.lineTo(-r, r * 0.12); g.closePath(); g.fill();
+    g.restore();
+  },
+  // Crack lines: ink with a white edge beside it.
+  cracks(g, line, J, w) {
+    g.lineJoin = 'round'; g.lineCap = 'round';
+    const path = () => { g.beginPath(); line.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x, y)); };
+    g.strokeStyle = Lacquer.rgba(J, 0.85); g.lineWidth = w; path(); g.stroke();
+    g.save(); g.translate(-w * 0.35, -w * 0.35);
+    g.strokeStyle = 'rgba(255,255,255,0.95)'; g.lineWidth = w * 0.4; path(); g.stroke();
+    g.restore();
+  },
+  draw(g, r, theme, hp) {
+    const J = jetOf(theme), I = Shell.hex(r * 0.78), O = Shell.hex(r * 1.12), L = Shell.lerp;
+    Shell.pane(g, I);
+    Shell.band(g, O, I, J, r, { a0: 0.42, a1: 0.8, ink: r * 0.08 });
+    if (hp > 1) Shell.band(g, Shell.hex(r * 1.38), Shell.hex(r * 1.15), J, r, { frost: true, ink: r * 0.085 });
+    // One hit left: a short crack along the lower-right bevel, off the glyph.
+    else Shell.cracks(g, [L(I[0], O[0], 0.5), L(L(I[0], I[1], 0.4), L(O[0], O[1], 0.4), 0.6), L(L(I[0], I[1], 0.7), L(O[0], O[1], 0.7), 0.3), L(I[1], O[1], 0.55)], J, r * 0.055);
+  },
+  // Where its glint twinkles: the top corner of the outer band (y; x is 0).
+  glint: (r, hp) => (hp > 1 ? -r * 1.265 : -r * 0.95),
+};
+
+// A puff of veil smoke is painted this big (in GRID.R) and scaled to size.
+const PUFF_R = 1.2;
+// Sprites whose art reaches past the usual margin round the orb.
+const WIDE_SPRITES = new Set(['crystal']);
+
 // The still parts of special orbs and blockers, painted once into sprites
 // rather than every frame (gradients and text are the costly canvas calls on
 // phones). Board units, centred on 0,0, orb radius R. Game draws the moving
 // parts (glints, swirls, brew, rings) live. `arg` follows ':' in the sprite
 // key, e.g. 'blight:3.6'.
 const OVERLAYS = {
-  veil(g, R) {
-    const grad = g.createRadialGradient(-R * 0.3, -R * 0.35, R * 0.1, 0, 0, R);
-    grad.addColorStop(0, '#f2ecff');
-    grad.addColorStop(0.6, '#9b92b8');
-    grad.addColorStop(1, '#4b4466');
-    g.fillStyle = grad;
-    g.beginPath(); g.arc(0, 0, R * 0.95, 0, Math.PI * 2); g.fill();
+  // Veiled orb: a dark smoke-glass ball. The coloured smoke in it, the stars
+  // and the lifting are drawn live (Game.drawVeil); this is the glass...
+  veilGlass(g, R) { Lacquer.sphere(g, 0, 0, R * 0.9, R * 0.9, '#1d2234'); },
+  // ...and its cool rim light and highlight, laid over the smoke.
+  veilTop(g, R) {
+    Lacquer.rimLight(g, 0, 0, R * 0.9, R * 0.9, '#cfd8ff', 0.85);
+    Lacquer.gloss(g, 0, 0, R * 0.9, 0.92);
   },
-  veilMark(g, R) {
-    g.fillStyle = 'rgba(60,40,100,0.85)';
-    g.font = `900 ${R}px Nunito, system-ui, sans-serif`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('?', 0, R * 0.08);
+  // A puff of the veil's smoke, radius PUFF_R: arg is the orb colour it takes,
+  // or 'w' for a pale wisp.
+  puff(g, R, arg, theme) {
+    const c = arg === 'w' ? null : theme.orbs[+arg].fill, pr = R * PUFF_R;
+    const gr = g.createRadialGradient(0, 0, 0, 0, 0, pr);
+    if (c) { gr.addColorStop(0, Lacquer.rgba(c, 0.8)); gr.addColorStop(0.5, Lacquer.rgba(c, 0.38)); gr.addColorStop(1, Lacquer.rgba(c, 0)); }
+    else { gr.addColorStop(0, 'rgba(235,240,255,0.22)'); gr.addColorStop(1, 'rgba(235,240,255,0)'); }
+    g.fillStyle = gr;
+    g.beginPath(); g.arc(0, 0, pr, 0, Math.PI * 2); g.fill();
   },
   // A silvered lunar disc with a crescent (the glint is drawn live).
   mirror(g, R) {
@@ -232,28 +375,11 @@ const OVERLAYS = {
     g.fillText(`${charge}/${CAULDRON_FULL}`, 0, R * 0.42);
   },
   // Bramble ring over a thorn-locked orb (each orb draws it at its own angle).
-  thorns(g, R) {
-    g.strokeStyle = '#2b4a1c';
-    g.lineWidth = 4.5;
-    g.beginPath(); g.arc(0, 0, R * 0.86, 0, Math.PI * 2); g.stroke();
-    g.strokeStyle = '#8fd16a';
-    g.lineWidth = 2;
-    g.beginPath(); g.arc(0, 0, R * 0.86, 0, Math.PI * 2); g.stroke();
-    g.fillStyle = '#b7f08a';
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2;
-      const cx = Math.cos(a) * R * 0.86, cy = Math.sin(a) * R * 0.86;
-      g.beginPath();
-      g.moveTo(cx + Math.cos(a) * R * 0.32, cy + Math.sin(a) * R * 0.32);
-      g.lineTo(cx + Math.cos(a + 1.6) * R * 0.13, cy + Math.sin(a + 1.6) * R * 0.13);
-      g.lineTo(cx + Math.cos(a - 1.6) * R * 0.13, cy + Math.sin(a - 1.6) * R * 0.13);
-      g.fill();
-    }
-    // A cross-strand so it reads as locked, not just ringed.
-    g.strokeStyle = 'rgba(43,74,28,0.85)';
-    g.lineWidth = 2.5;
-    g.beginPath(); g.moveTo(-R * 0.6, -R * 0.6); g.quadraticCurveTo(0, -R * 0.1, R * 0.6, R * 0.6); g.stroke();
-  },
+  // Thorn lock: the bramble wreath on the orb's edge. arg 0-2 turns it, so
+  // locks side by side don't match.
+  thorns(g, R, arg, theme) { Bramble.wreath(g, R * 0.9, theme, [0, 2.2, 4.1][+arg || 0]); },
+  // Crystal shell, by hits left (arg 2 or 1). Its glint twinkles live.
+  crystal(g, R, arg, theme) { Shell.draw(g, R * 0.9, theme, +arg || 1); },
   // Rainbow halo over a shifting orb (spun live).
   shift(g, R) {
     g.lineWidth = 3;
@@ -351,7 +477,7 @@ const Sprites = {
 
   build(theme, key) {
     const r = this.px;
-    const pad = Math.ceil(r * 0.25);
+    const pad = Math.ceil(r * (WIDE_SPRITES.has(key.split(':')[0]) ? 0.34 : 0.25));
     const size = (r + pad) * 2;
     const cv = document.createElement('canvas');
     cv.width = cv.height = size;

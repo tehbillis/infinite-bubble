@@ -689,12 +689,12 @@ const SCENES = {
     const [cx, cy] = hx(2, 0), B = 4.0, hit1 = 0.75, hit2 = 2.05;
     s.grid([[orb(3), 0, 0], [orb(0), 1, 0], [orb(2), 3, 0], [orb(1), 4, 0], [orb(2), 5, 0]], t);
     const hp = t < hit1 ? 2 : t < hit2 ? 1 : 0;
+    const smash = span(t, hit2, hit2 + 0.75);
     if (t >= B) s.put(orb(1, { crystal: 2 }), cx, cy, grow(span(t, B, B + 0.4)));
-    else s.put(orb(1, { crystal: hp || undefined }), cx, cy, t > 3.6 ? 1 - span(t, 3.6, 3.95) : 1);
+    else s.put(orb(1, { crystal: hp || undefined }), cx, cy, (t > 3.6 ? 1 - span(t, 3.6, 3.95) : 1) * (1 + 0.12 * Math.sin(Math.PI * Math.min(1, smash * 1.6))));
     if (hp === 0 && t < 3.6) s.label('✦', cx + 14, cy - 14, '#ffffff', 12, Math.sin(span(t, hit2 + 0.3, hit2 + 1.0) * Math.PI));
-    s.shards(cx, cy, span(t, hit1, hit1 + 0.6), '#dff6ff', 5, 4);
-    s.shards(cx, cy, span(t, hit2, hit2 + 0.7), '#dff6ff', 10, 6);
-    s.ring(cx, cy, span(t, hit2, hit2 + 0.5), '#dff6ff', 18, 34, 3);
+    s.drawCrystalCrack(cx, cy, span(t, hit1, hit1 + 0.45));
+    s.drawCrystalShatter(cx, cy, smash);
     const shots = [[orb(3), hx(1, 1), 0.3, 0.7], [orb(0), hx(2, 1), 1.6, 2.0]];
     s.launcher();
     shots.forEach(([o, land, a, b], i) => {
@@ -705,21 +705,13 @@ const SCENES = {
   } },
 
   locks: { len: 4.8, still: 1.45, draw(s, t) {
-    const P = 1.0, B = 3.6, [lx, ly] = hx(3, 0), land = hx(1, 1), g = s.ctx;
+    const P = 1.0, B = 3.6, [lx, ly] = hx(3, 0), land = hx(1, 1);
     s.grid([[orb(3), 0, 0], [orb(2), 1, 0, P, B], [orb(2), 2, 0, P, B], [orb(1), 4, 0], [orb(3), 5, 0], [orb(1), 3, 1]], t);
-    const brk = span(t, P + 0.1, P + 0.8);
+    const brk = span(t, P + 0.1, P + 0.76);
     if (t < P + 0.1) s.put(orb(0, { lock: true, ph: 0 }), lx, ly);
     else {
-      s.put(orb(0), lx, ly);
-      if (brk < 1) s.drawSprite('thorns', lx, ly, 1 + 0.5 * U.easeOutCubic(brk), 1 - brk, brk * 1.4);
-      g.save();
-      g.fillStyle = '#8fd16a';
-      g.globalAlpha = 1 - brk;
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2, d = GRID.R * (0.9 + 1.6 * U.easeOutCubic(brk));
-        g.beginPath(); g.ellipse(lx + Math.cos(a) * d, ly + Math.sin(a) * d + 30 * brk * brk, 4, 2, a + brk * 5, 0, Math.PI * 2); g.fill();
-      }
-      g.restore();
+      s.put(orb(0), lx, ly, 1 + 0.12 * Math.sin(Math.PI * Math.min(1, brk * 1.6)));
+      s.drawThornBreak(lx, ly, brk);
       s.label('✦', lx + 15, ly - 15, '#ffffff', 12, Math.sin(span(t, P + 0.6, P + 1.3) * Math.PI));
       if (t >= B) s.drawSprite('thorns', lx, ly, grow(span(t, B, B + 0.4)), span(t, B, B + 0.3));
     }
@@ -733,9 +725,9 @@ const SCENES = {
   veil: { len: 4.8, still: 1.4, draw(s, t) {
     const P = 1.0, B = 3.6, [vx, vy] = hx(3, 0), land = hx(1, 1);
     s.grid([[orb(3), 0, 0], [orb(2), 1, 0, P, B], [orb(2), 2, 0, P, B], [orb(0), 4, 0], [orb(3), 5, 0], [orb(0), 3, 1]], t);
-    const lift = span(t, P + 0.05, P + 0.7) * (1 - span(t, B, B + 0.5));
-    s.put(orb(1), vx, vy, 1, lift);
-    if (lift < 1) s.drawVeil(vx, vy, 1 + 0.35 * (t < B ? lift : 0), 1 - lift, 0.7);
+    const lift = span(t, P + 0.05, P + 0.85) * (1 - span(t, B, B + 0.5));
+    if (lift >= 1) s.put(orb(1), vx, vy);
+    else s.drawVeil(orb(1, { veil: !lift }), vx, vy, 1, 1, 0, lift);
     s.label('✦', vx + 15, vy - 15, '#ffffff', 12, Math.sin(span(t, P + 0.5, P + 1.2) * Math.PI));
     s.launcher();
     if (t < 0.5) s.hold(orb(2)); else if (t >= B) s.hold(orb(2), grow(span(t, B, B + 0.4)));
