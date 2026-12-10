@@ -266,6 +266,225 @@ const PUFF_R = 1.2;
 // Sprites whose art reaches past the usual margin round the orb.
 const WIDE_SPRITES = new Set(['crystal']);
 
+// Nightshade, cauldrons and lunar mirrors, finished like the deck's cards.
+// Their sprites (OVERLAYS) paint the still parts with the foil flat; game.js
+// draws the moving parts live between a base sprite and a top one: the
+// foil's glint (the foil painted again with Lacquer.foilGrad, only while the
+// glint is on it), bubbles, the boil-over. Board units about the piece's
+// centre; `r` is an orb's radius (0.9 of GRID.R).
+const BlockerArt = {
+  SHADE: { dome: '#3a1868', rim: '#b98cff', petal: '#9b5cff' }, // violet lacquer, its lit edge, its flower
+  IRON: '#3a3644',
+  BREW: '#3ddc84', BREW_HI: '#c4ffdf', BREW_DARK: '#0d4a2c',
+  PRISM: ['#ff4f6d', '#ffb627', '#3fe0a0', '#58b8ff', '#9a63ff'],
+
+  // Whether Lacquer.foilGrad's glint is on the foil at time t. When it
+  // isn't, the foil is flat, as the sprites paint it.
+  glinting: t => { const p = ((t * 0.5) % 2.4) - 0.7; return p >= 0 && p <= 1; },
+
+  // ---- Nightshade: a tarot seal in violet lacquer ----
+  // A pointed leaf from 0,0 to 0,-len.
+  leaf(g, len, wid) {
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.quadraticCurveTo(wid, -len * 0.45, 0, -len);
+    g.quadraticCurveTo(-wid, -len * 0.45, 0, 0);
+    g.closePath();
+  },
+  // The sprig engraved on the seal in `foil` (flat, or glinting): a border
+  // of dots as on a card, the stem, two leaves with their ribs cut in the
+  // lacquer's colour and, out of flower, three shaded berries.
+  sprig(g, r, foil, flower) {
+    const A = BlockerArt, ink = A.SHADE.dome, TAU = Math.PI * 2;
+    g.fillStyle = foil; g.strokeStyle = foil;
+    g.beginPath();
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * TAU, d = r * (i % 7 ? 0.022 : 0.05), x = Math.cos(a) * r * 0.84, y = Math.sin(a) * r * 0.84;
+      g.moveTo(x + d, y); g.arc(x, y, d, 0, TAU);
+    }
+    g.fill();
+    g.lineCap = 'round';
+    g.lineWidth = r * 0.075;
+    g.beginPath(); g.moveTo(r * 0.06, r * 0.66); g.bezierCurveTo(r * 0.14, r * 0.28, -r * 0.14, r * 0.04, 0, -r * 0.3); g.stroke();
+    for (const [x, y, a, len] of [[0.08, 0.36, -1.15, 0.5], [-0.03, 0.1, 1.05, 0.44]]) {
+      g.save(); g.translate(r * x, r * y); g.rotate(a);
+      A.leaf(g, r * len, r * 0.2); g.fillStyle = foil; g.fill();
+      g.strokeStyle = ink; g.lineWidth = r * 0.028;
+      g.beginPath(); g.moveTo(0, -r * len * 0.08); g.lineTo(0, -r * len * 0.8); g.stroke();
+      g.restore();
+    }
+    if (flower) return;
+    for (const [x, y] of [[-0.19, -0.36], [0.17, -0.4], [-0.01, -0.58]]) {
+      g.fillStyle = foil;
+      g.beginPath(); g.arc(r * x, r * y, r * 0.15, 0, TAU); g.fill();
+      g.fillStyle = Lacquer.rgba(ink, 0.55);
+      g.beginPath(); g.arc(r * x, r * y, r * 0.15, -0.2, Math.PI * 0.95); g.arc(r * (x - 0.03), r * (y - 0.03), r * 0.13, Math.PI * 0.95, -0.2, true); g.fill();
+    }
+  },
+  // In flower: foil rays fanning out behind it, as on The Star.
+  rays(g, r, foil) {
+    g.fillStyle = Lacquer.rgba(foil, 0.85);
+    g.beginPath();
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2, len = i % 2 ? 1.16 : 1.32;
+      g.moveTo(Math.cos(a - 0.07) * r * 0.9, Math.sin(a - 0.07) * r * 0.9);
+      g.lineTo(Math.cos(a) * r * len, Math.sin(a) * r * len);
+      g.lineTo(Math.cos(a + 0.07) * r * 0.9, Math.sin(a + 0.07) * r * 0.9);
+      g.closePath();
+    }
+    g.fill();
+  },
+  // A nightshade flower, fully open, petals `fr` long: five swept-back violet
+  // petals outlined in the deck's foil, round a yellow cone.
+  flower(g, fr, foil) {
+    const A = BlockerArt, TAU = Math.PI * 2;
+    for (let i = 0; i < 5; i++) {
+      g.save();
+      g.rotate((i / 5) * TAU - Math.PI / 2 + 0.3);
+      const pg = g.createLinearGradient(0, 0, 0, -fr);
+      pg.addColorStop(0, mixHex(A.SHADE.petal, '#000000', 0.25));
+      pg.addColorStop(1, mixHex(A.SHADE.petal, '#ffffff', 0.35));
+      A.leaf(g, fr, fr * 0.36); g.strokeStyle = foil; g.lineWidth = fr * 0.152; g.lineJoin = 'round'; g.stroke();
+      A.leaf(g, fr, fr * 0.36); g.fillStyle = pg; g.fill();
+      g.restore();
+    }
+    g.fillStyle = foil;
+    g.beginPath(); g.arc(0, 0, fr * 0.3, 0, TAU); g.fill();
+    const cg = g.createRadialGradient(-fr * 0.08, -fr * 0.1, 0, 0, 0, fr * 0.26);
+    cg.addColorStop(0, '#fff3a0'); cg.addColorStop(1, '#f2b01e');
+    g.fillStyle = cg;
+    g.beginPath(); g.moveTo(0, -fr * 0.3); g.lineTo(fr * 0.2, fr * 0.16); g.lineTo(-fr * 0.2, fr * 0.16); g.closePath(); g.fill();
+  },
+
+  // ---- Cauldron: a pot of lacquered iron, its lip and handles in foil ----
+  // Where its body and mouth sit.
+  pot: r => ({ by: r * 0.14, brx: r, bry: r * 0.84, my: -r * 0.5, mrx: r * 0.86, mry: r * 0.22 }),
+  brewFill(g, x, y, r, lit) {
+    const A = BlockerArt, gr = g.createRadialGradient(x - r * 0.2, y - r * 0.2, 0, x, y, r);
+    if (lit) { gr.addColorStop(0, A.BREW_HI); gr.addColorStop(0.45, A.BREW); gr.addColorStop(1, A.BREW_DARK); }
+    else { gr.addColorStop(0, '#1e5a3c'); gr.addColorStop(1, '#06140d'); }
+    return gr;
+  },
+  // Where the brew's surface is, `c` pops in (3: boiling over).
+  surface(r, c) {
+    const { my, mrx, mry } = BlockerArt.pot(r), lvl = Math.min(c, 3) / 3;
+    return { sy: my + r * 0.03 + (1 - lvl) * r * 0.08, srx: mrx * 0.82 * (0.84 + 0.16 * lvl), sry: mry * 0.68 * (0.72 + 0.28 * lvl) };
+  },
+  // The pot, `c` pops in: three feet, foil handles and lip, a pip lit green
+  // for each pop, and the brew higher and brighter as it fills. (The shine
+  // on the lip is drawn live, over the lip's glint: lipShine.)
+  cauldron(g, r, theme, c) {
+    const A = BlockerArt, foil = theme.ui.foil, metal = A.IRON, TAU = Math.PI * 2;
+    const { by, brx, bry, my, mrx, mry } = A.pot(r);
+    g.fillStyle = mixHex(metal, '#000000', 0.4);
+    for (const [x, y] of [[-0.56, 0.86], [0.56, 0.86], [0, 0.97]]) { g.beginPath(); g.ellipse(r * x, r * y, r * 0.15, r * 0.16, 0, 0, TAU); g.fill(); }
+    g.strokeStyle = foil; g.lineWidth = r * 0.08;
+    for (const s of [-1, 1]) { g.beginPath(); g.arc(s * r * 0.99, -r * 0.26, r * 0.15, 0, TAU); g.stroke(); }
+    Lacquer.sphere(g, 0, by, brx, bry, metal);
+    Lacquer.rimLight(g, 0, by, brx, bry, foil, 0.7);
+    for (let i = 0; i < 3; i++) {
+      const x = (i - 1) * r * 0.44, y = r * 0.38, pr = r * 0.15, lit = i < c;
+      if (lit) Lacquer.glow(g, x, y, pr * 0.4, pr * 2.4, A.BREW, 0.5);
+      g.fillStyle = lit ? A.brewFill(g, x, y, pr, true) : mixHex(metal, '#000000', 0.62);
+      g.beginPath(); g.arc(x, y, pr, 0, TAU); g.fill();
+      g.strokeStyle = foil; g.lineWidth = r * 0.05; g.stroke();
+    }
+    g.fillStyle = 'rgba(255,255,255,0.85)';
+    g.beginPath(); g.ellipse(-r * 0.55, -r * 0.06, r * 0.17, r * 0.075, -0.5, 0, TAU); g.fill();
+    g.fillStyle = foil;
+    g.beginPath(); g.ellipse(0, my, mrx, mry, 0, 0, TAU); g.fill();
+    const mouth = () => { g.beginPath(); g.ellipse(0, my + r * 0.02, mrx * 0.82, mry * 0.68, 0, 0, TAU); };
+    g.fillStyle = '#0a090d'; mouth(); g.fill();
+    g.save(); mouth(); g.clip();
+    const { sy, srx, sry } = A.surface(r, c);
+    g.fillStyle = A.brewFill(g, 0, sy, srx, c > 0);
+    g.beginPath(); g.ellipse(0, sy, srx, sry, 0, 0, TAU); g.fill();
+    g.restore();
+  },
+  // The lip and the handles again in `foil` (glinting): the lip round the
+  // mouth, the handles where the pot leaves them showing.
+  potFoil(g, r, foil) {
+    const { by, brx, bry, my, mrx, mry } = BlockerArt.pot(r), TAU = Math.PI * 2;
+    g.fillStyle = foil;
+    g.beginPath(); g.ellipse(0, my, mrx, mry, 0, 0, TAU);
+    g.moveTo(mrx * 0.82, my + r * 0.02); g.ellipse(0, my + r * 0.02, mrx * 0.82, mry * 0.68, 0, 0, TAU);
+    g.fill('evenodd');
+    g.save();
+    g.beginPath(); g.rect(-r * 1.4, -r * 1.4, r * 2.8, r * 2.8);
+    g.moveTo(brx, by); g.ellipse(0, by, brx, bry, 0, 0, TAU);
+    g.clip('evenodd');
+    g.strokeStyle = foil; g.lineWidth = r * 0.08;
+    for (const s of [-1, 1]) { g.beginPath(); g.arc(s * r * 0.99, -r * 0.26, r * 0.15, 0, TAU); g.stroke(); }
+    g.restore();
+  },
+  lipShine(g, r) {
+    const { my, mrx, mry } = BlockerArt.pot(r);
+    g.fillStyle = 'rgba(255,255,255,0.8)';
+    g.beginPath(); g.ellipse(-mrx * 0.55, my - mry * 0.45, r * 0.12, r * 0.04, -0.25, 0, Math.PI * 2); g.fill();
+  },
+
+  // ---- Lunar mirror: chrome glass holding the deck's sky, in a beaded frame ----
+  GLASS: 0.68, // the glass's radius, of the orb's
+  // The frame's foil ring, in `foil` (flat, or glinting).
+  ring(g, r, foil) {
+    g.fillStyle = foil;
+    g.beginPath(); g.arc(0, 0, r * 0.96, 0, Math.PI * 2); g.moveTo(r * 0.69, 0); g.arc(0, 0, r * 0.69, 0, Math.PI * 2, true);
+    g.fill('evenodd');
+  },
+  // Over the ring: light and shade raising it, and twelve beads.
+  relief(g, r, foil) {
+    const rel = g.createLinearGradient(-r, -r, r, r);
+    rel.addColorStop(0, 'rgba(255,255,255,0.4)'); rel.addColorStop(0.5, 'rgba(255,255,255,0)'); rel.addColorStop(1, 'rgba(0,0,0,0.45)');
+    BlockerArt.ring(g, r, rel);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2, x = Math.cos(a) * r * 0.83, y = Math.sin(a) * r * 0.83;
+      g.fillStyle = 'rgba(0,0,0,0.35)';
+      g.beginPath(); g.arc(x + r * 0.015, y + r * 0.02, r * 0.06, 0, Math.PI * 2); g.fill();
+      g.fillStyle = mixHex(foil, '#ffffff', 0.4);
+      g.beginPath(); g.arc(x, y, r * 0.055, 0, Math.PI * 2); g.fill();
+    }
+  },
+  // The glass, radius `gr`: bright sky above, dark ground below, the
+  // horizon bowed by the chrome, all in the deck's own sky colours.
+  glass(g, gr, sky) {
+    g.save();
+    g.beginPath(); g.arc(0, 0, gr, 0, Math.PI * 2); g.clip();
+    const hz = gr * 0.06;
+    const up = g.createLinearGradient(0, -gr, 0, hz);
+    up.addColorStop(0, mixHex(sky[2], '#ffffff', 0.9));
+    up.addColorStop(0.6, mixHex(sky[2], '#ffffff', 0.62));
+    up.addColorStop(1, mixHex(sky[2], '#ffffff', 0.4));
+    g.fillStyle = up; g.fillRect(-gr, -gr, gr * 2, gr * 2);
+    g.fillStyle = 'rgba(255,255,255,0.9)';
+    for (const [x, y, s] of [[0.32, -0.62, 0.035], [0.55, -0.3, 0.025], [0.12, -0.32, 0.02], [0.62, -0.58, 0.02]]) { g.beginPath(); g.arc(gr * x, gr * y, gr * s, 0, Math.PI * 2); g.fill(); }
+    g.beginPath(); g.moveTo(-gr, hz + gr * 0.3); g.quadraticCurveTo(0, hz - gr * 0.08, gr, hz + gr * 0.3); g.lineTo(gr, gr); g.lineTo(-gr, gr); g.closePath();
+    const dn = g.createLinearGradient(0, hz, 0, gr);
+    dn.addColorStop(0, mixHex(sky[0], '#000000', 0.35));
+    dn.addColorStop(0.55, mixHex(sky[1], '#000000', 0.2));
+    dn.addColorStop(1, mixHex(sky[2], '#ffffff', 0.35));
+    g.fillStyle = dn; g.fill();
+    const band = g.createLinearGradient(0, hz - gr * 0.1, 0, hz + gr * 0.12);
+    band.addColorStop(0, 'rgba(255,255,255,0)'); band.addColorStop(0.55, 'rgba(255,255,255,0.55)'); band.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = band; g.fillRect(-gr, hz - gr * 0.1, gr * 2, gr * 0.22);
+    const v = g.createRadialGradient(-gr * 0.2, -gr * 0.25, gr * 0.5, 0, 0, gr * 1.05);
+    v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.42)');
+    g.fillStyle = v; g.fillRect(-gr, -gr, gr * 2, gr * 2);
+    g.restore();
+  },
+  // A soft bar of light sweeping over the glass (k 0..1 as it crosses).
+  sweep(g, k, gr, a = 0.75) {
+    const u = (k * 2 - 1) * gr * 1.3;
+    g.save();
+    g.globalAlpha *= Math.sin(k * Math.PI) * a;
+    g.beginPath(); g.arc(0, 0, gr, 0, Math.PI * 2);
+    g.rotate(Math.PI / 4); // the bar runs corner to corner; the glass, being round, stays put
+    const lg = g.createLinearGradient(u - gr * 0.16, 0, u + gr * 0.16, 0);
+    lg.addColorStop(0, 'rgba(255,255,255,0)'); lg.addColorStop(0.5, 'rgba(255,255,255,1)'); lg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = lg; g.fill();
+    g.restore();
+  },
+};
+
 // The still parts of special orbs and blockers, painted once into sprites
 // rather than every frame (gradients and text are the costly canvas calls on
 // phones). Board units, centred on 0,0, orb radius R. Game draws the moving
@@ -290,90 +509,52 @@ const OVERLAYS = {
     g.fillStyle = gr;
     g.beginPath(); g.arc(0, 0, pr, 0, Math.PI * 2); g.fill();
   },
-  // A silvered lunar disc with a crescent (the glint is drawn live).
-  mirror(g, R) {
-    const grad = g.createRadialGradient(-R * 0.3, -R * 0.35, R * 0.1, 0, 0, R);
-    grad.addColorStop(0, '#ffffff');
-    grad.addColorStop(0.5, '#c9d6ea');
-    grad.addColorStop(1, '#5d6b8a');
-    g.fillStyle = grad;
-    g.beginPath(); g.arc(0, 0, R * 0.95, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = '#f4f8ff'; g.lineWidth = 2.2;
-    g.stroke();
-    g.fillStyle = 'rgba(40,50,90,0.55)';
-    g.beginPath(); g.arc(R * 0.08, 0, R * 0.5, 0, Math.PI * 2); g.arc(R * 0.28, -R * 0.08, R * 0.44, 0, Math.PI * 2, true); g.fill('evenodd');
+  // Lunar mirror (BlockerArt): the frame's dark ground and flat foil ring,
+  // and the chrome glass holding the deck's sky. Game draws the foil's glint,
+  // the sweep of light and a bounce's flash over them, then mirrorTop: the
+  // frame's relief and beads, the glass's rim and shine.
+  mirror(g, R, arg, theme) {
+    const r = R * 0.9;
+    g.fillStyle = mixHex(theme.ui.foil, '#000000', 0.5);
+    g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill();
+    BlockerArt.ring(g, r, theme.ui.foil);
+    BlockerArt.glass(g, r * BlockerArt.GLASS, theme.sky);
   },
-  // Nightshade: a dark berry with leaves and a skull.
-  shade(g, R) {
-    const grad = g.createRadialGradient(-R * 0.3, -R * 0.3, R * 0.1, 0, 0, R);
-    grad.addColorStop(0, '#b07cff');
-    grad.addColorStop(0.55, '#4a1d8f');
-    grad.addColorStop(1, '#14052e');
-    g.fillStyle = grad;
-    g.beginPath(); g.arc(0, 0, R * 0.92, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#3fae5a';
-    for (const a of [-2.2, -1.6, -1.0]) {
-      g.save(); g.rotate(a + Math.PI / 2);
-      g.beginPath(); g.ellipse(0, -R * 0.78, R * 0.16, R * 0.38, 0, 0, Math.PI * 2); g.fill();
-      g.restore();
-    }
-    g.fillStyle = 'rgba(255,255,255,0.35)';
-    g.beginPath(); g.arc(-R * 0.3, -R * 0.25, R * 0.18, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#e9d6ff';
-    g.font = `700 ${R * 0.8}px Nunito, system-ui, sans-serif`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('☠︎', 0, R * 0.12);
+  mirrorTop(g, R, arg, theme) {
+    const r = R * 0.9, gr = r * BlockerArt.GLASS;
+    BlockerArt.relief(g, r, theme.ui.foil);
+    g.strokeStyle = mixHex(theme.ui.foil, '#000000', 0.55); g.lineWidth = r * 0.04;
+    g.beginPath(); g.arc(0, 0, gr, 0, Math.PI * 2); g.stroke();
+    Lacquer.gloss(g, 0, 0, gr, 0.95);
   },
-  // Nightshade in flower (walled in, about to bloom): the berry, with a
-  // five-petalled violet flower opening on top in place of its leaves.
-  shadeFlower(g, R) {
-    const grad = g.createRadialGradient(-R * 0.3, -R * 0.3, R * 0.1, 0, 0, R);
-    grad.addColorStop(0, '#b07cff');
-    grad.addColorStop(0.55, '#4a1d8f');
-    grad.addColorStop(1, '#14052e');
-    g.fillStyle = grad;
-    g.beginPath(); g.arc(0, 0, R * 0.92, 0, Math.PI * 2); g.fill();
-    g.fillStyle = 'rgba(255,255,255,0.35)';
-    g.beginPath(); g.arc(-R * 0.3, -R * 0.1, R * 0.16, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#e9d6ff';
-    g.font = `700 ${R * 0.62}px Nunito, system-ui, sans-serif`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('☠︎', 0, R * 0.36);
-    // The flower, on a short green collar.
-    const fy = -R * 0.42;
-    g.fillStyle = '#3fae5a';
-    for (const a of [-0.5, 0.5]) {
-      g.save(); g.translate(0, fy + R * 0.18); g.rotate(a);
-      g.beginPath(); g.ellipse(0, R * 0.1, R * 0.12, R * 0.3, 0, 0, Math.PI * 2); g.fill();
-      g.restore();
-    }
-    g.strokeStyle = '#2a0a4f'; g.lineWidth = 1.6;
-    for (let i = 0; i < 5; i++) {
-      g.save(); g.translate(0, fy); g.rotate((i / 5) * Math.PI * 2);
-      const pg = g.createLinearGradient(0, 0, 0, -R * 0.5);
-      pg.addColorStop(0, '#7a2fd0'); pg.addColorStop(1, '#f0a6ff');
-      g.fillStyle = pg;
-      g.beginPath(); g.ellipse(0, -R * 0.27, R * 0.17, R * 0.27, 0, 0, Math.PI * 2); g.fill(); g.stroke();
-      g.restore();
-    }
-    g.fillStyle = '#ffe066';
-    g.beginPath(); g.arc(0, fy, R * 0.12, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = '#a0701a'; g.lineWidth = 1; g.stroke();
+  // Nightshade (BlockerArt): a tarot seal in violet lacquer, its sprig
+  // engraved in the deck's foil. In flower (walled in, about to bloom) its
+  // berries are gone: the flower opening on it (shadeBloom) and the rays
+  // fanning behind it (shadeRays) turn, so they are sprites of their own.
+  // Game draws the foil's glint over the seal, then shadeTop: the light on
+  // its edge and its shine.
+  shade(g, R, arg, theme) {
+    const r = R * 0.9;
+    Lacquer.sphere(g, 0, 0, r, r, BlockerArt.SHADE.dome);
+    BlockerArt.sprig(g, r, theme.ui.foil, false);
   },
-  // Cauldron: the iron pot under the brew, then its rim and fill count above it.
-  cauldron(g, R) {
-    g.fillStyle = '#1d1a26';
-    g.beginPath(); g.arc(0, R * 0.1, R * 0.88, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = '#6c6680'; g.lineWidth = 2; g.stroke();
+  shadeFlower(g, R, arg, theme) {
+    const r = R * 0.9;
+    Lacquer.sphere(g, 0, 0, r, r, BlockerArt.SHADE.dome);
+    BlockerArt.sprig(g, r, theme.ui.foil, true);
   },
-  cauldronTop(g, R, charge) {
-    g.fillStyle = '#2a2633';
-    g.fillRect(-R * 0.95, -R * 0.6, R * 1.9, R * 0.28);
-    g.fillStyle = '#ffffff';
-    g.font = `800 ${R * 0.55}px Nunito, system-ui, sans-serif`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(`${charge}/${CAULDRON_FULL}`, 0, R * 0.42);
+  shadeTop(g, R) {
+    const r = R * 0.9;
+    Lacquer.rimLight(g, 0, 0, r, r, BlockerArt.SHADE.rim, 0.9);
+    Lacquer.gloss(g, 0, 0, r, 0.88);
   },
+  shadeRays(g, R, arg, theme) { BlockerArt.rays(g, R * 0.9, theme.ui.foil); },
+  shadeBloom(g, R, arg, theme) { BlockerArt.flower(g, R * 0.9 * 0.42, theme.ui.foil); },
+  // Cauldron (BlockerArt): the iron pot, `arg` pops in (3: boiling over),
+  // and the green glow over its mouth once it has begun to fill (centred
+  // on the mouth, as it reaches past the pot's sprite).
+  cauldron(g, R, arg, theme) { BlockerArt.cauldron(g, R * 0.9, theme, Number(arg) || 0); },
+  brewGlow(g, R) { Lacquer.glow(g, 0, 0, R * 0.9 * 0.2, R * 0.9 * 1.25, BlockerArt.BREW, 1); },
   // Bramble ring over a thorn-locked orb (each orb draws it at its own angle).
   // Thorn lock: the bramble wreath on the orb's edge. arg 0-2 turns it, so
   // locks side by side don't match.
