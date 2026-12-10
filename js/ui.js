@@ -1657,28 +1657,30 @@ function openSettings() {
 }
 
 // ---------- Update-ready message ----------
-// Each GitHub Pages deploy re-stamps every file, so a changed ETag (or
-// Last-Modified) on index.html means a new version is live. The check runs
-// when the game comes back to the foreground, at most once a minute, and the
-// message only ever shows on menu screens, never mid-level.
+// Every release bumps the cache name in sw.js together with TUNING.VERSION (a
+// test checks), so a live sw.js naming a later release than the one running
+// means a new version is up. (The server's stamps on index.html are no use:
+// the deploy uploads only the files that changed, and index.html rarely
+// does.) The check runs when the game comes back to the foreground, at most
+// once a minute, and the message only ever shows on menu screens, never
+// mid-level.
 const Updates = (() => {
-  let baseline = null;
   let ready = false;
   let lastCheck = 0;
-  const stamp = async () => {
-    const res = await fetch('index.html', { method: 'HEAD', cache: 'no-store' });
+  const number = v => { const m = /^v(\d+)$/.exec(v || ''); return m ? Number(m[1]) : null; };
+  const live = async () => {
+    const res = await fetch('sw.js', { cache: 'no-store' });
     if (!res.ok) return null;
-    return res.headers.get('etag') || res.headers.get('last-modified');
+    const m = /CACHE = 'infinite-bubble-([^']+)'/.exec(await res.text());
+    return m ? m[1] : null;
   };
   async function check() {
     if (ready || location.protocol === 'file:' || !navigator.onLine) return;
     if (Date.now() - lastCheck < 60_000) return;
     lastCheck = Date.now();
     try {
-      const s = await stamp();
-      if (!s) return;
-      if (baseline === null) baseline = s;
-      else if (s !== baseline) { ready = true; refreshBanner(); }
+      const v = await live(), n = number(v), mine = number(TUNING.VERSION);
+      if (v && (n !== null && mine !== null ? n > mine : v !== TUNING.VERSION)) { ready = true; refreshBanner(); }
     } catch { /* offline or blocked: try again later */ }
   }
   function refreshBanner() {
