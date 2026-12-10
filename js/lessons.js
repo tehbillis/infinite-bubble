@@ -765,7 +765,8 @@ const SCENES = {
     s.grid([[orb(0), 0, 0], [orb(3), 1, 0, P, B], [orb(1), 3, 0], [orb(2), 4, 0], [orb(0), 5, 0], [orb(2), 2, 1]], t);
     const left = t < ticks[0] ? 3 : t < ticks[1] ? 2 : 1;
     if (t >= B) s.put(orb(3, { timer: 3 }), hx0, hy0, grow(span(t, B, B + 0.4)));
-    else if (t < P) s.put(orb(3, { timer: left }), hx0, hy0);
+    // The stone spreads at each tick (tickT is on the stage's clock).
+    else if (t < P) s.put(orb(3, { timer: left, tickT: left < 3 ? s.t - (t - ticks[2 - left]) : undefined }), hx0, hy0);
     else s.burst(hx0, hy0, (t - P) / 0.45, '#ffe9a0');
     for (const at of ticks) s.ring(hx0, hy0, span(t, at, at + 0.4), '#ffe9a0', 16, 30, 2);
     s.launcher();
@@ -955,6 +956,7 @@ const Demos = {
     if (!SCENES[id]) return cv;
     const stage = Object.assign(Object.create(Game.prototype), KIT, {
       ctx: cv.getContext('2d'), theme, scale: 1, dpr: 1, t: 0, token: token || null, tokenMult: 1, sprites: null,
+      shooterX: STAGE.LX, shooterY: STAGE.LY, // where hex orbs look
     });
     const e = { id, cv, stage, scene: SCENES[id], t0: performance.now() / 1000, made: performance.now(), css: 0, still: U.reducedMotion(), drawn: false, seen: false, visible: typeof IntersectionObserver !== 'function' };
     this.live.add(e);
