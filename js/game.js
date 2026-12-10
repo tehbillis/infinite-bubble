@@ -5,6 +5,7 @@
 const SHOT_SPEED = 2100; // board units per second
 const COMET_BOUNCES = 1; // wall bounces before a comet burns out
 const POP_STAGGER = 0.028;
+const VEIL_LIFT = 0.8; // seconds a veil takes to lift once a pop beside it breaks it
 
 class Game {
   constructor(canvas, hooks) {
@@ -435,10 +436,14 @@ class Game {
       // Crystal shells beside the landing spot crack (and may shatter).
       contact = board.contact(p.cell);
       for (const [cr, cc] of contact.cracked.concat(contact.shattered)) {
-        const x = board.x(cr, cc), y = board.y(cr) + off;
-        const gone = !board.get(cr, cc).crystal;
+        const x = board.x(cr, cc), y = board.y(cr) + off, o = board.get(cr, cc);
+        const gone = !o.crystal;
+        // The first hit knocks the frosted frame off; the last shatters the shell.
+        this.parts.push(gone
+          ? { type: 'fx', fx: 'drawCrystalShatter', x, y, life: 0.75, max: 0.75 }
+          : { type: 'fx', fx: 'drawCrystalCrack', x, y, life: 0.45, max: 0.45 });
         this.burst(x, y, '#dff6ff', gone ? 16 : 6, gone ? 240 : 120);
-        if (gone) this.parts.push({ type: 'ring', x, y, r0: GRID.R * 0.7, r1: GRID.R * 1.9, life: 0.3, max: 0.3, color: '#dff6ff', width: 3 });
+        if (gone) o.s = 1.15;
         Sound.tone({ freq: gone ? 2200 : 1700, slide: 0.7, dur: 0.1, vol: 0.07, type: 'square' });
       }
       if (p.kind === 'prism') {
@@ -479,8 +484,16 @@ class Game {
           if (o) o.s = 1.2;
         }
       };
-      fx(re.unlocked, '#b7f08a');
+      // Thorns break off in pieces, in a ring of foil.
+      for (const [r, c] of re.unlocked) {
+        const x = board.x(r, c), y = board.y(r) + off, o = board.get(r, c);
+        this.burst(x, y, '#b7f08a', 10, 160);
+        this.parts.push({ type: 'fx', fx: 'drawThornBreak', key: this.thornKey(o || {}), x, y, life: 0.66, max: 0.66 });
+        if (o) o.s = 1.2;
+      }
+      // A lifting veil's smoke settles into the orb's colour as the orb shows through.
       fx(re.unveiled, '#e6dcff');
+      for (const [r, c] of re.unveiled) { const o = board.get(r, c); if (o) o.unveiled = this.t; }
       if (re.withered.length) {
         fx(re.withered, '#c58cff');
         poppedCount += this.popCells(re.withered, 0.1, true);
@@ -488,6 +501,7 @@ class Game {
       }
       if (re.overflow.length) {
         fx(re.overflow, '#7dffb0');
+        for (const [r, c] of re.overflow) this.boilOver(board.x(r, c), board.y(r) + off);
         poppedCount += this.popCells(re.overflow, 0.1, true);
         for (let i = 0; i < re.overflow.length; i++) this.spillCauldron();
       }
@@ -561,6 +575,7 @@ class Game {
     const inPlay = this.presentColors();
     const eoc = board.endOfCast(Math.random, this.level.palette.filter(k => inPlay.has(k)));
     if (eoc.shifted) board.eachCell((r, c, o) => { if (o.shift) o.s = 0.8; });
+    board.eachCell((r, c, o) => { if (o.timer > 0) o.tickT = this.t; });
     for (const [r, c] of eoc.petrified) {
       const x = board.x(r, c), y = board.y(r) + off;
       this.burst(x, y, '#bdb6cf', 14, 160);
@@ -724,6 +739,20 @@ class Game {
     this.floatText(this.shooterX, this.shooterY - 56, 'Hexed!', '#d38cff', 18);
     Sound.tone({ freq: 300, slide: 0.5, dur: 0.4, vol: 0.15, type: 'sawtooth' });
     Haptics.buzz(30);
+  }
+
+  // A cauldron boils over: drops of green run off it and sparks in the
+  // Prism Orb's colours fly up out of it.
+  boilOver(x, y) {
+    const r = GRID.R * 0.9, mouth = y - r * 0.5;
+    for (let i = 0; i < 14; i++) {
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.4, v = 150 + Math.random() * 170, life = 0.7 + Math.random() * 0.4;
+      this.parts.push({ type: 'spark', x: x + (Math.random() - 0.5) * r, y: mouth, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life, max: life, color: BlockerArt.PRISM[i % BlockerArt.PRISM.length], size: 2.5 + Math.random() * 1.5 });
+    }
+    for (let i = 0; i < 6; i++) {
+      const side = i % 2 ? 1 : -1;
+      this.parts.push({ type: 'drip', x: x + side * r * (0.4 + Math.random() * 0.45), y: mouth + r * 0.15, vx: side * (10 + Math.random() * 30), vy: 10 + Math.random() * 40, life: 0.6, max: 0.6, color: BlockerArt.BREW, size: 2 + Math.random() * 1.2 });
+    }
   }
 
   // A cauldron boiled over: a free Prism Orb, loaded or banked.
@@ -1277,7 +1306,7 @@ class Game {
         continue;
       }
       p.life -= dt;
-      if (p.type === 'spark') { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.96; p.vy = p.vy * 0.96 + 240 * dt; }
+      if (p.type === 'spark' || p.type === 'drip') { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.96; p.vy = p.vy * 0.96 + 240 * dt; }
       if (p.type === 'ghost') { p.y += p.vy * dt; p.x += Math.sin(this.t * 4 + p.ph) * 40 * dt; }
     }
     U.retain(this.parts, p => p.life > 0);
@@ -1336,15 +1365,14 @@ class Game {
     if (FIXED_BLOCKERS.has(o.kind)) { this.drawBlocker(o, x, y, s, alpha); return; }
     if (o.kind === 'comet') { this.drawComet(x, y, o.ang ?? -Math.PI / 4, s, alpha, o.tail ?? 0.5); return; }
     if (o.wander) this.drawMoonlet(x, y, s, alpha, o.ph || 0, false);
-    if (o.veil) this.drawVeil(x, y, s, alpha, o.ph || 0);
+    if (o.veil || this.t - o.unveiled < VEIL_LIFT) this.drawVeil(o, x, y, s, alpha, rot);
+    else if (o.hex || o.cursed) this.drawEye(o, x, y, s, alpha, rot);
     else this.drawSprite(Sprites.orbKey(o), x, y, s, alpha, rot);
     if (o.wander) this.drawMoonlet(x, y, s, alpha, o.ph || 0, true);
-    if (o.crystal) this.drawCrystal(x, y, s, alpha, o.crystal);
-    if (o.lock) this.drawSprite('thorns', x, y, s, alpha, o.ph || 0);
+    if (o.crystal) this.drawCrystal(x, y, s, alpha, o.crystal, o.ph || 0);
+    if (o.lock) this.drawSprite(this.thornKey(o), x, y, s, alpha);
     if (o.shift) this.drawSprite('shift', x, y, s, alpha * 0.9, this.t * 2);
-    if (o.hex) this.drawHex(x, y, s, alpha);
-    if (o.timer > 0) this.drawTimer(x, y, s, alpha, o.timer);
-    if (o.cursed) this.drawHex(x, y, s * 0.8, alpha * 0.8);
+    if (o.timer > 0) this.drawBlight(o, x, y, s, alpha, rot);
     if (o.token && this.token) this.drawToken(x, y, s, alpha, o.ph || 0, o.token > this.tokenMult);
     if (o.kind === 'star') {
       this.drawSprite('star', x, y, s * (1 + Math.sin(this.t * 5 + o.ph) * 0.05), alpha);
@@ -1405,49 +1433,75 @@ class Game {
     g.restore();
   }
 
-  // Mirrors, nightshade and cauldrons: still art from sprites (OVERLAYS in
-  // render.js), motion drawn live on top.
+  // Mirrors, nightshade and cauldrons (BlockerArt in render.js): still art
+  // from sprites, and live over it the foil's glint while it passes, the
+  // brew's bubbles, the boil-over and the bloom. Board units about the
+  // piece's centre, r an orb's radius.
   drawBlocker(o, x, y, s, alpha) {
-    const g = this.ctx, R = GRID.R * s;
+    const g = this.ctx, A = BlockerArt, r = GRID.R * 0.9, TAU = Math.PI * 2;
+    const tt = this.t + (o.ph || 0) * 2; // each piece glints in its own time
+    const foil = () => Lacquer.foilGrad(g, this.theme.ui.foil, tt, r);
+    // Draw `fn` about the piece's centre, at scale k.
+    const at = (k, fn) => { g.save(); g.globalAlpha = alpha; g.translate(x, y); g.scale(k, k); fn(); g.restore(); };
     if (o.kind === 'mirror') {
+      // Chrome glass holding the sky, in a beaded foil frame. A bar of light
+      // sweeps over it now and then; a shot glancing off it lights it up.
+      const flash = o.flash > 0 ? o.flash : 0, k = (tt * 0.6) % 2, gr = r * A.GLASS;
+      if (flash) at(s, () => Lacquer.glow(g, 0, 0, r * 0.6, r * 1.8, '#ffffff', 0.55 * flash));
       this.drawSprite('mirror', x, y, s, alpha);
-      const k = (this.t * 0.6 + (o.ph || 0)) % 2;
-      if (k < 1 || o.flash > 0) {
-        g.save();
-        g.globalAlpha = alpha * (o.flash > 0 ? o.flash : Math.sin(k * Math.PI) * 0.8);
-        g.strokeStyle = '#ffffff'; g.lineWidth = 3 * s;
-        g.beginPath(); g.moveTo(x - R * 0.6, y + R * 0.2); g.lineTo(x - R * 0.1, y - R * 0.55); g.stroke();
-        g.restore();
+      if (A.glinting(tt) || k < 1 || flash) {
+        at(s, () => {
+          if (A.glinting(tt)) A.ring(g, r, foil());
+          if (k < 1) A.sweep(g, k, gr);
+          if (flash) { g.fillStyle = `rgba(255,255,255,${0.6 * flash})`; g.beginPath(); g.arc(0, 0, gr, 0, TAU); g.fill(); }
+        });
       }
-    } else if (o.kind === 'shade' && o.flower) {
-      // In flower: it glows and swells, ready to bloom at the end of the cast.
-      const beat = 0.5 + 0.5 * Math.sin(this.t * 5);
-      const glow = g.createRadialGradient(x, y, R * 0.5, x, y, R * 1.6);
-      glow.addColorStop(0, `rgba(220,120,255,${0.45 * alpha * (0.6 + 0.4 * beat)})`);
-      glow.addColorStop(1, 'rgba(220,120,255,0)');
-      g.fillStyle = glow;
-      g.beginPath(); g.arc(x, y, R * 1.6, 0, Math.PI * 2); g.fill();
-      this.drawSprite('shadeFlower', x, y, s * (1.02 + beat * 0.06), alpha);
+      this.drawSprite('mirrorTop', x, y, s, alpha);
     } else if (o.kind === 'shade') {
-      this.drawSprite('shade', x, y, s * (1 + Math.sin(this.t * 3 + (o.ph || 0)) * 0.04), alpha);
-    } else {
-      // Cauldron: the brew rises as it fills, bubbling harder when nearly full.
-      const fill = (o.charge || 0) / CAULDRON_FULL;
-      this.drawSprite('cauldron', x, y, s, alpha);
-      g.save();
-      g.globalAlpha = alpha;
-      g.beginPath(); g.arc(x, y + R * 0.1, R * 0.78, 0, Math.PI * 2); g.clip();
-      g.fillStyle = '#3ddc84';
-      g.fillRect(x - R, y + R * 0.88 - fill * R * 1.4 + Math.sin(this.t * 4) * 1.5, R * 2, R * 2);
-      g.restore();
-      this.drawSprite(`cauldronTop:${o.charge || 0}`, x, y, s, alpha);
-      g.fillStyle = '#7dffb0';
-      for (let i = 0; i < 2; i++) {
-        const k = (this.t * 0.8 + i * 0.5 + (o.ph || 0)) % 1;
-        g.globalAlpha = alpha * (1 - k) * (0.4 + fill * 0.6);
-        g.beginPath(); g.arc(x + (i ? 0.3 : -0.25) * R, y - R * 0.7 - k * R * 0.8, R * (0.12 + 0.1 * k), 0, Math.PI * 2); g.fill();
+      // A tarot seal, breathing as it creeps. In flower (walled in, about to
+      // bloom) it glows and swells, foil rays turn behind it and a flower
+      // opens on it, ready to bloom at the end of the cast.
+      const flower = !!o.flower, beat = 0.5 + 0.5 * Math.sin(this.t * 5);
+      const k = s * (flower ? 1.02 + beat * 0.06 : 1 + Math.sin(this.t * 3 + (o.ph || 0)) * 0.04);
+      if (flower) {
+        at(k, () => Lacquer.glow(g, 0, 0, r * 0.5, r * 1.6, this.theme.ui.foil, 0.35 * (0.6 + 0.4 * beat)));
+        this.drawSprite('shadeRays', x, y, k, alpha, this.t * 0.25);
       }
-      g.globalAlpha = 1;
+      this.drawSprite(flower ? 'shadeFlower' : 'shade', x, y, k, alpha);
+      if (A.glinting(tt)) at(k, () => A.sprig(g, r, foil(), flower));
+      this.drawSprite('shadeTop', x, y, k, alpha);
+      if (flower) this.drawSprite('shadeBloom', x, y - r * 0.45 * k, k * (0.9 + 0.1 * beat), alpha, this.t * 0.2);
+    } else {
+      // Cauldron: a pip lights and the brew rises with each pop beside it,
+      // bubbling harder as it fills; full, it boils over.
+      const c = Math.min(o.charge || 0, CAULDRON_FULL), lvl = c / CAULDRON_FULL, P = A.pot(r);
+      if (c > 0) this.drawSprite('brewGlow', x, y + P.my * s, s, alpha * (0.1 + 0.14 * lvl));
+      this.drawSprite(`cauldron:${c}`, x, y, s, alpha);
+      at(s, () => {
+        if (A.glinting(tt)) A.potFoil(g, r, foil());
+        A.lipShine(g, r);
+        const { sy } = A.surface(r, c), n = [0, 2, 4, 7][c], spread = P.mrx * 0.5, rise = r * (0.45 + 0.45 * lvl);
+        g.fillStyle = A.BREW_HI;
+        for (let i = 0; i < n; i++) {
+          const q = (tt * (0.55 + 0.12 * (i % 3)) + i / n) % 1;
+          g.globalAlpha = alpha * (1 - q) * 0.9;
+          g.beginPath(); g.arc(Math.sin(i * 2.4) * spread + Math.sin(tt * 2.5 + i) * spread * 0.12, sy - q * rise, r * 0.07 * (0.55 + 0.6 * q), 0, TAU); g.fill();
+        }
+        if (c < CAULDRON_FULL) return;
+        // Boiling over: green runs down the pot and sparks in the Prism
+        // Orb's colours fly up out of it.
+        g.globalAlpha = alpha;
+        g.fillStyle = A.BREW;
+        for (const [dx, len] of [[-0.52, 0.34], [0.06, 0.46], [0.5, 0.28]]) {
+          const y0 = P.my + P.mry * 0.5, l = r * len * (0.85 + 0.15 * Math.sin(tt * 4 + dx * 9));
+          g.beginPath(); g.moveTo(r * (dx - 0.09), y0); g.lineTo(r * (dx - 0.06), y0 + l); g.arc(r * dx, y0 + l, r * 0.07, Math.PI, 0, true); g.lineTo(r * (dx + 0.09), y0); g.fill();
+        }
+        for (let i = 0; i < 7; i++) {
+          const q = (tt * 0.9 + i / 7) % 1;
+          g.globalAlpha = alpha * (1 - q);
+          Lacquer.sparkle(g, Math.sin(i * 2.1) * r * (0.3 + q * 0.7), P.my - r * 0.1 - q * r * 0.9, r * (0.16 - q * 0.08), A.PRISM[i % A.PRISM.length]);
+        }
+      });
     }
   }
 
@@ -1473,79 +1527,201 @@ class Game {
     this.drawSprite(`${great ? 'tokenGreat' : 'token'}:${this.token.glyph}`, x, y + Math.sin(this.t * 3 + ph) * 1.2, s, alpha);
   }
 
-  // Veiled orb: swirling mist hides its colour.
-  drawVeil(x, y, s, alpha, ph) {
-    const g = this.ctx, R = GRID.R * s;
-    this.drawSprite('veil', x, y, s, alpha);
+  // Veiled orb: a smoke-glass ball whose smoke drifts through the colours in
+  // play, one at a time, each change sweeping across it patch by patch, so it
+  // never gives the hidden one away. As the veil lifts (lift 0 to 1, from
+  // o.unveiled unless given) the smoke settles into the orb's own colour and
+  // the orb shows through. The glass is a sprite; the smoke is cached puffs,
+  // one per colour, crossfaded.
+  drawVeil(o, x, y, s, alpha, rot = 0, lift = o.veil ? 0 : U.clamp((this.t - o.unveiled) / VEIL_LIFT, 0, 1)) {
+    const ease = k => k * k * (3 - 2 * k), L = ease(lift);
+    if (L > 0) this.drawSprite(Sprites.orbKey(o), x, y, s, alpha * L, rot);
+    if (lift >= 1) return;
+    const g = this.ctx, R = GRID.R * 0.9 * s, a = alpha * (1 - L), t = this.t + (o.ph || 0) * 3;
+    const cols = this.smokeColors(), n = cols.length, settle = ease(Math.min(1, lift * 1.6)), keep = 1 - settle * settle;
+    const puff = (key, px, py, r, w) => { if (w > 0.01) this.drawSprite(`puff:${key}`, px, py, r / (GRID.R * PUFF_R), w); };
+    this.drawSprite('veilGlass', x, y, s, a);
     g.save();
-    g.globalAlpha = alpha;
-    g.translate(x, y);
-    g.rotate(this.t * 0.8 + ph);
-    g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 2 * s;
+    g.beginPath(); g.arc(x, y, R * 0.97, 0, Math.PI * 2); g.clip();
+    for (let i = 0; i < 5; i++) {
+      const ang = t * (0.4 + 0.08 * i) + i * 1.3, px = x + Math.cos(ang) * R * 0.34, py = y + Math.sin(ang * 1.3) * R * 0.28 + R * 0.06;
+      const fr = R * (0.48 + 0.08 * (i % 2)) * (1 + lift), k = t * 0.75 - i * 0.12, j = Math.floor(k), f = ease(k - j);
+      puff(cols[((j % n) + n) % n], px, py, fr, a * (1 - f * f) * keep);
+      puff(cols[(((j + 1) % n) + n) % n], px, py, fr, a * f * keep);
+      puff(o.color, px, py, fr, a * settle);
+    }
+    // Pale wisps over the colour keep it reading as smoke, and stars twinkle in it.
     for (let i = 0; i < 3; i++) {
-      g.rotate((Math.PI * 2) / 3);
-      g.beginPath(); g.arc(R * 0.25, 0, R * 0.45, -1, 1.4); g.stroke();
+      const ang = -t * (0.5 + 0.12 * i) + i * 2.1;
+      puff('w', x + Math.cos(ang) * R * 0.3, y + Math.sin(ang * 1.1) * R * 0.3, R * 0.28, a);
     }
-    g.restore();
-    this.drawSprite('veilMark', x, y, s, alpha);
-  }
-
-  // Crystal shell: faceted ice over the orb; cracks show when it has 1 hit left.
-  drawCrystal(x, y, s, alpha, hp) {
-    const g = this.ctx, R = GRID.R * s;
-    g.save();
-    g.globalAlpha = alpha;
-    g.translate(x, y);
-    g.fillStyle = hp > 1 ? 'rgba(220,245,255,0.5)' : 'rgba(220,245,255,0.32)';
-    g.strokeStyle = 'rgba(240,252,255,0.95)';
-    g.lineWidth = 2 * s;
-    g.beginPath();
     for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
-      g[i ? 'lineTo' : 'moveTo'](Math.cos(a) * R * 1.02, Math.sin(a) * R * 1.02);
+      g.globalAlpha = a * (0.5 + 0.5 * Math.sin(t * 3 + i * 2.1));
+      Lacquer.sparkle(g, x + Math.cos(i * 2.4) * R * 0.55, y + Math.sin(i * 1.7) * R * 0.5 - R * 0.1, R * 0.06, '#ffffff');
     }
-    g.closePath(); g.fill(); g.stroke();
-    g.strokeStyle = 'rgba(255,255,255,0.6)'; g.lineWidth = 1.2 * s;
-    g.beginPath(); g.moveTo(-R * 0.5, -R * 0.55); g.lineTo(-R * 0.1, -R * 0.2); g.lineTo(R * 0.45, -R * 0.5); g.stroke();
-    if (hp === 1) {
-      g.strokeStyle = 'rgba(255,255,255,0.95)'; g.lineWidth = 1.6 * s;
-      g.beginPath(); g.moveTo(R * 0.7, -R * 0.3); g.lineTo(R * 0.15, R * 0.05); g.lineTo(R * 0.3, R * 0.4); g.lineTo(-R * 0.2, R * 0.75);
-      g.moveTo(R * 0.15, R * 0.05); g.lineTo(-R * 0.45, R * 0.15); g.stroke();
+    g.restore();
+    this.drawSprite('veilTop', x, y, s, a);
+  }
+
+  // The colours a veil's smoke drifts through: those still in play (all the
+  // deck's where there is no level, as in a lesson). Worked out once a frame.
+  smokeColors() {
+    if (this.smokeAt !== this.t || !this.smoke) {
+      this.smokeAt = this.t;
+      const all = this.theme.orbs.map((_, i) => i);
+      const pal = this.level && this.level.palette ? this.level.palette : all;
+      const on = this.board ? this.presentColors() : null;
+      const live = on ? pal.filter(k => on.has(k)) : pal;
+      this.smoke = live.length ? live : pal;
+    }
+    return this.smoke;
+  }
+
+  // Crystal shell: a clear cut hexagon over the orb, in a frosted frame while
+  // it has two hits left (sprites), its glint twinkling now and then.
+  drawCrystal(x, y, s, alpha, hp, ph = 0) {
+    this.drawSprite(`crystal:${hp > 1 ? 2 : 1}`, x, y, s, alpha);
+    const k = (this.t * 0.45 + ph / (Math.PI * 2)) % 1;
+    if (k >= 0.25) return;
+    const g = this.ctx, a = Math.sin((k / 0.25) * Math.PI), r = GRID.R * 0.9 * s;
+    g.globalAlpha = alpha * a;
+    Lacquer.sparkle(g, x, y + Shell.glint(r, hp), r * 0.24 * (0.5 + 0.5 * a), '#ffffff');
+    g.globalAlpha = 1;
+  }
+
+  // Which of the bramble wreath's three turns a thorn lock wears, so locks
+  // side by side don't match.
+  thornKey(o) {
+    const v = Math.floor(((o.ph || 0) / (Math.PI * 2)) * 3) % 3;
+    return v ? `thorns:${v}` : 'thorns';
+  }
+
+  // A sprite breaking into wedges, flung out and falling as k (eased) runs 0 to 1.
+  drawPieces(key, x, y, k, s = 1, n = 7) {
+    const g = this.ctx, R = GRID.R * 0.9 * s, sp = (this.sprites || Sprites).get(this.theme, key);
+    const size = (sp.canvas.width / (this.scale * this.dpr)) * s;
+    for (let i = 0; i < n; i++) {
+      const a = ((i + 0.5) / n) * Math.PI * 2, w = Math.PI / n;
+      g.save();
+      g.globalAlpha = 1 - k;
+      g.translate(x + Math.cos(a) * k * R * 0.9, y + Math.sin(a) * k * R * 0.9 + k * k * R * 0.9);
+      g.rotate(k * (i % 2 ? 0.7 : -0.7));
+      g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, R * 2, a - w, a + w); g.closePath(); g.clip();
+      g.drawImage(sp.canvas, -size / 2, -size / 2, size, size);
+      g.restore();
+    }
+  }
+
+  // Shards of ice flying off an orb (k eased, 0 to 1): `size` in orb radii.
+  drawIceShards(x, y, k, n, size, seed, s = 1) {
+    const g = this.ctx, R = GRID.R * 0.9 * s, sz = size * R * (1 - k * 0.6);
+    g.save();
+    g.globalAlpha = 1 - k;
+    g.fillStyle = 'rgba(235,250,255,0.95)'; g.strokeStyle = Lacquer.rgba(jetOf(this.theme), 0.8); g.lineWidth = R * 0.03;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + seed, d = R * (0.8 + k * 0.9);
+      g.save();
+      g.translate(x + Math.cos(a) * d, y + Math.sin(a) * d + k * k * R * 0.6);
+      g.rotate(a + k * 4);
+      g.beginPath(); g.moveTo(-sz, -sz * 0.4); g.lineTo(sz, -sz * 0.1); g.lineTo(-sz * 0.2, sz * 0.6); g.closePath(); g.fill(); g.stroke();
+      g.restore();
     }
     g.restore();
   }
 
-  // Hex sigil: a watching eye on the orb.
-  drawHex(x, y, s, alpha) {
-    const g = this.ctx, R = GRID.R * s;
+  // The first hit on a crystal shell (k 0 to 1): the frosted frame knocked
+  // off, a ring of light and four shards of frost.
+  drawCrystalCrack(x, y, k, { s = 1 } = {}) {
+    if (k <= 0 || k >= 1) return;
+    const g = this.ctx;
     g.save();
-    g.globalAlpha = alpha;
+    g.strokeStyle = `rgba(223,246,255,${1 - k})`; g.lineWidth = 2.5 * (1 - k) * s;
+    g.beginPath(); g.arc(x, y, GRID.R * s * (0.9 + 0.5 * k), 0, Math.PI * 2); g.stroke();
+    g.restore();
+    this.drawIceShards(x, y, k * k * (3 - 2 * k), 4, 0.14, 0.4, s);
+  }
+
+  // The last hit (k 0 to 1): the shell splits into wedges flung out and
+  // falling, with shards of ice and a ring of light.
+  drawCrystalShatter(x, y, k, { s = 1 } = {}) {
+    if (k <= 0 || k >= 1) return;
+    const g = this.ctx, K = k * k * (3 - 2 * k);
+    this.drawPieces('crystal:1', x, y, K, s);
+    this.drawIceShards(x, y, K, 9, 0.16, 0.2, s);
+    if (k < 0.5) {
+      const q = k / 0.5;
+      g.save();
+      g.strokeStyle = `rgba(223,246,255,${1 - q})`; g.lineWidth = 3 * (1 - q) * s;
+      g.beginPath(); g.arc(x, y, GRID.R * s * (0.7 + 1.2 * q), 0, Math.PI * 2); g.stroke();
+      g.restore();
+    }
+  }
+
+  // Thorns breaking off (k 0 to 1): the wreath in wedges flung out and
+  // falling, and a ring of the deck's foil.
+  drawThornBreak(x, y, k, { key = 'thorns', s = 1 } = {}) {
+    if (k <= 0 || k >= 1) return;
+    this.drawPieces(key, x, y, k * k * (3 - 2 * k), s);
+    if (k < 0.5) {
+      const g = this.ctx, q = k / 0.5;
+      g.save();
+      g.strokeStyle = Lacquer.rgba(this.theme.ui.foil, 1 - q); g.lineWidth = 3 * (1 - q) * s;
+      g.beginPath(); g.arc(x, y, GRID.R * s * (0.8 + q), 0, Math.PI * 2); g.stroke();
+      g.restore();
+    }
+  }
+
+  // Hex orb: the orb is an eye between lacquered lids (Eye in render.js),
+  // turned to look at the launcher and following your aim, blinking now and
+  // then. The cursed orb in the launcher glares up at the sky, lids part shut.
+  // The lids are sprites, one for each sixteenth open a blink passes through.
+  drawEye(o, x, y, s, alpha, rot = 0) {
+    const g = this.ctx, r = GRID.R * 0.9 * s, cursed = !o.hex;
+    const level = Eye.level(cursed, Eye.blink(this.t, (o.ph || 0) * 0.37 + 0.5));
+    let [lx, ly] = cursed ? [0, -1] : this.hexLook(x, y);
+    // Tumbling as it falls, it still looks your way.
+    if (rot) [lx, ly] = [lx * Math.cos(rot) + ly * Math.sin(rot), ly * Math.cos(rot) - lx * Math.sin(rot)];
+    g.save();
     g.translate(x, y);
-    g.strokeStyle = '#2a0a3d'; g.lineWidth = 4 * s;
-    g.beginPath(); g.arc(0, 0, R * 0.93, 0, Math.PI * 2); g.stroke();
-    g.strokeStyle = '#d38cff'; g.lineWidth = 2 * s;
-    g.setLineDash([4 * s, 3 * s]);
-    g.lineDashOffset = -this.t * 10;
-    g.beginPath(); g.arc(0, 0, R * 0.93, 0, Math.PI * 2); g.stroke();
-    g.setLineDash([]);
-    g.fillStyle = 'rgba(30,5,50,0.75)';
-    g.beginPath(); g.ellipse(0, R * 0.05, R * 0.5, R * 0.3, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#e3b3ff';
-    const look = Math.sin(this.t * 1.3) * R * 0.15;
-    g.beginPath(); g.arc(look, R * 0.05, R * 0.16, 0, Math.PI * 2); g.fill();
+    if (rot) g.rotate(rot);
+    g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.clip();
+    Eye.almond(g, r, level / 16); g.clip();
+    this.drawSprite(Sprites.orbKey(o), lx * r * 0.12, ly * r * 0.1, s, alpha);
     g.restore();
+    this.drawSprite(`lids:${level}`, x, y, s, alpha, rot);
   }
 
-  // Hourglass orb: a ring of casts left before it turns to stone.
-  drawTimer(x, y, s, alpha, left) {
-    const g = this.ctx, urgent = left <= 2;
+  // Where a hex orb at (x, y) looks: a unit vector toward the launcher,
+  // nudged along the aim so the eyes follow it. (A lesson has no aim.)
+  hexLook(x, y) {
+    const a = Number.isFinite(this.aim?.angle) ? this.aim.angle : Math.PI / 2;
+    const tx = (this.shooterX ?? x) + Math.cos(a) * 60, ty = (this.shooterY ?? y + 200) - Math.sin(a) * 60;
+    const d = Math.hypot(tx - x, ty - y) || 1;
+    return [(tx - x) / d, (ty - y) / d];
+  }
+
+  // Hourglass orb: stone spreads over it a step each cast (Blight in
+  // render.js), the count on a stone tablet. Still, it is one sprite per
+  // colour and count. For 0.4 s after a tick the stone spreads and the count
+  // turns over, drawn live from sprites of the parts that never change. With
+  // two casts or fewer its spreading edge glows.
+  drawBlight(o, x, y, s, alpha, rot) {
+    const g = this.ctx, left = o.timer, r = GRID.R * 0.9, key = `blight:${o.color}.${left}`;
+    const dt = o.tickT == null || left >= HOURGLASS_CASTS ? Infinity : this.t - o.tickT;
+    const since = dt >= 0 ? dt : Infinity, ticking = since < Blight.TICK;
+    if (left > 2 && !ticking) { this.drawSprite(key, x, y, s, alpha, rot); return; }
     g.save();
     g.globalAlpha = alpha;
-    g.strokeStyle = urgent ? `rgba(255,90,90,${0.6 + 0.4 * Math.sin(this.t * 10)})` : '#ffe9a0';
-    g.lineWidth = 3 * s;
-    g.beginPath(); g.arc(x, y, GRID.R * s * 0.98, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * left) / HOURGLASS_CASTS); g.stroke();
+    g.translate(x, y); g.rotate(rot); g.scale(s, s);
+    if (left <= 2) Blight.glow(g, this.theme, left, since, r, this.t);
+    if (!ticking) this.drawSprite(key, 0, 0);
+    else Blight.paint(g, this.theme, left, since, r, {
+      skin: () => this.drawSprite('stoneSkin', 0, 0),
+      glyph: () => this.drawSprite(`paleGlyph:${o.color}`, 0, 0),
+      shine: () => this.drawSprite('blightShine', 0, 0),
+      plate: urgent => this.drawSprite(urgent ? 'blightPlate:u' : 'blightPlate', 0, 0),
+    });
     g.restore();
-    this.drawSprite(`timer:${left}${urgent ? 'u' : ''}`, x, y, s, alpha);
   }
 
   // Wandering orb: a tiny moon on a tilted gold orbit ("planet" means
@@ -1983,6 +2159,11 @@ class Game {
         g.globalAlpha = Math.max(0, p.life / p.max);
         g.fillStyle = p.color;
         this.sparkle(p.x, p.y, p.size * 1.4);
+      } else if (p.type === 'drip') {
+        // A drop of brew running off a cauldron.
+        g.globalAlpha = Math.max(0, p.life / p.max);
+        g.fillStyle = p.color;
+        g.beginPath(); g.ellipse(p.x, p.y, p.size * 0.8, p.size * 1.3, 0, 0, Math.PI * 2); g.fill();
       } else if (p.type === 'ring') {
         const k = 1 - p.life / p.max;
         g.globalAlpha = 1 - k;
@@ -2020,6 +2201,8 @@ class Game {
       }
     }
     g.restore();
+    // Shells and thorns breaking (drawn normally: they are solid pieces, not light).
+    for (const p of this.parts) if (p.type === 'fx' && !(p.delay > 0)) this[p.fx](p.x, p.y, 1 - p.life / p.max, p);
     // Freed spirits float up (drawn normally so emoji keep their colour).
     for (const p of this.parts) {
       if (p.type !== 'ghost' || p.delay > 0) continue;

@@ -58,133 +58,509 @@ function mixHex(a, b, t) {
 // The black of the deck: the theme's card stock, darkened.
 const jetOf = theme => mixHex(theme.ui.card, '#000000', 0.65);
 
+// Light and finish for the special orbs, drawn the way the colour orbs are
+// lacquered: board units, an orb's own radius passed in (0.9 of GRID.R).
+// Shared by the sprites below and the live drawing in game.js.
+const Lacquer = {
+  TAU: Math.PI * 2,
+  mix: mixHex,
+  rgba: (hex, a) => `rgba(${hexRgb(hex).join(',')},${Math.max(0, Math.min(1, a))})`,
+  // The deck's inks: its foil, seal colour, card stock and black.
+  pal: theme => ({ foil: theme.ui.foil, seal: theme.ui.seal, card: theme.ui.card, card2: theme.ui.card2, jet: jetOf(theme) }),
+  // A lacquered sphere (or ellipse) lit from the upper left.
+  sphere(g, cx, cy, rx, ry, fill) {
+    g.save();
+    g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); g.clip();
+    const r = Math.max(rx, ry);
+    const gr = g.createRadialGradient(cx - rx * 0.38, cy - ry * 0.42, r * 0.04, cx + rx * 0.1, cy + ry * 0.1, r * 1.45);
+    gr.addColorStop(0, mixHex(fill, '#ffffff', 0.5));
+    gr.addColorStop(0.3, fill);
+    gr.addColorStop(0.78, mixHex(fill, '#000000', 0.38));
+    gr.addColorStop(1, mixHex(fill, '#000000', 0.7));
+    g.fillStyle = gr;
+    g.fillRect(cx - rx, cy - ry, rx * 2, ry * 2);
+    g.restore();
+  },
+  // Light catching the far edge, lower right, in the sphere's own colour.
+  rimLight(g, cx, cy, rx, ry, base, strength = 0.9) {
+    g.save();
+    g.beginPath();
+    g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    g.moveTo(cx - rx * 0.09 + rx * 0.95, cy - ry * 0.11);
+    g.ellipse(cx - rx * 0.09, cy - ry * 0.11, rx * 0.95, ry * 0.95, 0, 0, Math.PI * 2);
+    const L = g.createLinearGradient(cx - rx * 0.5, cy - ry * 0.6, cx + rx * 0.7, cy + ry * 0.75);
+    const c = mixHex(base, '#ffffff', 0.45);
+    L.addColorStop(0, Lacquer.rgba(c, 0));
+    L.addColorStop(0.55, Lacquer.rgba(c, 0.2 * strength));
+    L.addColorStop(1, Lacquer.rgba(mixHex(base, '#ffffff', 0.5), strength));
+    g.fillStyle = L;
+    g.fill('evenodd');
+    g.restore();
+  },
+  // The hard white highlight every orb carries.
+  gloss(g, cx, cy, r, a = 0.92) {
+    g.fillStyle = `rgba(255,255,255,${a})`;
+    g.beginPath(); g.ellipse(cx - r * 0.4, cy - r * 0.5, r * 0.24, r * 0.12, -0.7, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(cx - r * 0.1, cy - r * 0.7, r * 0.055, 0, Math.PI * 2); g.fill();
+  },
+  glow(g, x, y, r0, r1, color, a) {
+    const gr = g.createRadialGradient(x, y, r0, x, y, r1);
+    gr.addColorStop(0, Lacquer.rgba(color, a));
+    gr.addColorStop(1, Lacquer.rgba(color, 0));
+    g.fillStyle = gr;
+    g.beginPath(); g.arc(x, y, r1, 0, Math.PI * 2); g.fill();
+  },
+  // The deck's foil with a glint passing over it now and then (t in seconds).
+  foilGrad(g, foil, t, r) {
+    const p = ((t * 0.5) % 2.4) - 0.7;
+    const gr = g.createLinearGradient(-r, -r, r, r);
+    [[0, foil], [p - 0.24, foil], [p, '#fffbea'], [p + 0.24, foil], [1, foil]]
+      .filter(([k]) => k >= 0 && k <= 1).forEach(([k, c]) => gr.addColorStop(k, c));
+    return gr;
+  },
+  // A four-pointed twinkle.
+  sparkle(g, x, y, s, color) {
+    g.fillStyle = color;
+    g.beginPath();
+    g.moveTo(x, y - s); g.quadraticCurveTo(x, y, x + s, y); g.quadraticCurveTo(x, y, x, y + s);
+    g.quadraticCurveTo(x, y, x - s, y); g.quadraticCurveTo(x, y, x, y - s); g.fill();
+  },
+};
+
+// The bramble wreath of a thorn-locked orb: a braided living vine on the
+// orb's edge, thorns tipped in the deck's foil reaching out past it, two
+// leaves and a rosebud in the deck's seal colour. `r` is the orb's radius;
+// `turn` turns where the thorns, leaves and bud fall (the light stays put).
+const Bramble = {
+  // Living green, nudged toward the deck's card colours.
+  stem: theme => ({ dk: mixHex('#173414', theme.ui.card, 0.25), md: mixHex('#2f6a26', theme.ui.card2, 0.15), hi: '#7fbf5a' }),
+  // A lacquered tube along a path: dark edge, body, and a highlight up-left.
+  tube(g, path, w, S) {
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    g.strokeStyle = S.dk; g.lineWidth = w; path(); g.stroke();
+    g.strokeStyle = S.md; g.lineWidth = w * 0.62; path(); g.stroke();
+    g.save(); g.translate(-w * 0.14, -w * 0.18);
+    g.strokeStyle = Lacquer.rgba(S.hi, 0.75); g.lineWidth = w * 0.2; path(); g.stroke();
+    g.restore();
+  },
+  // A thorn at (x, y) pointing along angle a: dark body, foil tip.
+  thorn(g, x, y, a, len, wid, body, tip) {
+    const nx = Math.cos(a + Math.PI / 2), ny = Math.sin(a + Math.PI / 2), ex = x + Math.cos(a) * len, ey = y + Math.sin(a) * len;
+    g.fillStyle = body;
+    g.beginPath(); g.moveTo(x + nx * wid, y + ny * wid); g.quadraticCurveTo(x + Math.cos(a) * len * 0.5, y + Math.sin(a) * len * 0.5, ex, ey); g.lineTo(x - nx * wid, y - ny * wid); g.closePath(); g.fill();
+    g.fillStyle = tip;
+    const mx = x + Math.cos(a) * len * 0.55, my = y + Math.sin(a) * len * 0.55;
+    g.beginPath(); g.moveTo(mx + nx * wid * 0.45, my + ny * wid * 0.45); g.lineTo(ex, ey); g.lineTo(mx - nx * wid * 0.45, my - ny * wid * 0.45); g.closePath(); g.fill();
+  },
+  leaf(g, x, y, a, s, S) {
+    g.save(); g.translate(x, y); g.rotate(a);
+    g.fillStyle = S.md; g.strokeStyle = S.dk; g.lineWidth = s * 0.12;
+    g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(s * 0.5, -s * 0.45, s, 0); g.quadraticCurveTo(s * 0.5, s * 0.45, 0, 0); g.fill(); g.stroke();
+    g.strokeStyle = Lacquer.rgba(S.hi, 0.7); g.lineWidth = s * 0.08;
+    g.beginPath(); g.moveTo(s * 0.1, 0); g.lineTo(s * 0.85, 0); g.stroke();
+    g.restore();
+  },
+  rose(g, x, y, s, seal) {
+    Lacquer.sphere(g, x, y, s, s, seal);
+    g.strokeStyle = Lacquer.rgba(mixHex(seal, '#000000', 0.6), 0.8); g.lineWidth = s * 0.16; g.lineCap = 'round';
+    g.beginPath(); g.arc(x + s * 0.05, y + s * 0.05, s * 0.5, -0.4, 2.6); g.stroke();
+    g.beginPath(); g.arc(x - s * 0.05, y, s * 0.22, 1.8, 5.2); g.stroke();
+    Lacquer.gloss(g, x, y, s, 0.7);
+  },
+  wreath(g, r, theme, turn = 0) {
+    const S = Bramble.stem(theme), foil = theme.ui.foil, r0 = r * 0.96, TAU = Math.PI * 2;
+    for (const sgn of [1, -1]) {
+      const path = () => {
+        g.beginPath();
+        for (let i = 0; i <= 72; i++) {
+          const a = (i / 72) * TAU, rr = r0 + Math.sin((a - turn) * 7) * r * 0.05 * sgn;
+          g[i ? 'lineTo' : 'moveTo'](Math.cos(a) * rr, Math.sin(a) * rr);
+        }
+      };
+      Bramble.tube(g, path, r * 0.15, S);
+    }
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * TAU + 0.15 + turn, rr = r * 1.02;
+      Bramble.thorn(g, Math.cos(a) * rr, Math.sin(a) * rr, a + (i % 2 ? 0.3 : -0.3), r * 0.32, r * 0.095, S.dk, foil);
+    }
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * TAU + 0.45 + turn, rr = r * 0.87;
+      Bramble.thorn(g, Math.cos(a) * rr, Math.sin(a) * rr, a + Math.PI + 0.4, r * 0.16, r * 0.05, S.dk, foil);
+    }
+    const at = a => [Math.cos(a + turn) * r0, Math.sin(a + turn) * r0];
+    Bramble.leaf(g, ...at(2.5), 2.5 + turn + 1.9, r * 0.3, S);
+    Bramble.leaf(g, ...at(0.9), 0.9 + turn - 1.8, r * 0.26, S);
+    Bramble.rose(g, ...at(-0.75), r * 0.2, theme.ui.seal);
+  },
+};
+
+// The crystal shell: a clear cut hexagon over the orb, and while it has two
+// hits left a frosted hexagon frame round it, which the first hit knocks off.
+// Ink outlines with a white edge, so the ice reads on white orbs too. `r` is
+// the orb's radius.
+const Shell = {
+  // Light falls from the upper left, as on the orbs.
+  lit: a => 0.5 + 0.5 * Math.cos(a - Math.atan2(-0.8, -0.6)),
+  // Pointy-top hexagon corners, radius r.
+  hex: r => Array.from({ length: 6 }, (_, i) => [Math.cos(Math.PI / 6 + (i / 6) * Math.PI * 2) * r, Math.sin(Math.PI / 6 + (i / 6) * Math.PI * 2) * r]),
+  lerp: ([ax, ay], [bx, by], k) => [ax + (bx - ax) * k, ay + (by - ay) * k],
+  poly(g, pts) { g.beginPath(); pts.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x, y)); g.closePath(); },
+  // A facet's wash: lit faces nearly white, faces in shade ice blue.
+  face: (b, a0, a1) => Lacquer.rgba(mixHex('#5d9cc6', '#f4fcff', b), a0 + (a1 - a0) * b),
+  // Frost: nearly opaque, white where lit and ice blue in shade.
+  frost: b => Lacquer.rgba(mixHex('#93c2e4', '#f7fcff', b), 0.84 + 0.12 * b),
+  // A ring of facets between outer corners O and inner corners I.
+  band(g, O, I, J, r, o) {
+    const n = O.length, ink = o.ink;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, q = [O[i], O[j], I[j], I[i]];
+      const cx = q.reduce((t, p) => t + p[0], 0) / 4, cy = q.reduce((t, p) => t + p[1], 0) / 4, b = Shell.lit(Math.atan2(cy, cx));
+      g.fillStyle = o.frost ? Shell.frost(b) : Shell.face(b, o.a0, o.a1);
+      Shell.poly(g, [I[i], O[i], O[j], I[j]]); g.fill();
+      if (o.frost) {
+        // A brighter line along each facet's inner edge, so the bevel reads as cut.
+        const a = Shell.lerp(I[i], O[i], 0.3), c = Shell.lerp(I[j], O[j], 0.3);
+        g.strokeStyle = `rgba(255,255,255,${0.35 + 0.5 * b})`; g.lineWidth = r * 0.035;
+        g.beginPath(); g.moveTo(...Shell.lerp(a, c, 0.08)); g.lineTo(...Shell.lerp(a, c, 0.92)); g.stroke();
+      }
+    }
+    g.strokeStyle = 'rgba(255,255,255,0.8)'; g.lineWidth = r * 0.03;
+    g.beginPath(); for (let i = 0; i < n; i++) { g.moveTo(...I[i]); g.lineTo(...O[i]); } g.stroke();
+    const outlines = () => { Shell.poly(g, O); I.forEach(([x, y], k) => g[k ? 'lineTo' : 'moveTo'](x, y)); g.closePath(); };
+    g.lineJoin = 'round';
+    g.strokeStyle = Lacquer.rgba(J, 0.9); g.lineWidth = ink; outlines(); g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,0.92)'; g.lineWidth = ink * 0.4; outlines(); g.stroke();
+  },
+  // The clear window over the glyph: a thin wash and a streak of light.
+  pane(g, I) {
+    g.fillStyle = 'rgba(225,245,255,0.14)'; Shell.poly(g, I); g.fill();
+    const r = Math.hypot(...I[0]);
+    g.save(); Shell.poly(g, I); g.clip();
+    g.fillStyle = 'rgba(255,255,255,0.24)';
+    g.beginPath(); g.moveTo(-r, -r * 0.1); g.lineTo(-r * 0.1, -r); g.lineTo(r * 0.12, -r); g.lineTo(-r, r * 0.12); g.closePath(); g.fill();
+    g.restore();
+  },
+  // Crack lines: ink with a white edge beside it.
+  cracks(g, line, J, w) {
+    g.lineJoin = 'round'; g.lineCap = 'round';
+    const path = () => { g.beginPath(); line.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x, y)); };
+    g.strokeStyle = Lacquer.rgba(J, 0.85); g.lineWidth = w; path(); g.stroke();
+    g.save(); g.translate(-w * 0.35, -w * 0.35);
+    g.strokeStyle = 'rgba(255,255,255,0.95)'; g.lineWidth = w * 0.4; path(); g.stroke();
+    g.restore();
+  },
+  draw(g, r, theme, hp) {
+    const J = jetOf(theme), I = Shell.hex(r * 0.78), O = Shell.hex(r * 1.12), L = Shell.lerp;
+    Shell.pane(g, I);
+    Shell.band(g, O, I, J, r, { a0: 0.42, a1: 0.8, ink: r * 0.08 });
+    if (hp > 1) Shell.band(g, Shell.hex(r * 1.38), Shell.hex(r * 1.15), J, r, { frost: true, ink: r * 0.085 });
+    // One hit left: a short crack along the lower-right bevel, off the glyph.
+    else Shell.cracks(g, [L(I[0], O[0], 0.5), L(L(I[0], I[1], 0.4), L(O[0], O[1], 0.4), 0.6), L(L(I[0], I[1], 0.7), L(O[0], O[1], 0.7), 0.3), L(I[1], O[1], 0.55)], J, r * 0.055);
+  },
+  // Where its glint twinkles: the top corner of the outer band (y; x is 0).
+  glint: (r, hp) => (hp > 1 ? -r * 1.265 : -r * 0.95),
+};
+
+// A puff of veil smoke is painted this big (in GRID.R) and scaled to size.
+const PUFF_R = 1.2;
+// Sprites whose art reaches past the usual margin round the orb.
+const WIDE_SPRITES = new Set(['crystal']);
+
+// Nightshade, cauldrons and lunar mirrors, finished like the deck's cards.
+// Their sprites (OVERLAYS) paint the still parts with the foil flat; game.js
+// draws the moving parts live between a base sprite and a top one: the
+// foil's glint (the foil painted again with Lacquer.foilGrad, only while the
+// glint is on it), bubbles, the boil-over. Board units about the piece's
+// centre; `r` is an orb's radius (0.9 of GRID.R).
+const BlockerArt = {
+  SHADE: { dome: '#3a1868', rim: '#b98cff', petal: '#9b5cff' }, // violet lacquer, its lit edge, its flower
+  IRON: '#3a3644',
+  BREW: '#3ddc84', BREW_HI: '#c4ffdf', BREW_DARK: '#0d4a2c',
+  PRISM: ['#ff4f6d', '#ffb627', '#3fe0a0', '#58b8ff', '#9a63ff'],
+
+  // Whether Lacquer.foilGrad's glint is on the foil at time t. When it
+  // isn't, the foil is flat, as the sprites paint it.
+  glinting: t => { const p = ((t * 0.5) % 2.4) - 0.7; return p >= 0 && p <= 1; },
+
+  // ---- Nightshade: a tarot seal in violet lacquer ----
+  // A pointed leaf from 0,0 to 0,-len.
+  leaf(g, len, wid) {
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.quadraticCurveTo(wid, -len * 0.45, 0, -len);
+    g.quadraticCurveTo(-wid, -len * 0.45, 0, 0);
+    g.closePath();
+  },
+  // The sprig engraved on the seal in `foil` (flat, or glinting): a border
+  // of dots as on a card, the stem, two leaves with their ribs cut in the
+  // lacquer's colour and, out of flower, three shaded berries.
+  sprig(g, r, foil, flower) {
+    const A = BlockerArt, ink = A.SHADE.dome, TAU = Math.PI * 2;
+    g.fillStyle = foil; g.strokeStyle = foil;
+    g.beginPath();
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * TAU, d = r * (i % 7 ? 0.022 : 0.05), x = Math.cos(a) * r * 0.84, y = Math.sin(a) * r * 0.84;
+      g.moveTo(x + d, y); g.arc(x, y, d, 0, TAU);
+    }
+    g.fill();
+    g.lineCap = 'round';
+    g.lineWidth = r * 0.075;
+    g.beginPath(); g.moveTo(r * 0.06, r * 0.66); g.bezierCurveTo(r * 0.14, r * 0.28, -r * 0.14, r * 0.04, 0, -r * 0.3); g.stroke();
+    for (const [x, y, a, len] of [[0.08, 0.36, -1.15, 0.5], [-0.03, 0.1, 1.05, 0.44]]) {
+      g.save(); g.translate(r * x, r * y); g.rotate(a);
+      A.leaf(g, r * len, r * 0.2); g.fillStyle = foil; g.fill();
+      g.strokeStyle = ink; g.lineWidth = r * 0.028;
+      g.beginPath(); g.moveTo(0, -r * len * 0.08); g.lineTo(0, -r * len * 0.8); g.stroke();
+      g.restore();
+    }
+    if (flower) return;
+    for (const [x, y] of [[-0.19, -0.36], [0.17, -0.4], [-0.01, -0.58]]) {
+      g.fillStyle = foil;
+      g.beginPath(); g.arc(r * x, r * y, r * 0.15, 0, TAU); g.fill();
+      g.fillStyle = Lacquer.rgba(ink, 0.55);
+      g.beginPath(); g.arc(r * x, r * y, r * 0.15, -0.2, Math.PI * 0.95); g.arc(r * (x - 0.03), r * (y - 0.03), r * 0.13, Math.PI * 0.95, -0.2, true); g.fill();
+    }
+  },
+  // In flower: foil rays fanning out behind it, as on The Star.
+  rays(g, r, foil) {
+    g.fillStyle = Lacquer.rgba(foil, 0.85);
+    g.beginPath();
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2, len = i % 2 ? 1.16 : 1.32;
+      g.moveTo(Math.cos(a - 0.07) * r * 0.9, Math.sin(a - 0.07) * r * 0.9);
+      g.lineTo(Math.cos(a) * r * len, Math.sin(a) * r * len);
+      g.lineTo(Math.cos(a + 0.07) * r * 0.9, Math.sin(a + 0.07) * r * 0.9);
+      g.closePath();
+    }
+    g.fill();
+  },
+  // A nightshade flower, fully open, petals `fr` long: five swept-back violet
+  // petals outlined in the deck's foil, round a yellow cone.
+  flower(g, fr, foil) {
+    const A = BlockerArt, TAU = Math.PI * 2;
+    for (let i = 0; i < 5; i++) {
+      g.save();
+      g.rotate((i / 5) * TAU - Math.PI / 2 + 0.3);
+      const pg = g.createLinearGradient(0, 0, 0, -fr);
+      pg.addColorStop(0, mixHex(A.SHADE.petal, '#000000', 0.25));
+      pg.addColorStop(1, mixHex(A.SHADE.petal, '#ffffff', 0.35));
+      A.leaf(g, fr, fr * 0.36); g.strokeStyle = foil; g.lineWidth = fr * 0.152; g.lineJoin = 'round'; g.stroke();
+      A.leaf(g, fr, fr * 0.36); g.fillStyle = pg; g.fill();
+      g.restore();
+    }
+    g.fillStyle = foil;
+    g.beginPath(); g.arc(0, 0, fr * 0.3, 0, TAU); g.fill();
+    const cg = g.createRadialGradient(-fr * 0.08, -fr * 0.1, 0, 0, 0, fr * 0.26);
+    cg.addColorStop(0, '#fff3a0'); cg.addColorStop(1, '#f2b01e');
+    g.fillStyle = cg;
+    g.beginPath(); g.moveTo(0, -fr * 0.3); g.lineTo(fr * 0.2, fr * 0.16); g.lineTo(-fr * 0.2, fr * 0.16); g.closePath(); g.fill();
+  },
+
+  // ---- Cauldron: a pot of lacquered iron, its lip and handles in foil ----
+  // Where its body and mouth sit.
+  pot: r => ({ by: r * 0.14, brx: r, bry: r * 0.84, my: -r * 0.5, mrx: r * 0.86, mry: r * 0.22 }),
+  brewFill(g, x, y, r, lit) {
+    const A = BlockerArt, gr = g.createRadialGradient(x - r * 0.2, y - r * 0.2, 0, x, y, r);
+    if (lit) { gr.addColorStop(0, A.BREW_HI); gr.addColorStop(0.45, A.BREW); gr.addColorStop(1, A.BREW_DARK); }
+    else { gr.addColorStop(0, '#1e5a3c'); gr.addColorStop(1, '#06140d'); }
+    return gr;
+  },
+  // Where the brew's surface is, `c` pops in (3: boiling over).
+  surface(r, c) {
+    const { my, mrx, mry } = BlockerArt.pot(r), lvl = Math.min(c, 3) / 3;
+    return { sy: my + r * 0.03 + (1 - lvl) * r * 0.08, srx: mrx * 0.82 * (0.84 + 0.16 * lvl), sry: mry * 0.68 * (0.72 + 0.28 * lvl) };
+  },
+  // The pot, `c` pops in: three feet, foil handles and lip, a pip lit green
+  // for each pop, and the brew higher and brighter as it fills. (The shine
+  // on the lip is drawn live, over the lip's glint: lipShine.)
+  cauldron(g, r, theme, c) {
+    const A = BlockerArt, foil = theme.ui.foil, metal = A.IRON, TAU = Math.PI * 2;
+    const { by, brx, bry, my, mrx, mry } = A.pot(r);
+    g.fillStyle = mixHex(metal, '#000000', 0.4);
+    for (const [x, y] of [[-0.56, 0.86], [0.56, 0.86], [0, 0.97]]) { g.beginPath(); g.ellipse(r * x, r * y, r * 0.15, r * 0.16, 0, 0, TAU); g.fill(); }
+    g.strokeStyle = foil; g.lineWidth = r * 0.08;
+    for (const s of [-1, 1]) { g.beginPath(); g.arc(s * r * 0.99, -r * 0.26, r * 0.15, 0, TAU); g.stroke(); }
+    Lacquer.sphere(g, 0, by, brx, bry, metal);
+    Lacquer.rimLight(g, 0, by, brx, bry, foil, 0.7);
+    for (let i = 0; i < 3; i++) {
+      const x = (i - 1) * r * 0.44, y = r * 0.38, pr = r * 0.15, lit = i < c;
+      if (lit) Lacquer.glow(g, x, y, pr * 0.4, pr * 2.4, A.BREW, 0.5);
+      g.fillStyle = lit ? A.brewFill(g, x, y, pr, true) : mixHex(metal, '#000000', 0.62);
+      g.beginPath(); g.arc(x, y, pr, 0, TAU); g.fill();
+      g.strokeStyle = foil; g.lineWidth = r * 0.05; g.stroke();
+    }
+    g.fillStyle = 'rgba(255,255,255,0.85)';
+    g.beginPath(); g.ellipse(-r * 0.55, -r * 0.06, r * 0.17, r * 0.075, -0.5, 0, TAU); g.fill();
+    g.fillStyle = foil;
+    g.beginPath(); g.ellipse(0, my, mrx, mry, 0, 0, TAU); g.fill();
+    const mouth = () => { g.beginPath(); g.ellipse(0, my + r * 0.02, mrx * 0.82, mry * 0.68, 0, 0, TAU); };
+    g.fillStyle = '#0a090d'; mouth(); g.fill();
+    g.save(); mouth(); g.clip();
+    const { sy, srx, sry } = A.surface(r, c);
+    g.fillStyle = A.brewFill(g, 0, sy, srx, c > 0);
+    g.beginPath(); g.ellipse(0, sy, srx, sry, 0, 0, TAU); g.fill();
+    g.restore();
+  },
+  // The lip and the handles again in `foil` (glinting): the lip round the
+  // mouth, the handles where the pot leaves them showing.
+  potFoil(g, r, foil) {
+    const { by, brx, bry, my, mrx, mry } = BlockerArt.pot(r), TAU = Math.PI * 2;
+    g.fillStyle = foil;
+    g.beginPath(); g.ellipse(0, my, mrx, mry, 0, 0, TAU);
+    g.moveTo(mrx * 0.82, my + r * 0.02); g.ellipse(0, my + r * 0.02, mrx * 0.82, mry * 0.68, 0, 0, TAU);
+    g.fill('evenodd');
+    g.save();
+    g.beginPath(); g.rect(-r * 1.4, -r * 1.4, r * 2.8, r * 2.8);
+    g.moveTo(brx, by); g.ellipse(0, by, brx, bry, 0, 0, TAU);
+    g.clip('evenodd');
+    g.strokeStyle = foil; g.lineWidth = r * 0.08;
+    for (const s of [-1, 1]) { g.beginPath(); g.arc(s * r * 0.99, -r * 0.26, r * 0.15, 0, TAU); g.stroke(); }
+    g.restore();
+  },
+  lipShine(g, r) {
+    const { my, mrx, mry } = BlockerArt.pot(r);
+    g.fillStyle = 'rgba(255,255,255,0.8)';
+    g.beginPath(); g.ellipse(-mrx * 0.55, my - mry * 0.45, r * 0.12, r * 0.04, -0.25, 0, Math.PI * 2); g.fill();
+  },
+
+  // ---- Lunar mirror: chrome glass holding the deck's sky, in a beaded frame ----
+  GLASS: 0.68, // the glass's radius, of the orb's
+  // The frame's foil ring, in `foil` (flat, or glinting).
+  ring(g, r, foil) {
+    g.fillStyle = foil;
+    g.beginPath(); g.arc(0, 0, r * 0.96, 0, Math.PI * 2); g.moveTo(r * 0.69, 0); g.arc(0, 0, r * 0.69, 0, Math.PI * 2, true);
+    g.fill('evenodd');
+  },
+  // Over the ring: light and shade raising it, and twelve beads.
+  relief(g, r, foil) {
+    const rel = g.createLinearGradient(-r, -r, r, r);
+    rel.addColorStop(0, 'rgba(255,255,255,0.4)'); rel.addColorStop(0.5, 'rgba(255,255,255,0)'); rel.addColorStop(1, 'rgba(0,0,0,0.45)');
+    BlockerArt.ring(g, r, rel);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2, x = Math.cos(a) * r * 0.83, y = Math.sin(a) * r * 0.83;
+      g.fillStyle = 'rgba(0,0,0,0.35)';
+      g.beginPath(); g.arc(x + r * 0.015, y + r * 0.02, r * 0.06, 0, Math.PI * 2); g.fill();
+      g.fillStyle = mixHex(foil, '#ffffff', 0.4);
+      g.beginPath(); g.arc(x, y, r * 0.055, 0, Math.PI * 2); g.fill();
+    }
+  },
+  // The glass, radius `gr`: bright sky above, dark ground below, the
+  // horizon bowed by the chrome, all in the deck's own sky colours.
+  glass(g, gr, sky) {
+    g.save();
+    g.beginPath(); g.arc(0, 0, gr, 0, Math.PI * 2); g.clip();
+    const hz = gr * 0.06;
+    const up = g.createLinearGradient(0, -gr, 0, hz);
+    up.addColorStop(0, mixHex(sky[2], '#ffffff', 0.9));
+    up.addColorStop(0.6, mixHex(sky[2], '#ffffff', 0.62));
+    up.addColorStop(1, mixHex(sky[2], '#ffffff', 0.4));
+    g.fillStyle = up; g.fillRect(-gr, -gr, gr * 2, gr * 2);
+    g.fillStyle = 'rgba(255,255,255,0.9)';
+    for (const [x, y, s] of [[0.32, -0.62, 0.035], [0.55, -0.3, 0.025], [0.12, -0.32, 0.02], [0.62, -0.58, 0.02]]) { g.beginPath(); g.arc(gr * x, gr * y, gr * s, 0, Math.PI * 2); g.fill(); }
+    g.beginPath(); g.moveTo(-gr, hz + gr * 0.3); g.quadraticCurveTo(0, hz - gr * 0.08, gr, hz + gr * 0.3); g.lineTo(gr, gr); g.lineTo(-gr, gr); g.closePath();
+    const dn = g.createLinearGradient(0, hz, 0, gr);
+    dn.addColorStop(0, mixHex(sky[0], '#000000', 0.35));
+    dn.addColorStop(0.55, mixHex(sky[1], '#000000', 0.2));
+    dn.addColorStop(1, mixHex(sky[2], '#ffffff', 0.35));
+    g.fillStyle = dn; g.fill();
+    const band = g.createLinearGradient(0, hz - gr * 0.1, 0, hz + gr * 0.12);
+    band.addColorStop(0, 'rgba(255,255,255,0)'); band.addColorStop(0.55, 'rgba(255,255,255,0.55)'); band.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = band; g.fillRect(-gr, hz - gr * 0.1, gr * 2, gr * 0.22);
+    const v = g.createRadialGradient(-gr * 0.2, -gr * 0.25, gr * 0.5, 0, 0, gr * 1.05);
+    v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.42)');
+    g.fillStyle = v; g.fillRect(-gr, -gr, gr * 2, gr * 2);
+    g.restore();
+  },
+  // A soft bar of light sweeping over the glass (k 0..1 as it crosses).
+  sweep(g, k, gr, a = 0.75) {
+    const u = (k * 2 - 1) * gr * 1.3;
+    g.save();
+    g.globalAlpha *= Math.sin(k * Math.PI) * a;
+    g.beginPath(); g.arc(0, 0, gr, 0, Math.PI * 2);
+    g.rotate(Math.PI / 4); // the bar runs corner to corner; the glass, being round, stays put
+    const lg = g.createLinearGradient(u - gr * 0.16, 0, u + gr * 0.16, 0);
+    lg.addColorStop(0, 'rgba(255,255,255,0)'); lg.addColorStop(0.5, 'rgba(255,255,255,1)'); lg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = lg; g.fill();
+    g.restore();
+  },
+};
+
 // The still parts of special orbs and blockers, painted once into sprites
 // rather than every frame (gradients and text are the costly canvas calls on
 // phones). Board units, centred on 0,0, orb radius R. Game draws the moving
 // parts (glints, swirls, brew, rings) live. `arg` follows ':' in the sprite
-// key, e.g. 'timer:5u'.
+// key, e.g. 'blight:3.6'.
 const OVERLAYS = {
-  veil(g, R) {
-    const grad = g.createRadialGradient(-R * 0.3, -R * 0.35, R * 0.1, 0, 0, R);
-    grad.addColorStop(0, '#f2ecff');
-    grad.addColorStop(0.6, '#9b92b8');
-    grad.addColorStop(1, '#4b4466');
-    g.fillStyle = grad;
-    g.beginPath(); g.arc(0, 0, R * 0.95, 0, Math.PI * 2); g.fill();
+  // Veiled orb: a dark smoke-glass ball. The coloured smoke in it, the stars
+  // and the lifting are drawn live (Game.drawVeil); this is the glass...
+  veilGlass(g, R) { Lacquer.sphere(g, 0, 0, R * 0.9, R * 0.9, '#1d2234'); },
+  // ...and its cool rim light and highlight, laid over the smoke.
+  veilTop(g, R) {
+    Lacquer.rimLight(g, 0, 0, R * 0.9, R * 0.9, '#cfd8ff', 0.85);
+    Lacquer.gloss(g, 0, 0, R * 0.9, 0.92);
   },
-  veilMark(g, R) {
-    g.fillStyle = 'rgba(60,40,100,0.85)';
-    g.font = `900 ${R}px Nunito, system-ui, sans-serif`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('?', 0, R * 0.08);
+  // A puff of the veil's smoke, radius PUFF_R: arg is the orb colour it takes,
+  // or 'w' for a pale wisp.
+  puff(g, R, arg, theme) {
+    const c = arg === 'w' ? null : theme.orbs[+arg].fill, pr = R * PUFF_R;
+    const gr = g.createRadialGradient(0, 0, 0, 0, 0, pr);
+    if (c) { gr.addColorStop(0, Lacquer.rgba(c, 0.8)); gr.addColorStop(0.5, Lacquer.rgba(c, 0.38)); gr.addColorStop(1, Lacquer.rgba(c, 0)); }
+    else { gr.addColorStop(0, 'rgba(235,240,255,0.22)'); gr.addColorStop(1, 'rgba(235,240,255,0)'); }
+    g.fillStyle = gr;
+    g.beginPath(); g.arc(0, 0, pr, 0, Math.PI * 2); g.fill();
   },
-  // A silvered lunar disc with a crescent (the glint is drawn live).
-  mirror(g, R) {
-    const grad = g.createRadialGradient(-R * 0.3, -R * 0.35, R * 0.1, 0, 0, R);
-    grad.addColorStop(0, '#ffffff');
-    grad.addColorStop(0.5, '#c9d6ea');
-    grad.addColorStop(1, '#5d6b8a');
-    g.fillStyle = grad;
-    g.beginPath(); g.arc(0, 0, R * 0.95, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = '#f4f8ff'; g.lineWidth = 2.2;
-    g.stroke();
-    g.fillStyle = 'rgba(40,50,90,0.55)';
-    g.beginPath(); g.arc(R * 0.08, 0, R * 0.5, 0, Math.PI * 2); g.arc(R * 0.28, -R * 0.08, R * 0.44, 0, Math.PI * 2, true); g.fill('evenodd');
+  // Lunar mirror (BlockerArt): the frame's dark ground and flat foil ring,
+  // and the chrome glass holding the deck's sky. Game draws the foil's glint,
+  // the sweep of light and a bounce's flash over them, then mirrorTop: the
+  // frame's relief and beads, the glass's rim and shine.
+  mirror(g, R, arg, theme) {
+    const r = R * 0.9;
+    g.fillStyle = mixHex(theme.ui.foil, '#000000', 0.5);
+    g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill();
+    BlockerArt.ring(g, r, theme.ui.foil);
+    BlockerArt.glass(g, r * BlockerArt.GLASS, theme.sky);
   },
-  // Nightshade: a dark berry with leaves and a skull.
-  shade(g, R) {
-    const grad = g.createRadialGradient(-R * 0.3, -R * 0.3, R * 0.1, 0, 0, R);
-    grad.addColorStop(0, '#b07cff');
-    grad.addColorStop(0.55, '#4a1d8f');
-    grad.addColorStop(1, '#14052e');
-    g.fillStyle = grad;
-    g.beginPath(); g.arc(0, 0, R * 0.92, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#3fae5a';
-    for (const a of [-2.2, -1.6, -1.0]) {
-      g.save(); g.rotate(a + Math.PI / 2);
-      g.beginPath(); g.ellipse(0, -R * 0.78, R * 0.16, R * 0.38, 0, 0, Math.PI * 2); g.fill();
-      g.restore();
-    }
-    g.fillStyle = 'rgba(255,255,255,0.35)';
-    g.beginPath(); g.arc(-R * 0.3, -R * 0.25, R * 0.18, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#e9d6ff';
-    g.font = `700 ${R * 0.8}px Nunito, system-ui, sans-serif`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('☠︎', 0, R * 0.12);
+  mirrorTop(g, R, arg, theme) {
+    const r = R * 0.9, gr = r * BlockerArt.GLASS;
+    BlockerArt.relief(g, r, theme.ui.foil);
+    g.strokeStyle = mixHex(theme.ui.foil, '#000000', 0.55); g.lineWidth = r * 0.04;
+    g.beginPath(); g.arc(0, 0, gr, 0, Math.PI * 2); g.stroke();
+    Lacquer.gloss(g, 0, 0, gr, 0.95);
   },
-  // Nightshade in flower (walled in, about to bloom): the berry, with a
-  // five-petalled violet flower opening on top in place of its leaves.
-  shadeFlower(g, R) {
-    const grad = g.createRadialGradient(-R * 0.3, -R * 0.3, R * 0.1, 0, 0, R);
-    grad.addColorStop(0, '#b07cff');
-    grad.addColorStop(0.55, '#4a1d8f');
-    grad.addColorStop(1, '#14052e');
-    g.fillStyle = grad;
-    g.beginPath(); g.arc(0, 0, R * 0.92, 0, Math.PI * 2); g.fill();
-    g.fillStyle = 'rgba(255,255,255,0.35)';
-    g.beginPath(); g.arc(-R * 0.3, -R * 0.1, R * 0.16, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#e9d6ff';
-    g.font = `700 ${R * 0.62}px Nunito, system-ui, sans-serif`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('☠︎', 0, R * 0.36);
-    // The flower, on a short green collar.
-    const fy = -R * 0.42;
-    g.fillStyle = '#3fae5a';
-    for (const a of [-0.5, 0.5]) {
-      g.save(); g.translate(0, fy + R * 0.18); g.rotate(a);
-      g.beginPath(); g.ellipse(0, R * 0.1, R * 0.12, R * 0.3, 0, 0, Math.PI * 2); g.fill();
-      g.restore();
-    }
-    g.strokeStyle = '#2a0a4f'; g.lineWidth = 1.6;
-    for (let i = 0; i < 5; i++) {
-      g.save(); g.translate(0, fy); g.rotate((i / 5) * Math.PI * 2);
-      const pg = g.createLinearGradient(0, 0, 0, -R * 0.5);
-      pg.addColorStop(0, '#7a2fd0'); pg.addColorStop(1, '#f0a6ff');
-      g.fillStyle = pg;
-      g.beginPath(); g.ellipse(0, -R * 0.27, R * 0.17, R * 0.27, 0, 0, Math.PI * 2); g.fill(); g.stroke();
-      g.restore();
-    }
-    g.fillStyle = '#ffe066';
-    g.beginPath(); g.arc(0, fy, R * 0.12, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = '#a0701a'; g.lineWidth = 1; g.stroke();
+  // Nightshade (BlockerArt): a tarot seal in violet lacquer, its sprig
+  // engraved in the deck's foil. In flower (walled in, about to bloom) its
+  // berries are gone: the flower opening on it (shadeBloom) and the rays
+  // fanning behind it (shadeRays) turn, so they are sprites of their own.
+  // Game draws the foil's glint over the seal, then shadeTop: the light on
+  // its edge and its shine.
+  shade(g, R, arg, theme) {
+    const r = R * 0.9;
+    Lacquer.sphere(g, 0, 0, r, r, BlockerArt.SHADE.dome);
+    BlockerArt.sprig(g, r, theme.ui.foil, false);
   },
-  // Cauldron: the iron pot under the brew, then its rim and fill count above it.
-  cauldron(g, R) {
-    g.fillStyle = '#1d1a26';
-    g.beginPath(); g.arc(0, R * 0.1, R * 0.88, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = '#6c6680'; g.lineWidth = 2; g.stroke();
+  shadeFlower(g, R, arg, theme) {
+    const r = R * 0.9;
+    Lacquer.sphere(g, 0, 0, r, r, BlockerArt.SHADE.dome);
+    BlockerArt.sprig(g, r, theme.ui.foil, true);
   },
-  cauldronTop(g, R, charge) {
-    g.fillStyle = '#2a2633';
-    g.fillRect(-R * 0.95, -R * 0.6, R * 1.9, R * 0.28);
-    g.fillStyle = '#ffffff';
-    g.font = `800 ${R * 0.55}px Nunito, system-ui, sans-serif`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(`${charge}/${CAULDRON_FULL}`, 0, R * 0.42);
+  shadeTop(g, R) {
+    const r = R * 0.9;
+    Lacquer.rimLight(g, 0, 0, r, r, BlockerArt.SHADE.rim, 0.9);
+    Lacquer.gloss(g, 0, 0, r, 0.88);
   },
+  shadeRays(g, R, arg, theme) { BlockerArt.rays(g, R * 0.9, theme.ui.foil); },
+  shadeBloom(g, R, arg, theme) { BlockerArt.flower(g, R * 0.9 * 0.42, theme.ui.foil); },
+  // Cauldron (BlockerArt): the iron pot, `arg` pops in (3: boiling over),
+  // and the green glow over its mouth once it has begun to fill (centred
+  // on the mouth, as it reaches past the pot's sprite).
+  cauldron(g, R, arg, theme) { BlockerArt.cauldron(g, R * 0.9, theme, Number(arg) || 0); },
+  brewGlow(g, R) { Lacquer.glow(g, 0, 0, R * 0.9 * 0.2, R * 0.9 * 1.25, BlockerArt.BREW, 1); },
   // Bramble ring over a thorn-locked orb (each orb draws it at its own angle).
-  thorns(g, R) {
-    g.strokeStyle = '#2b4a1c';
-    g.lineWidth = 4.5;
-    g.beginPath(); g.arc(0, 0, R * 0.86, 0, Math.PI * 2); g.stroke();
-    g.strokeStyle = '#8fd16a';
-    g.lineWidth = 2;
-    g.beginPath(); g.arc(0, 0, R * 0.86, 0, Math.PI * 2); g.stroke();
-    g.fillStyle = '#b7f08a';
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2;
-      const cx = Math.cos(a) * R * 0.86, cy = Math.sin(a) * R * 0.86;
-      g.beginPath();
-      g.moveTo(cx + Math.cos(a) * R * 0.32, cy + Math.sin(a) * R * 0.32);
-      g.lineTo(cx + Math.cos(a + 1.6) * R * 0.13, cy + Math.sin(a + 1.6) * R * 0.13);
-      g.lineTo(cx + Math.cos(a - 1.6) * R * 0.13, cy + Math.sin(a - 1.6) * R * 0.13);
-      g.fill();
-    }
-    // A cross-strand so it reads as locked, not just ringed.
-    g.strokeStyle = 'rgba(43,74,28,0.85)';
-    g.lineWidth = 2.5;
-    g.beginPath(); g.moveTo(-R * 0.6, -R * 0.6); g.quadraticCurveTo(0, -R * 0.1, R * 0.6, R * 0.6); g.stroke();
-  },
+  // Thorn lock: the bramble wreath on the orb's edge. arg 0-2 turns it, so
+  // locks side by side don't match.
+  thorns(g, R, arg, theme) { Bramble.wreath(g, R * 0.9, theme, [0, 2.2, 4.1][+arg || 0]); },
+  // Crystal shell, by hits left (arg 2 or 1). Its glint twinkles live.
+  crystal(g, R, arg, theme) { Shell.draw(g, R * 0.9, theme, +arg || 1); },
   // Rainbow halo over a shifting orb (spun live).
   shift(g, R) {
     g.lineWidth = 3;
@@ -222,18 +598,34 @@ const OVERLAYS = {
     g.beginPath(); g.arc(x, y, r - R * 0.13, 0, Math.PI * 2); g.stroke();
     inkText(g, glyph, x, y + R * 0.03, R * 0.6, theme.ui.foil);
   },
-  // Hourglass badge: casts left (arg '5', or '2u' when urgent). The ring is live.
-  timer(g, R, arg, theme) {
-    const urgent = arg.endsWith('u');
-    g.fillStyle = theme.ui.card;
-    g.strokeStyle = urgent ? theme.ui.seal : theme.ui.foil;
-    g.lineWidth = R * 0.06;
-    g.beginPath(); g.arc(R * 0.55, R * 0.55, R * 0.42, 0, Math.PI * 2); g.fill(); g.stroke();
-    g.fillStyle = urgent ? '#ff8a8a' : theme.ui.foil;
-    g.font = `900 ${R * 0.55}px Nunito, system-ui, sans-serif`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(String(parseInt(arg, 10)), R * 0.55, R * 0.58);
-    inkText(g, '⏳', -R * 0.5, -R * 0.55, R * 0.5, theme.ui.foil);
+  // Hex orbs: the lids, lashes and shine around the eye, open by arg
+  // sixteenths ('16' wide open, '12' the cursed orb's glare; a blink passes
+  // through the rest). The orb itself is drawn live, turned toward the
+  // launcher (Game.drawEye).
+  lids(g, R, arg, theme) {
+    Eye.lids(g, theme, R * 0.9, Number(arg) / 16);
+  },
+  // Hourglass orbs: the stone that has taken the orb so far, with its spores,
+  // shine and tablet (arg 'colour.casts', e.g. '3.6'). Drawn over the orb.
+  blight(g, R, arg, theme) {
+    const [color, left] = arg.split('.').map(Number);
+    Blight.paint(g, theme, left, Infinity, R * 0.9, Blight.art(g, theme, color, R));
+  },
+  // The blight's parts that never change, for the moments its stone spreads
+  // and it is drawn live: the stone over the whole orb, an orb's glyph as
+  // the stone keeps it (arg colour), the shine, and the tablet's face (arg
+  // 'u' when the count is urgent).
+  stoneSkin(g, R, arg, theme) {
+    Blight.skin(g, theme, R * 0.9);
+  },
+  paleGlyph(g, R, color, theme) {
+    Blight.paleGlyph(g, theme, Number(color), R);
+  },
+  blightShine(g, R, arg, theme) {
+    Blight.shine(g, theme, R * 0.9);
+  },
+  blightPlate(g, R, arg, theme) {
+    Blight.plate(g, theme, R * 0.9, arg === 'u');
   },
 };
 
@@ -266,7 +658,7 @@ const Sprites = {
 
   build(theme, key) {
     const r = this.px;
-    const pad = Math.ceil(r * 0.25);
+    const pad = Math.ceil(r * (WIDE_SPRITES.has(key.split(':')[0]) ? 0.34 : 0.25));
     const size = (r + pad) * 2;
     const cv = document.createElement('canvas');
     cv.width = cv.height = size;
@@ -753,5 +1145,206 @@ const Sky = {
       }
     }
     g.globalAlpha = 1;
+  },
+};
+
+// ---------- Hex and hourglass orbs ----------
+// A hex orb is an eye: the orb seen between lids of the deck's dark lacquer,
+// lined and lashed in its foil. Game.drawEye turns the orb to look at the
+// launcher and blinks it. `r` is the orb's radius; `open` 1 is wide open.
+const Eye = {
+  CURSED: 0.75, // the cursed orb glares, its lids part shut
+  almond(g, r, open, fresh = true) {
+    const top = r * 1.22 * open, bot = r * 1.1 * open;
+    if (fresh) g.beginPath();
+    g.moveTo(-r * 1.02, 0); g.quadraticCurveTo(0, -top, r * 1.02, 0); g.quadraticCurveTo(0, bot, -r * 1.02, 0); g.closePath();
+  },
+  // Everything but the orb, centred on 0,0: the upper lid's shadow on the
+  // eye, the lids, their lines and lashes, and the sphere's shine.
+  lids(g, theme, r, open) {
+    const L = Lacquer, P = L.pal(theme), lid = L.mix(theme.ui.card2, P.seal, 0.4);
+    const top = r * 1.22 * open, bot = r * 1.1 * open;
+    g.save();
+    g.beginPath(); g.arc(0, 0, r, 0, L.TAU); g.clip();
+    Eye.almond(g, r, open); g.clip();
+    const sh = g.createLinearGradient(0, -top * 0.5, 0, 0);
+    sh.addColorStop(0, L.rgba(P.jet, 0.5)); sh.addColorStop(1, L.rgba(P.jet, 0));
+    g.fillStyle = sh; g.fillRect(-r, -r, r * 2, r);
+    g.restore();
+    g.save();
+    g.beginPath(); g.arc(0, 0, r, 0, L.TAU); Eye.almond(g, r, open, false); g.clip('evenodd');
+    L.sphere(g, 0, 0, r, r, lid);
+    g.restore();
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    const upper = () => { g.beginPath(); g.moveTo(-r, 0); g.quadraticCurveTo(0, -top, r, 0); };
+    const lower = () => { g.beginPath(); g.moveTo(-r, 0); g.quadraticCurveTo(0, bot, r, 0); };
+    g.strokeStyle = L.rgba(P.jet, 0.95); g.lineWidth = r * 0.12; upper(); g.stroke();
+    g.strokeStyle = P.foil; g.lineWidth = r * 0.05; upper(); g.stroke();
+    g.strokeStyle = L.rgba(P.jet, 0.9); g.lineWidth = r * 0.08; lower(); g.stroke();
+    g.strokeStyle = L.rgba(P.foil, 0.8); g.lineWidth = r * 0.03; lower(); g.stroke();
+    // Five lashes fanning up from the upper lid, four shorter ones down.
+    g.strokeStyle = P.foil; g.lineWidth = r * 0.05;
+    for (let i = 0; i < 5; i++) {
+      const u = 0.2 + i * 0.15, x = (u * 2 - 1) * r, y = -2 * u * (1 - u) * top - 0.02 * r - r * 0.05;
+      const a = -Math.PI / 2 + (u - 0.5) * 1.6;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * r * 0.18, y + Math.sin(a) * r * 0.18); g.stroke();
+    }
+    g.lineWidth = r * 0.042;
+    for (let i = 0; i < 4; i++) {
+      const u = 0.26 + i * 0.16, x = (u * 2 - 1) * r, y = 2 * u * (1 - u) * bot + 0.02 * r + r * 0.035;
+      const a = Math.PI / 2 - (u - 0.5) * 1.5;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * r * 0.13, y + Math.sin(a) * r * 0.13); g.stroke();
+    }
+    L.rimLight(g, 0, 0, r, r, lid, 0.7);
+    L.gloss(g, 0, 0, r, 0.85);
+  },
+  // How open an eye is, in sixteenths, as its lids are cached: wide open or
+  // the cursed orb's glare, closing as it blinks.
+  level(cursed, blink) {
+    return Math.max(2, Math.round((cursed ? Eye.CURSED : 1) * (1 - 0.85 * blink) * 16));
+  },
+  // How shut the eye is at time t, 0 to 1: a quick blink every few seconds.
+  blink(t, seed) {
+    const k = (((t * 0.3 + seed) % 1) + 1) % 1;
+    return k < 0.05 ? Math.sin((k / 0.05) * Math.PI) : 0;
+  },
+};
+
+// An hourglass orb is consumed by stone a step each cast: lichen-like patches
+// spreading from low on the right, spores landing ahead of them. Where the
+// stone has the glyph it stays, pale in the orb's own colour, so the orb can
+// still be matched; the count is carved on a stone tablet. `left` is casts to
+// go, `since` seconds since the last tick (the stone spreads over 0.4 s).
+const Blight = {
+  SEED: [0.66, 0.64],
+  TICK: 0.4,
+  // The patches, in orb radii: each starts growing at p0 (how far consumed).
+  PATCHES: (() => {
+    let s = 11;
+    const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    const out = [{ x: 0.66, y: 0.64, r: 0.42 }];
+    for (let i = 0; i < 34; i++) { const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * 1.02; out.push({ x: Math.cos(a) * d, y: Math.sin(a) * d, r: 0.2 + rnd() * 0.16 }); }
+    out.forEach(b => { b.d = Math.hypot(b.x - 0.66, b.y - 0.64); });
+    const far = Math.max(...out.map(b => b.d));
+    out.forEach(b => { b.p0 = (b.d / far) * 0.98; });
+    return out;
+  })(),
+  // Specks in the stone, fixed so they never crawl.
+  SPECKS: Array.from({ length: 30 }, (_, i) => { const a = i * 2.39996, d = Math.sqrt((i * 0.618034) % 1) * 0.97; return [Math.cos(a) * d, Math.sin(a) * d, i % 3]; }),
+  ease: k => k * k * (3 - 2 * k),
+  // How far it is consumed, 0 to 1, easing in over the tick.
+  progress(left, since) {
+    const n = HOURGLASS_CASTS, gone = n - left;
+    return left < n && since < Blight.TICK ? (gone - 1 + Blight.ease(since / Blight.TICK)) / n : gone / n;
+  },
+  // How much shows as stone: 72% at one cast left, so the colour still reads.
+  vis: p => (p <= 7 / 8 ? (0.72 * p) / (7 / 8) : 0.72 + (p - 7 / 8) * 8 * 0.28),
+  // The patches grown so far, at radius r.
+  grown(left, since, r) {
+    const v = Blight.vis(Blight.progress(left, since));
+    const live = [];
+    for (const b of Blight.PATCHES) {
+      const rr = b.r * r * Blight.ease(Math.max(0, Math.min(1, (v - b.p0) / 0.2)));
+      if (rr > r * 0.03) live.push({ x: b.x * r, y: b.y * r, rr });
+    }
+    if (v > 0.74) live.push({ x: Blight.SEED[0] * 0.4 * r, y: Blight.SEED[1] * 0.4 * r, rr: r * 1.6 * Blight.ease((v - 0.74) / 0.26) });
+    return { v, live };
+  },
+  union(g, live, grow) {
+    g.beginPath();
+    for (const b of live) { g.moveTo(b.x + b.rr + grow, b.y); g.arc(b.x, b.y, b.rr + grow, 0, Math.PI * 2); }
+  },
+  // The stone, its glyph and spores, the shine and the tablet, over the orb.
+  // `art` paints the parts that never change (Blight.art): straight onto a
+  // sprite, or from sprites of their own while the stone spreads.
+  paint(g, theme, left, since, r, art) {
+    const L = Lacquer, P = L.pal(theme), stone = theme.stone.fill, { v, live } = Blight.grown(left, since, r);
+    if (live.length) {
+      g.save();
+      g.beginPath(); g.arc(0, 0, r, 0, L.TAU); g.clip();
+      g.fillStyle = L.rgba(P.jet, 0.92); Blight.union(g, live, r * 0.065); g.fill();
+      g.fillStyle = L.mix(stone, '#ffffff', 0.45); Blight.union(g, live, r * 0.025); g.fill();
+      g.save(); Blight.union(g, live, 0); g.clip(); art.skin(); art.glyph(); g.restore();
+      // Spores: the next patches, starting as specks just ahead of the stone.
+      for (const b of Blight.PATCHES) {
+        const ahead = b.p0 - v;
+        if (ahead <= 0 || ahead > 0.14) continue;
+        const sr = r * 0.075 * (1 - ahead / 0.14) + r * 0.02;
+        g.fillStyle = L.rgba(P.jet, 0.9); g.beginPath(); g.arc(b.x * r, b.y * r, sr + r * 0.03, 0, L.TAU); g.fill();
+        g.fillStyle = L.mix(stone, '#ffffff', 0.2); g.beginPath(); g.arc(b.x * r, b.y * r, sr, 0, L.TAU); g.fill();
+      }
+      g.restore();
+    }
+    art.shine();
+    if (left > 0) { art.plate(left <= 2); Blight.count(g, theme, left, since, r); }
+  },
+  // Painters for the parts that never change, straight onto `g`. `R` is
+  // GRID.R, as the orbs' glyphs are sized.
+  art(g, theme, color, R) {
+    const r = R * 0.9;
+    return {
+      skin: () => Blight.skin(g, theme, r), glyph: () => Blight.paleGlyph(g, theme, color, R),
+      shine: () => Blight.shine(g, theme, r), plate: urgent => Blight.plate(g, theme, r, urgent),
+    };
+  },
+  // The stone's rim light and the sphere's shine, over all of it.
+  shine(g, theme, r) {
+    Lacquer.rimLight(g, 0, 0, r, r, theme.stone.fill, 0.3);
+    Lacquer.gloss(g, 0, 0, r, 0.9);
+  },
+  // With two casts or fewer, the spreading edge glows in the deck's danger
+  // colour, throbbing (drawn live, between the orb and the stone).
+  glow(g, theme, left, since, r, t) {
+    const { live } = Blight.grown(left, since, r);
+    if (!live.length) return;
+    g.save();
+    g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.clip();
+    g.globalAlpha *= 0.65 * (0.5 + 0.5 * Math.sin(t * 8));
+    g.fillStyle = theme.ui.danger;
+    Blight.union(g, live, r * 0.14); g.fill();
+    g.restore();
+  },
+  // The tablet the count is carved on, low on the left: stone, ringed in
+  // foil, or in danger red at two casts or fewer.
+  plate(g, theme, r, urgent) {
+    const L = Lacquer, P = L.pal(theme), x = -r * 0.6, y = r * 0.6, tr = r * 0.42;
+    g.fillStyle = P.jet; g.beginPath(); g.arc(x, y, tr + r * 0.06, 0, L.TAU); g.fill();
+    L.sphere(g, x, y, tr, tr, theme.stone.fill);
+    g.strokeStyle = urgent ? theme.ui.danger : P.foil; g.lineWidth = r * 0.07; g.beginPath(); g.arc(x, y, tr, 0, L.TAU); g.stroke();
+  },
+  // The count on the tablet. On a tick the old count folds away and the new
+  // one unfolds.
+  count(g, theme, left, since, r) {
+    const P = Lacquer.pal(theme), x = -r * 0.6, y = r * 0.61, px = r * 0.5, k = Math.max(0, Math.min(1, since / 0.35));
+    const ink = left <= 2 ? Lacquer.mix(theme.ui.danger, '#ffffff', 0.25) : P.foil;
+    if (k < 0.5) Blight.numeral(g, left + 1, x, y, px, ink, P.jet, 1 - k * 2);
+    else Blight.numeral(g, left, x, y, px, ink, P.jet, k * 2 - 1);
+  },
+  numeral(g, n, x, y, px, color, jet, sy) {
+    g.save();
+    g.translate(x, y); g.scale(1, Math.max(0.001, sy));
+    g.font = `900 ${px.toFixed(2)}px Nunito, system-ui, sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineJoin = 'round'; g.strokeStyle = Lacquer.rgba(jet, 0.9); g.lineWidth = px * 0.2;
+    g.strokeText(String(n), 0, px * 0.05);
+    g.fillStyle = color; g.fillText(String(n), 0, px * 0.05);
+    g.restore();
+  },
+  // The stone's lacquer and specks, over the whole orb.
+  skin(g, theme, r) {
+    const stone = theme.stone.fill, light = Lacquer.rgba(mixHex(stone, '#ffffff', 0.35), 0.5), dark = Lacquer.rgba(mixHex(stone, '#000000', 0.4), 0.55);
+    Lacquer.sphere(g, 0, 0, r, r, stone);
+    for (const [x, y, k] of Blight.SPECKS) { g.fillStyle = k ? light : dark; g.beginPath(); g.arc(x * r, y * r, r * (k ? 0.025 : 0.035), 0, Math.PI * 2); g.fill(); }
+  },
+  // The orb's glyph as the stone keeps it: pale, in the orb's own colour,
+  // outlined in ink. `R` is GRID.R, as the orbs' glyphs are sized.
+  paleGlyph(g, theme, color, R) {
+    const o = theme.orbs[color], jet = jetOf(theme);
+    if (!o) return;
+    if (theme.emoji) { inkText(g, o.glyph, 0, R * 0.04, R * 0.9, jet, { light: mixHex(o.fill, '#ffffff', 0.62) }); return; }
+    g.font = `bold ${R}px ${SYMBOL_FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineJoin = 'round'; g.strokeStyle = jet; g.lineWidth = R * 0.16;
+    g.strokeText(o.glyph, 0, R * 0.05);
+    g.fillStyle = mixHex(o.fill, '#ffffff', 0.35); g.fillText(o.glyph, 0, R * 0.05);
   },
 };

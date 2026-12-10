@@ -8,6 +8,8 @@
 //   options: --level 140 --seed 54 --casts 12 --crf 24 --date 2027-05-20
 //   node tools/demo.js --lessons        record the README's lesson pictures
 //   node tools/demo.js --lessons aim    just these ones
+//   node tools/demo.js --still          the README's picture of a level, .github/media/play.webp
+//   options: --level 338 --seed 1 --aim 1.2 (radians, 1.57 straight up)
 //   --keep                              keep the frames, in the system's temp folder
 //
 // Needs ffmpeg with libaom-av1 for the encoding.
@@ -66,11 +68,13 @@ const FRAMES = path.join(os.tmpdir(), 'infinite-bubble-demo');
 const FPS = 30;
 const STEPS = 2; // game updates per frame: 60 Hz
 const FADE = 0.3; // seconds of the fireworks fading into the empty sky
-// --lessons, then any lesson ids: by default those in the README's How to Play.
-const README_LESSONS = ['aim', 'swap', 'bomb', 'comet', 'prism', 'mirror', 'shade', 'wander'];
+// --lessons, then any lesson ids: by default those in the README (How to Play
+// and Special orbs).
+const README_LESSONS = ['aim', 'swap', 'bomb', 'comet', 'prism', 'wander', 'crystal', 'locks', 'veil', 'timer', 'hex', 'cauldron', 'mirror', 'shade'];
 const LESSONS_ARG = process.argv.indexOf('--lessons');
 const LESSON_IDS = LESSONS_ARG < 0 ? null : process.argv.slice(LESSONS_ARG + 1).filter(a => /^[a-z]+$/.test(a));
 const LESSON_FADE = 0.4; // seconds of a lesson's end fading into its start
+const STILL = process.argv.includes('--still');
 
 // Installed before the game's scripts: the virtual clock and a seeded random.
 function virtualTime(seed) {
@@ -241,6 +245,34 @@ async function record(page) {
 
 const framePath = (dir, n) => path.join(dir, `${String(n).padStart(4, '0')}.png`);
 
+// The README's picture of a level: a player who has reached it, the orbs
+// arrived, the launcher aimed and its guide showing, as a 540-wide WebP.
+async function still(page) {
+  const step = () => page.evaluate(() => window.__demo.step(1000 / 60));
+  const hold = async sec => { for (let i = Math.round(sec * 60); i > 0; i--) await step(); };
+  await page.evaluate(n => {
+    const p = Store.addPlayer('Demo', 'leo');
+    p.unlocked = n;
+    for (let k = 1; k < n; k++) p.levels[k] = { stars: 3, score: 1000 };
+    p.powerups = { comet: 2, bomb: 3, prism: 1, crystal: 2 };
+    Object.assign(p.settings, { sound: false, music: false, hints: false });
+    for (const l of LESSONS) p.tips[l.id] = true;
+    Store.save();
+    selectPlayer(p);
+    Sprites.cache.clear(); // baked again with the webfonts in
+  }, LEVEL);
+  await hold(1);
+  await page.evaluate(n => { closeModal(); startCampaign(n); closeModal(); }, LEVEL);
+  await page.evaluate(setUp);
+  await hold(2.2);
+  await page.evaluate(a => { const g = App.game; g.aim.down = true; g.aim.valid = true; g.aim.angle = a; g.idleT = 0; }, Number(arg('aim', 1.2)));
+  await hold(0.5);
+  const png = path.join(FRAMES, 'still.png'), out = path.join(MEDIA, 'play.webp');
+  await page.screenshot({ path: png });
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', png, '-vf', 'scale=540:-1:flags=lanczos', '-c:v', 'libwebp', '-quality', '88', out], { stdio: 'inherit' });
+  console.log(`${path.relative(ROOT, out)}: level ${LEVEL}, ${(fs.statSync(out).size / 1e3).toFixed(0)} KB`);
+}
+
 // The lesson pictures: each lesson's window opened in turn, and its picture
 // recorded from LESSON_FADE seconds before the end of its loop for one loop
 // more. That first stretch is recorded twice, the scene at the same point
@@ -340,7 +372,8 @@ async function main() {
     await page.goto(`http://game.test/?date=${DATE}`); // Seasons.now() reads the day from the address
     await page.waitForFunction(() => typeof App !== 'undefined' && App.screen === 'playersScreen', null, { polling: 50 });
     await page.evaluate(() => document.fonts.ready);
-    if (LESSON_IDS) {
+    if (STILL) await still(page);
+    else if (LESSON_IDS) {
       const takes = await recordLessons(page);
       for (const take of takes) encode(take, path.join(MEDIA, 'lessons', `${take.id}.avif`));
     } else {
