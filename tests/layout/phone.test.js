@@ -289,6 +289,40 @@ test('the back button goes back inside the game: a window closes, a screen goes 
   }
 });
 
+test('a cursed orb keeps its eye in flight and lands as a new hex orb', async () => {
+  const { page, context, errors } = await openGame({ width: 393, height: 851, phone: true, unlocked: 91 });
+  try {
+    await page.evaluate(() => { for (const l of LESSONS) App.player.tips[l.id] = true; closeModal(); startCampaign(91); });
+    await toScreen(page, 'gameScreen');
+    await page.evaluate(() => { while (!document.getElementById('modal').hidden) closeModal(); App.game.dismissIntro(); });
+    await page.waitForFunction(() => App.game.phase === 'aim');
+    // Cursed, in a colour that can't make three where it lands.
+    const shot = await page.evaluate(() => {
+      const g = App.game;
+      for (let i = 0; i < 40; i++) {
+        const a = 0.3 + (i * (Math.PI - 0.6)) / 39, tr = g.board.trace(g.shooterX, g.shooterY, a, g.offsetY(), g.traceOpts('n'));
+        if (!tr.cell) continue;
+        const near = new Set(g.board.neighbors(...tr.cell).map(([r, c]) => g.board.get(r, c)?.color));
+        const color = [...g.presentColors()].find(k => !near.has(k));
+        if (color === undefined) continue;
+        g.current = { kind: 'n', color, cursed: true };
+        g.aim.angle = a;
+        g.fire();
+        return { cell: tr.cell, color, flying: g.proj.cursed };
+      }
+      return null;
+    });
+    assert.ok(shot, 'found a spot where the shot pops nothing');
+    assert.equal(shot.flying, true, 'the orb in flight is still cursed');
+    await page.waitForFunction(() => App.game.phase === 'aim' || App.game.phase === 'over');
+    const landed = await page.evaluate(([r, c]) => { const o = App.game.board.get(r, c); return o && { color: o.color, hex: !!o.hex }; }, shot.cell);
+    assert.deepEqual(landed, { color: shot.color, hex: true }, 'where it landed, it is a hex orb');
+    assert.deepEqual(errors, [], 'script errors on the page');
+  } finally {
+    await context.close();
+  }
+});
+
 test('banking a powerup brings up the orb pictured in the next slot', async () => {
   const { page, context, errors } = await openGame({ width: 393, height: 851, phone: true });
   try {

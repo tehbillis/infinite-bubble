@@ -68,9 +68,10 @@ const Solver = {
 
   // Play one shot for real, with the same obstacle rules as the game.
   // `bonus` counts hourglass orbs freed in time (each worth extra casts).
-  resolve(board, cell, color) {
+  // A cursed shot lands as a hex orb (and stays one unless it pops).
+  resolve(board, cell, color, cursed = false) {
     const [r, c] = cell;
-    board.set(r, c, { color, kind: 'n' });
+    board.set(r, c, cursed ? { color, kind: 'n', hex: true } : { color, kind: 'n' });
     const contact = board.contact(cell);
     const g = board.group(r, c);
     let popped = 0, spirits = 0, same = 0, bonus = 0;
@@ -101,6 +102,7 @@ const Solver = {
     let used = 0, score = 0, combo = 0, since = 0, credit = 0;
     let cur = this.pickColor(board, level, rng, this.offsetFor(board, level));
     let next = this.pickColor(board, level, rng, this.offsetFor(board, level));
+    let cursed = false, nextCursed = false; // hexed (see Game.curse): the curse goes where the orb goes
     const goal = () => (level.objective === 'rescue' ? board.count(o => o.kind === 'spirit') === 0 : board.isEmpty());
     const done = won => ({ won, used: Math.max(1, used - credit), score, left: board.count() });
     const list = [];
@@ -127,19 +129,27 @@ const Solver = {
       options.sort((x, y) => y.value - x.value);
       const slice = Math.max(1, Math.ceil(options.length * (1 - skill) * 0.5));
       const choice = options[Math.floor(rng() * slice)];
-      if (choice.swap) [cur, next] = [next, cur];
-      const res = this.resolve(board, choice.cell, cur);
+      if (choice.swap) { [cur, next] = [next, cur]; [cursed, nextCursed] = [nextCursed, cursed]; }
+      const res = this.resolve(board, choice.cell, cur, cursed);
       used++;
       if (hourglass) credit += res.bonus * HOURGLASS_BONUS;
       combo = res.popped ? combo + 1 : 0;
       score += Math.round(Scoring.cast(res.popped, res.dropped) * Scoring.combo(combo) + res.spirits * Scoring.SPIRIT);
       cur = next;
+      cursed = nextCursed;
       const present = new Set(board.cells().filter(([, , o]) => o.color >= 0).map(([, , o]) => o.color));
       const eoc = board.endOfCast(rng, level.palette.filter(k => present.has(k)));
       if (eoc.loose.length) { board.remove(eoc.loose); board.trim(); } // shaken loose by a wanderer: no hourglass casts, as in the game
-      if (res.hexed) cur = U.pick(rng, level.palette);
       next = this.pickColor(board, level, rng, this.offsetFor(board, level));
-      if (present.size && !present.has(cur)) cur = this.pickColor(board, level, rng, this.offsetFor(board, level));
+      nextCursed = false;
+      // An orb whose colour has left the sky is swapped for a fresh one, as in the game (curse and all).
+      if (present.size && !present.has(cur)) { cur = this.pickColor(board, level, rng, this.offsetFor(board, level)); cursed = false; }
+      // Hexed: the next orb turns a colour in the sky, other than its own, and is cursed.
+      if (res.hexed) {
+        const pool = present.size ? [...present] : level.palette, others = pool.filter(k => k !== cur);
+        cur = U.pick(rng, others.length ? others : pool);
+        cursed = true;
+      }
       since++;
       if (level.descendEvery && since >= level.descendEvery && !goal()) {
         since = 0;

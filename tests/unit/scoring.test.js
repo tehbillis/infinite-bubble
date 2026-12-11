@@ -46,3 +46,21 @@ test('a fully helpful level offers colours from the lowest rows, which the playe
 test('with the sky empty, the colour falls back to the palette', () => {
   assert.equal(Solver.pickColor(new Board(0), { palette: [3, 6], helpfulness: 0.5 }, U.rng(1), 0), 3);
 });
+
+test('a cursed shot lands as a hex orb, unless it pops, and touching a hex orb without a pop curses the next', () => {
+  const board = new Board(0);
+  board.set(0, 0, { kind: 'n', color: 1, hex: true });
+  board.set(0, 1, orb(2));
+  board.set(0, 2, orb(2));
+  // Beside the hex orb, no pop: it stays, a hex orb itself, and the next shot is hexed.
+  const stays = Solver.resolve(board, [1, 0], 3, true);
+  assert.equal(board.get(1, 0).hex, true, 'the cursed shot is a hex orb where it lands');
+  assert.equal(stays.hexed, true);
+  // Making three: it pops like any orb, curse and all.
+  const pops = Solver.resolve(board, [0, 3], 2, true);
+  assert.equal(pops.popped, 3);
+  assert.equal(board.get(0, 3), null);
+  // An ordinary shot is no hex orb.
+  Solver.resolve(board, [1, 3], 0);
+  assert.ok(!board.get(1, 3)?.hex);
+});
