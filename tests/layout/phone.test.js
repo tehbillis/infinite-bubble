@@ -399,6 +399,7 @@ test('the win screen: a sigil row opens the sigils to swipe through, a Moon Task
     await page.waitForTimeout(700); // the cards finish turning over
     const shown = await played();
     assert.deepEqual({ down: shown.down, waiting: shown.waiting }, { down: 0, waiting: 0 }, 'a tap turns every stat over and brings in every reward');
+    assert.equal(await page.$$eval('#modal .big-star.lit', s => s.length), 3, 'and lights every star won');
     assert.deepEqual(shown.stats.slice(0, 2), ['26', '61'], 'the stats show their numbers in full');
     const sizes = await page.$eval('#modal .stat', s => [s.querySelector('b span'), s.querySelector(':scope > span')].map(n => parseFloat(getComputedStyle(n).fontSize)));
     assert.ok(sizes[0] > sizes[1] * 1.3, `a stat's number stands bigger than its label: ${sizes}`);
