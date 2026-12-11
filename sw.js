@@ -1,7 +1,7 @@
 // Infinite Bubble service worker: lets the game install as an app and play offline.
 // Network first, so players always get the newest version when online;
 // the cache is the fallback when there's no signal.
-const CACHE = 'infinite-bubble-v11';
+const CACHE = 'infinite-bubble-v12';
 const SHELL = [
   './',
   'index.html',
