@@ -1,0 +1,75 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Actions → Checks → Run workflow, on main: checks, then deploys again.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Unit tests
+        run: npm test
+      - name: Install the browser for the layout check
+        run: npx playwright install --with-deps --only-shell chromium
+      - name: Layout check
+        run: npm run test:layout
+
+  # main, once its checks pass, goes to the game's own address too. GitHub Pages
+  # publishes main by itself. The FTP login is three repository secrets:
+  # FTP_SERVER, FTP_USERNAME and FTP_PASSWORD (see the README). Until they are
+  # set, this job only leaves a note.
+  deploy:
+    needs: checks
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: deploy-williamgreen-dev
+      cancel-in-progress: false
+    env:
+      SITE: https://infinitebubble.williamgreen.dev/
+      READY: ${{ secrets.FTP_SERVER != '' && secrets.FTP_USERNAME != '' && secrets.FTP_PASSWORD != '' }}
+    steps:
+      - name: Wait for the FTP login
+        if: env.READY != 'true'
+        run: echo "::notice::Not deployed to $SITE yet. Add the FTP_SERVER, FTP_USERNAME and FTP_PASSWORD repository secrets."
+      - uses: actions/checkout@v5
+        if: env.READY == 'true'
+      - name: Gather the game's files
+        if: env.READY == 'true'
+        run: node tools/site.js site
+      - name: Upload what changed
+        if: env.READY == 'true'
+        # v4.4.0
+        uses: SamKirkland/FTP-Deploy-Action@3a9c65ae0fc12ac924ccef8afc26941cc43aad0b
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          local-dir: ./site/
+          # The FTP account opens in the subdomain's own folder.
+          server-dir: ./
+      - name: Check the live site serves this version
+        if: env.READY == 'true'
+        run: |
+          for f in sw.js index.html js/race.js; do
+            curl --fail --silent --show-error --retry 3 --retry-all-errors "$SITE$f" | cmp - "site/$f"
+          done
+          echo "::notice::Deployed to $SITE"

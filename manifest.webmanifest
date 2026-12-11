@@ -1,10 +1,18 @@
 {
+  "id": "./",
   "name": "Infinite Bubble",
-  "short_name": "Bubble",
+  "short_name": "Infinite Bubble",
+  "description": "A spooky, cosy, astrology-themed bubble shooter with endless levels.",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#04031a",
-  "theme_color": "#04031a",
-  "icons": [{ "src": "img/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+  "background_color": "#07050b",
+  "theme_color": "#07050b",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "img/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "img/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "img/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
 }

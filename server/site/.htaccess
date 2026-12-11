@@ -1,0 +1,20 @@
+# The game at https://infinitebubble.williamgreen.dev/, put there by the deploy
+# job in .github/workflows/checks.yml. GitHub Pages ignores this file.
+Options -Indexes
+DirectoryIndex index.html
+
+RewriteEngine On
+# Always HTTPS: the service worker and installing the app need it.
+RewriteCond %{HTTPS} !=on
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+# The deploy's record of what it uploaded is not for visitors.
+RewriteRule (^|/)\.ftp-deploy - [F,L]
+
+# The install manifest's type, which the server doesn't know by itself.
+AddType application/manifest+json .webmanifest
+
+# Check before reusing a copy (a quick 304 when nothing changed), so a new
+# release reaches phones on their next visit.
+<IfModule mod_headers.c>
+  Header set Cache-Control "no-cache"
+</IfModule>

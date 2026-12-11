@@ -1,3 +1,7 @@
 node_modules/
 .DS_Store
 *.log
+
+# The race server's settings hold the database password: never commit them.
+ib-race-config.php
+/site/

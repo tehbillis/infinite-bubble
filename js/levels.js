@@ -20,13 +20,42 @@ const SIGNS = [
 const signGlyph = sign => sign.glyph + '︎';
 
 const DIFFICULTIES = {
-  gentle: { id: 'gentle', label: 'Gentle', icon: '☾', heat: 0.08, blurb: 'A calm night sky. Few colours, generous casts.' },
-  mystic: { id: 'mystic', label: 'Mystic', icon: '✦', heat: 0.38, blurb: 'More colours, tombstones, a real challenge.' },
-  // locks: thorn-locked orbs; shifters: orbs that change colour every cast;
-  // casts: multiplier on the casts the calibration bot would allow;
-  // descend: chance a still sky has a descending veil.
-  wicked: { id: 'wicked', label: 'Wicked', icon: '☠', heat: 0.8, locks: 5, shifters: 1, casts: 0.88, descend: 0.5, blurb: 'Thorn-locked orbs, tight casts and a descending veil.' },
-  nightmare: { id: 'nightmare', label: 'Nightmare', icon: '👁', heat: 1.04, locks: 7, shifters: 3, casts: 0.85, descend: 0.5, blurb: 'Shifting orbs, thorns everywhere. Only the stars can save you now.' },
+  gentle: { id: 'gentle', label: 'Gentle', icon: '🌙', heat: 0.08, pass: 0.85, blurb: 'A calm night sky. Few colours, generous casts.' },
+  mystic: { id: 'mystic', label: 'Mystic', icon: '✦', heat: 0.38, pass: 0.6, blurb: 'More colours, tombstones and one special orb.' },
+  // pass: share of first attempts a typical player should win (see
+  // Levels.calibrate); descend: chance a still sky has a descending veil.
+  wicked: { id: 'wicked', label: 'Wicked', icon: '☠', heat: 0.8, pass: 0.4, descend: 0.5, blurb: 'Thorns, tight casts and a few nasty surprises.' },
+  nightmare: { id: 'nightmare', label: 'Nightmare', icon: '👁', heat: 1.04, pass: 0.25, descend: 0.5, blurb: 'Thorns, shifting orbs and worse. Only the stars can save you now.' },
+};
+
+// Special orbs and blockers, in the order the campaign introduces them. `from`
+// is the level where each first appears (with its intro tip); `count` is how
+// many a level gets, from [first appearance, ~160 levels later]. Eclipse is a
+// whole-sky effect rather than an orb.
+// Special orbs, one new kind with each constellation (ten levels) once the
+// powerups have all arrived (js/storage.js). `from` is the first level of
+// its constellation.
+const CONSTELLATION = 10;
+// The first level of each kind of sky (each has a lesson there). New things
+// arrive at least three levels apart (js/lessons.js has the whole order).
+const INTRO = { rescue: 14, stones: 27, reveal: 34, descend: 58 };
+const OBSTACLES = [
+  { id: 'crystal', from: 41, count: [3, 8] }, // shell cracks when a shot lands beside it
+  { id: 'lock', from: 51, count: [3, 7] }, // thorns break when a pop lands beside it
+  { id: 'veil', from: 61, count: [4, 10] }, // colour hidden until a pop beside it
+  { id: 'shift', from: 71, count: [1, 3] }, // changes colour every cast
+  { id: 'timer', from: 81, count: [1, 3] }, // hourglass: free it in time for +casts
+  { id: 'hex', from: 91, count: [2, 4] }, // touch it without popping: next orb cursed
+  { id: 'cauldron', from: 101, count: [1, 2] }, // fills from pops beside it, spills a Prism
+  { id: 'mirror', from: 111, count: [2, 4] }, // bounces shots
+  { id: 'shade', from: 121, count: [1, 3] }, // nightshade: spreads, withers when popped beside
+  { id: 'wander', from: 131, count: [2, 4] }, // flies to a new spot every cast
+  { id: 'eclipse', from: 141, count: [1, 1] }, // the sky darkens until the sun orb is freed
+];
+const HOURGLASS_CASTS = 8;
+const obstacleCount = (id, t) => {
+  const [a, b] = OBSTACLES.find(o => o.id === id).count;
+  return Math.round(U.lerp(a, b, U.clamp(t, 0, 1)));
 };
 
 const PATTERNS = {
@@ -73,7 +102,9 @@ const REVEAL_PATTERNS = ['full', 'waves', 'columns', 'checker', 'full', 'hourgla
 const Levels = {
   // Pre-baked results for the first campaign levels (js/calibration.js), plus
   // anything calibrated this session.
-  calibrated: new Map(typeof CALIBRATION !== 'undefined' ? Object.entries(CALIBRATION).map(([k, v]) => [k, { shots: v[0], botUsed: v[1], starScores: [0, v[2], v[3]], descendEvery: v[4], botWon: true }]) : []),
+  // A sixth value marks a layout that re-rolls: 0 the bot failed it, 2 a
+  // strong player wins it in a cast or two.
+  calibrated: new Map(typeof CALIBRATION !== 'undefined' ? Object.entries(CALIBRATION).map(([k, v]) => [k, { shots: v[0], botUsed: v[1], starScores: [0, v[2], v[3]], descendEvery: v[4], botWon: v[5] !== 0, quick: v[5] === 2 }]) : []),
 
   // Parameters for campaign level n (1-based). Each 10-level chapter belongs to
   // a zodiac sign; difficulty rises through the chapter, peaks at the full-moon
@@ -88,24 +119,57 @@ const Levels = {
     const heat = Math.min(1.1, base + wave);
     const rng = U.rng(U.hash('campaign-layout-' + n));
 
+    // Each kind of sky waits for its first level (INTRO), which always has it.
     let layout = 'static', objective = 'clear', descend = false;
-    if (n <= 2) { /* tutorials: static clear */ }
-    else if (n === 3) objective = 'rescue';
-    else {
-      const slot = [null, 'clear', 'clear', 'rescue', 'reveal', 'clear', 'clear', 'reveal', 'descend', 'rescue', 'boss'][pos];
-      if (slot === 'rescue') objective = 'rescue';
-      if (slot === 'reveal') { layout = 'reveal'; objective = 'rescue'; }
-      if (slot === 'descend') descend = n >= 18;
-      if (slot === 'boss') {
-        if (chapter % 2 === 0) { layout = 'reveal'; objective = 'rescue'; } else objective = rng() < 0.5 ? 'clear' : 'rescue';
-      }
+    const rescue = n >= INTRO.rescue, reveal = n >= INTRO.reveal;
+    const slot = n === INTRO.rescue ? 'rescue' : n === INTRO.reveal ? 'reveal' : n === INTRO.descend ? 'descend'
+      : [null, 'clear', 'clear', 'rescue', 'reveal', 'clear', 'clear', 'reveal', 'descend', 'rescue', 'boss'][pos];
+    if (slot === 'rescue' && rescue) objective = 'rescue';
+    if (slot === 'reveal' && reveal) { layout = 'reveal'; objective = 'rescue'; }
+    if (slot === 'descend') descend = n >= INTRO.descend;
+    if (slot === 'boss') {
+      if (chapter % 2 === 0 && reveal) { layout = 'reveal'; objective = 'rescue'; } else objective = rescue && rng() < 0.5 ? 'rescue' : 'clear';
     }
     const boss = pos === 10;
+    // Difficulty as a target pass rate (the share of first attempts a typical
+    // player wins), the way mobile puzzle games tune it: near-certain while
+    // the first levels teach, then a sawtooth in each constellation, easier
+    // at its start and harder towards its end, peaking at the Full Moon, the
+    // one hard level in ten. The curve settles into its full shape by level 150.
+    const settle = Math.min(1, Math.max(0, n - 10) / 140);
+    const pass = n < 10 ? 0.95
+      : boss ? U.lerp(0.5, 0.25, settle)
+      : U.lerp(U.lerp(0.9, 0.65, settle), U.lerp(0.75, 0.4, settle), (pos - 1) / 8);
+    // People need far fewer casts than the bot. In the tuning data to
+    // 2026-12-11 (800 first tries, 24 players) 96% of first tries were won
+    // outright, and players used about half their casts on levels 1-20 and
+    // a third from level 60, where the bot plays special orbs badly. So the
+    // bot's casts are scaled down: not at all in the first constellation,
+    // which was on target (92% won against 92%), then to half by level 60.
+    // That stops short of the cut the data points to (about 0.45 from level
+    // 50): past level 50 the data comes from a few strong players, and with
+    // casts to spare nobody used their powerups.
+    const castScale = n <= CONSTELLATION ? 1 : U.lerp(0.9, 0.5, U.clamp((n - 11) / 49, 0, 1));
+    // Special orbs: a new kind is in every level of the constellation it
+    // arrives with. Its first level has it alone, not even tombstones (its
+    // lesson shows there); the other nine may have one older kind with it.
+    // After that it is mixed at random into later levels: one kind at a time
+    // to level 150, two to 300, three after that, with some plain levels for
+    // breathing room. Own RNG, so levels before the first one don't change.
+    const obstacles = {};
+    const orng = U.rng(U.hash('campaign-obstacles-' + n));
+    const fresh = OBSTACLES.find(o => n >= o.from && n < o.from + CONSTELLATION);
+    const known = OBSTACLES.filter(o => n >= o.from + CONSTELLATION);
+    const kinds = (n < 150 ? 1 : n < 300 ? 2 : 3) + (boss && n >= 150 ? 1 : 0);
+    if (fresh) obstacles[fresh.id] = obstacleCount(fresh.id, (n - fresh.from) / 160);
+    const first = !!fresh && n === fresh.from;
+    const extra = first ? 0 : known.length && orng() < (fresh ? 0.5 : 0.8) ? kinds : 0;
+    for (const o of U.shuffle(orng, known).slice(0, Math.min(known.length, extra))) obstacles[o.id] = obstacleCount(o.id, (n - o.from) / 160);
     const signLabel = cycle > 1 ? `${sign.name} ${U.roman(cycle)}` : sign.name;
     return {
       seed: U.hash('campaign-' + n),
-      heat, layout, objective, descend, boss,
-      stones: n >= 14,
+      heat, layout, objective, descend, boss, pass, castScale,
+      stones: n >= INTRO.stones && !first, obstacles,
       pattern: boss && layout === 'static' ? U.pick(rng, BOSS_PATTERNS) : null,
       title: boss ? `Full Moon in ${sign.name}` : `${signLabel} · ${pos}`,
       sign, n, chapter, pos, cycle,
@@ -120,11 +184,19 @@ const Levels = {
     const lay = layout === 'any' ? (rng() < 0.4 ? 'reveal' : 'static') : layout;
     let obj = objective === 'any' ? (rng() < 0.5 ? 'clear' : 'rescue') : objective;
     if (lay === 'reveal') obj = 'rescue';
+    // Special orbs: Mystic gets one gentle kind, Wicked always has thorns
+    // plus two more, Nightmare thorns and shifting orbs plus three more.
+    const obstacles = {};
+    const others = U.shuffle(rng, OBSTACLES.filter(o => o.id !== 'lock' && o.id !== 'shift'));
+    const add = (id, t) => { obstacles[id] = obstacleCount(id, t); };
+    if (diff.id === 'mystic') add(U.pick(rng, ['crystal', 'veil', 'timer', 'lock']), 0);
+    if (diff.id === 'wicked') { add('lock', 0.4); others.slice(0, 2).forEach(o => add(o.id, 0.4)); }
+    if (diff.id === 'nightmare') { add('lock', 0.8); add('shift', 1); others.slice(0, 3).forEach(o => add(o.id, 0.8)); }
     return {
       seed, heat: diff.heat + rng() * 0.08, layout: lay, objective: obj,
       descend: lay === 'static' && rng() < (diff.descend || 0),
       stones: diff.heat >= 0.3, boss: false, pattern: null,
-      locks: diff.locks || 0, shifters: diff.shifters || 0, castMult: diff.casts || 1,
+      obstacles, pass: diff.pass,
       title: `${diff.label} · ${code}`, difficulty: diff.id, code,
     };
   },
@@ -136,8 +208,32 @@ const Levels = {
     return s;
   },
 
+  // The practice skies before a new player's first level (see startPractice
+  // in js/ui.js), with casts to spare. 1: three orbs of one colour at one end
+  // of the top row and two at the other. A cast beside the two makes three
+  // and pops them; beside the three, four. 2: three at each end, a golden orb
+  // in the middle of one; the other three carry a festival's treasures while
+  // one runs (great: what a great one is worth), or another golden orb.
+  // n: 1, so the game shows how to cast, as it does on level 1.
+  practice(step = 1, { great = 0 } = {}) {
+    const board = new Board(0);
+    const put = (c, more) => board.set(0, c, { color: 0, kind: 'n', ...more });
+    const R = GRID.COLS - 1;
+    if (step === 1) {
+      for (const c of [0, 1, 2, R - 1, R]) put(c);
+    } else {
+      put(0); put(1, { kind: 'star' }); put(2);
+      put(R - 2, great ? { token: 1 } : {}); put(R - 1, great ? { token: great } : { kind: 'star' }); put(R);
+    }
+    return {
+      practice: true, n: 1, title: step === 1 ? 'First casts' : 'Lucky finds', cheer: step === 1 ? 'You’ve got it!' : 'Lucky you!',
+      layout: 'static', objective: 'clear', board, palette: [0], spirits: 0, count: board.count(),
+      shots: 10, starScores: [0, 35, 70], descendEvery: 0, eclipseEvery: 0, helpfulness: 1,
+    };
+  },
+
   // Build the actual board from parameters.
-  generate(p, { calibrate = true } = {}) {
+  generate(p, { calibrate = true, follow = true } = {}) {
     const rng = U.rng(p.seed);
     const h = U.clamp(p.heat, 0, 1.1);
     const numColors = h < 0.06 ? 3 : h < 0.22 ? 4 : h < 0.98 ? 5 : 6;
@@ -192,27 +288,44 @@ const Levels = {
     // Tombstones: can't be matched, only dropped or blasted.
     if (p.stones && h > 0.12) {
       const nStones = Math.round(U.lerp(2, 10, U.clamp((h - 0.12) / 0.9, 0, 1)) * (reveal ? 1.6 : 1));
-      for (const [r, c, orb] of U.shuffle(rng, lowerCells).slice(0, nStones)) {
+      for (const [, , orb] of U.shuffle(rng, lowerCells).slice(0, nStones)) {
         orb.color = -1; orb.kind = 'stone';
       }
     }
 
-    // Thorn-locked orbs (Star Forge Wicked/Nightmare): can't be matched until a
-    // pop right next to them breaks the thorns. Tall skies get a few more.
-    if (p.locks) {
-      const n = Math.round(p.locks * (reveal ? 1.5 : 1));
-      for (const [, , orb] of U.shuffle(rng, cells.filter(([r, , o]) => r >= 1 && o.kind === 'n')).slice(0, n)) orb.lock = 1;
-    }
-    // Shifting orbs: take the next colour every cast.
-    if (p.shifters) {
-      for (const [, , orb] of U.shuffle(rng, lowerCells.filter(([, , o]) => o.kind === 'n' && !o.lock)).slice(0, p.shifters)) orb.shift = true;
-    }
+    // Special orbs and blockers (see OBSTACLES). Placed on plain orbs only.
+    const obs = p.obstacles || {};
+    const plain = o => o.kind === 'n' && !o.lock && !o.shift && !o.crystal && !o.veil && !o.hex && !o.timer && !o.wander;
+    // Small boards get proportionally fewer, so no kind is crowded out:
+    // at most ~40% of the plain orbs become special.
+    const wanted = Object.entries(obs).filter(([id]) => id !== 'eclipse')
+      .reduce((n, [id, v]) => n + v * (reveal && !FIXED_BLOCKERS.has(id) ? 1.5 : 1), 0);
+    const room = board.count(plain) * 0.4;
+    const fit = wanted > room ? room / wanted : 1;
+    const place = (id, filter, apply) => {
+      if (!obs[id]) return;
+      const want = Math.max(1, Math.round(obs[id] * (reveal && !FIXED_BLOCKERS.has(id) ? 1.5 : 1) * fit));
+      const pool = board.cells().filter(([r, c, o]) => plain(o) && filter(r, c));
+      for (const [, , orb] of U.shuffle(rng, pool).slice(0, want)) apply(orb);
+    };
+    const nRows = board.rows.length;
+    // Fixed blockers first: they need particular rows.
+    place('mirror', r => r >= 2 && r <= Math.max(2, nRows - 2), o => { o.kind = 'mirror'; o.color = -1; });
+    place('shade', r => r >= Math.max(2, nRows - 5), o => { o.kind = 'shade'; o.color = -1; });
+    place('cauldron', r => r >= 2, o => { o.kind = 'cauldron'; o.color = -1; o.charge = 0; });
+    place('timer', r => r >= Math.max(2, nRows - 6), o => { o.timer = HOURGLASS_CASTS; });
+    place('crystal', r => r >= 1, o => { o.crystal = rng() < 0.35 ? 2 : 1; });
+    place('lock', r => r >= 1, o => { o.lock = 1; });
+    place('veil', r => r >= 1, o => { o.veil = true; });
+    place('shift', r => r >= 2, o => { o.shift = true; });
+    place('hex', r => r >= 1, o => { o.hex = true; });
+    place('wander', r => r >= 2, o => { o.wander = true; });
 
     // Spirits (familiars) to rescue: freed when they fall.
     let spirits = 0;
     if (p.objective === 'rescue') {
       const want = reveal ? 4 + Math.floor(h * 5) : 3 + Math.floor(h * 3);
-      const candidates = lowerCells.filter(([, , o]) => o.kind === 'n');
+      const candidates = lowerCells.filter(([, , o]) => plain(o));
       let picks;
       if (reveal) {
         const topBand = candidates.filter(([r]) => r <= Math.max(4, rows * 0.3));
@@ -222,35 +335,41 @@ const Levels = {
       } else {
         picks = U.shuffle(rng, candidates.filter(([r]) => r >= Math.min(2, rows - 1))).slice(0, want);
       }
-      for (const [, , orb] of picks) { orb.color = -1; orb.kind = 'spirit'; orb.lock = 0; orb.shift = false; spirits++; }
+      for (const [, , orb] of picks) { orb.color = -1; orb.kind = 'spirit'; spirits++; }
     }
     const objective = spirits ? p.objective : 'clear';
 
     // Bonus stardust orbs.
     const stars = U.randInt(rng, 1, 3);
-    for (const [, , orb] of U.shuffle(rng, cells.filter(([, , o]) => o.kind === 'n' && !o.lock && !o.shift)).slice(0, stars)) orb.kind = 'star';
+    for (const [, , orb] of U.shuffle(rng, cells.filter(([, , o]) => plain(o))).slice(0, stars)) orb.kind = 'star';
 
     const count = board.count();
     const level = {
       ...p,
       objective, board, palette, spirits, count, patternName,
       descendEvery: p.descend ? Math.round(U.lerp(10, 6, Math.min(1, h))) : 0,
+      eclipseEvery: obs.eclipse ? 7 : 0,
       helpfulness: U.lerp(0.7, 0.4, Math.min(1, h)) - (h > 1 ? 0.08 : 0),
     };
     if (calibrate) {
       this.calibrate(level, h);
-      // The bot couldn't solve it: re-roll from a derived seed (still deterministic).
-      if (!level.botWon && (p.attempt || 0) < 3) return this.generate({ ...p, seed: (p.seed + 0x9e3779b9) >>> 0, attempt: (p.attempt || 0) + 1 });
-    } else this.estimate(level, h);
+      // The bot couldn't solve it, or it falls in a cast or two: re-roll from a
+      // derived seed (still deterministic).
+      if ((!level.botWon || level.quick) && (p.attempt || 0) < 3) return this.generate({ ...p, seed: (p.seed + 0x9e3779b9) >>> 0, attempt: (p.attempt || 0) + 1 });
+    } else {
+      this.estimate(level, h);
+      // Known to re-roll (from the table, or calibrated this session): follow
+      // it, so a preview shows the sky that will be played (follow: false,
+      // for the bake, gives this one attempt).
+      if (follow && !level.estimated && (!level.botWon || level.quick) && (p.attempt || 0) < 3) return this.generate({ ...p, seed: (p.seed + 0x9e3779b9) >>> 0, attempt: (p.attempt || 0) + 1 }, { calibrate: false });
+    }
     return level;
   },
 
   // Let a "typical player" bot play the level, then set the casts allowed and
   // the star thresholds from its result. Keeps difficulty consistent across
   // every random layout instead of guessing from the orb count.
-  key(level) { return `${level.seed}|${level.layout}|${level.objective}|${level.descend ? 1 : 0}|${level.count}${level.castMult && level.castMult !== 1 ? '|' + level.castMult : ''}`; },
-
-  isCalibrated(level) { return this.calibrated.has(this.key(level)); },
+  key(level) { return `${level.seed}|${level.layout}|${level.objective}|${level.descend ? 1 : 0}|${level.count}${level.pass ? '|p' + Math.round(level.pass * 100) : ''}${level.castScale && level.castScale !== 1 ? '|c' + Math.round(level.castScale * 100) : ''}${level.obstacles && Object.keys(level.obstacles).length ? '|' + Object.entries(level.obstacles).map(([k, v]) => k + v).join('') : ''}`; },
 
   // Quick guess used for previews before the bot has played the level.
   estimate(level, h) {
@@ -261,44 +380,78 @@ const Levels = {
     level.estimated = true;
   },
 
+  // Casts are set to hit the level's target pass rate (level.pass): a
+  // typical-player bot plays it RUNS times with no cast limit, and the casts
+  // allowed are where that share of its games would have been won. Bots rank
+  // levels well but don't predict people exactly: on campaign levels the
+  // casts are then scaled (level.castScale) to what people really used in
+  // the tuning data, and the targets stay the dial. A level is re-rolled
+  // if a strong player can't win it at all, or can win it in a cast or two.
+  // Stars come from the typical player's median game.
   calibrate(level, h) {
     const key = this.key(level);
     const hit = this.calibrated.get(key);
     if (hit) { Object.assign(level, hit); return; }
-    const tight = level.castMult < 1;
-    const play = seed => Solver.play(level, { skill: 0.6, seed, angles: 36, maxShots: level.count * (tight ? 2 : 1) + 10 });
-    const seeds = [0x51, 0xa7, 0x3c];
-    let runs = seeds.map(k => play(level.seed ^ k));
+    const RUNS = 6;
+    const cap = level.count * 2 + 10;
+    const play = (seed, skill = 0.6) => Solver.play(level, { skill, seed, angles: 36, maxShots: cap });
+    const seeds = Array.from({ length: RUNS }, (_, i) => level.seed ^ (0x51 + i * 0x2f));
+    let runs = seeds.map(k => play(k));
     if (level.descendEvery && runs.some(r => r.danger)) {
       level.descendEvery += 3; // too punishing: slow the veil down
-      runs = seeds.map(k => play(level.seed ^ k));
+      runs = seeds.map(k => play(k));
     }
-    const won = runs.filter(r => r.won).sort((a, b) => a.used - b.used);
+    let won = runs.filter(r => r.won);
+    let room = 1;
+    if (!won.length) {
+      // The typical player never wins it: keep it only if a strong player can.
+      won = seeds.slice(0, 3).map(k => play(k ^ 0x5a5a, 0.95)).filter(r => r.won);
+      room = 1.15; // casts from the strong player's games, with a little room
+    }
     level.botWon = won.length > 0;
-    let used, base, left;
+    // A sky a strong player brings down in one or two casts (one shot drops
+    // it all, or frees every familiar) is no puzzle, and the typical bot,
+    // missing that shot, would allow far more casts than it needs. Players
+    // won such levels in a cast and a few seconds. It depends on the orbs
+    // dealt, so a dozen deals are tried: cheaper than one full bot game.
+    // Two real casts: an hourglass's extra casts don't stretch the limit.
+    level.quick = Array.from({ length: 12 }, (_, i) => i).some(i => Solver.play(level, { skill: 0.95, seed: level.seed ^ (0x77 + i * 0x35), angles: 40, maxShots: 2, hourglass: false }).won);
+    let used, base, left, budget;
     if (won.length) {
-      // Median (or the better of two).
-      const mid = won[Math.floor((won.length - 1) / 2)];
-      used = mid.used * (won.length < runs.length ? (tight ? 1.5 : 1.2) : 1);
+      const sorted = won.map(r => r.used).sort((a, b) => a - b);
+      const mid = won.sort((a, b) => a.used - b.used)[Math.floor((won.length - 1) / 2)];
+      used = mid.used;
       base = mid.score;
       left = mid.left || 0;
+      // The casts at which a share `pass` of the games are won: games lost
+      // even with no limit count as needing more than the most any win took.
+      const all = runs.map(r => (r.won ? r.used : Infinity)).sort((a, b) => a - b);
+      const most = sorted[sorted.length - 1];
+      const at = q => { const v = all[q]; return v === Infinity ? most * 1.25 : v; };
+      const q = U.clamp(level.pass ?? 0.6, 0, 1) * (all.length - 1);
+      budget = room > 1 ? U.lerp(sorted[0], most, 0.5) * room : U.lerp(at(Math.floor(q)), at(Math.ceil(q)), q - Math.floor(q));
     } else {
-      used = level.count / (tight ? 1.1 : U.lerp(2.2, 3.2, Math.min(1, h)));
+      used = budget = level.count / U.lerp(2.2, 3.2, Math.min(1, h));
       base = level.count * 15;
       left = 0;
     }
-    // Keep the bot's opinion within sane bounds for the board size.
-    const [lo, hi] = level.layout === 'reveal' ? [8, 2.2] : level.objective === 'rescue' ? [7, 1.3] : [5, tight ? 1 : 1.5];
-    used = U.clamp(used, Math.max(3, level.count / lo), level.count / hi);
-    const mult = U.lerp(1.6, 1.32, Math.min(1, h));
-    level.shots = Math.min(90, Math.max(8, Math.ceil(used * mult * (level.castMult || 1)) + Math.round(U.lerp(4, 2, Math.min(1, h)))));
+    // A safety net only: the targets set the difficulty, not the board's size.
+    const lo = level.layout === 'reveal' ? 8 : level.objective === 'rescue' ? 7 : 5;
+    const bound = (v, scale = 1) => U.clamp(v * scale, Math.max(3, (level.count * scale) / lo), cap);
+    used = bound(used);
+    // People need fewer casts than the bot (castScale, from the tuning data):
+    // the casts allowed and their safety net are scaled to people, and so are
+    // the casts the star scores expect to be used.
+    const scale = level.castScale || 1;
+    level.shots = Math.min(99, Math.max(8, Math.ceil(bound(budget, scale))));
     level.botUsed = Math.round(used);
+    const expected = used * scale;
     // Score = play points + 100 per unused cast + 10 per orb left on rescue levels.
-    const s2 = base * 0.9 + left * 8 + 100 * Math.max(0, level.shots - used * 1.15);
-    const s3 = base * 1.1 + left * 10 + 100 * Math.max(0, level.shots - used * 0.85);
+    const s2 = base * 0.9 + left * 8 + 100 * Math.max(0, level.shots - expected * 1.15);
+    const s3 = base * 1.1 + left * 10 + 100 * Math.max(0, level.shots - expected * 0.85);
     level.starScores = [0, Math.round(s2 / 10) * 10, Math.round(Math.max(s3, s2 * 1.2) / 10) * 10];
-    const { shots, botUsed, starScores, descendEvery, botWon } = level;
-    this.calibrated.set(key, { shots, botUsed, starScores, descendEvery, botWon });
+    const { shots, botUsed, starScores, descendEvery, botWon, quick } = level;
+    this.calibrated.set(key, { shots, botUsed, starScores, descendEvery, botWon, quick });
   },
 
   // Remove floating islands by hanging them from the ceiling on "chains" of orbs.
@@ -321,4 +474,4 @@ const Levels = {
   },
 };
 
-if (typeof module !== 'undefined') module.exports = { Levels, SIGNS, DIFFICULTIES };
+if (typeof module !== 'undefined') module.exports = { Levels, SIGNS, DIFFICULTIES, OBSTACLES, CONSTELLATION };

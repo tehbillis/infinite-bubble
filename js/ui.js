@@ -12,7 +12,48 @@ const App = {
   pendingSign: 'aries',
   current: null, // what is being played: { mode: 'campaign', n } or { mode: 'forge', opts }
   forge: { difficulty: 'mystic', layout: 'any', objective: 'any', code: Levels.randomCode() },
+  // The Star Race screen: which tab and board, an invite link waiting for a
+  // player, and a group to join right after joining the race.
+  race: { tab: 'groups', by: 'stars', invite: null, joinAfter: null, triedAt: 0 },
 };
+
+// ---------- The back button ----------
+// Android's back button (and a browser's) steps back through the page's
+// history; with none, it closes the installed game. So while there is
+// somewhere to go back to (a window open, or any screen but home and the
+// player picker), one extra entry is kept, marked { back: 1 }. The back button
+// takes it and goBack does what that window or screen does to go back; at
+// home, back leaves. Screens and windows change many times in one tap (a
+// window closes, a screen opens), so the entry is set right once things settle.
+const Back = {
+  leaving: 0, // our own history.back() calls, whose popstate is not a press
+  queued: false,
+  later() {
+    if (this.queued) return;
+    this.queued = true;
+    setTimeout(() => { this.queued = false; this.sync(); }, 0);
+  },
+  sync() {
+    const root = !modalOpen() && (App.screen === 'homeScreen' || App.screen === 'playersScreen');
+    const kept = history.state?.back === 1;
+    if (!root && !kept) history.pushState({ back: 1 }, '');
+    else if (root && kept && !this.leaving) { this.leaving++; history.back(); }
+  },
+};
+window.addEventListener('popstate', () => {
+  if (Back.leaving) Back.leaving--; else goBack();
+  Back.later();
+});
+
+// A window closes if it may (one that must be answered stays, as with
+// Escape); in a level, the game pauses (and back again resumes); any other
+// screen goes where its own back button goes.
+function goBack() {
+  if (modalOpen()) { ModalState.dismiss?.(); return; }
+  if (App.screen === 'gameScreen') pauseGame();
+  else if (App.screen === 'newPlayerScreen') { Sound.click(); goToPlayers(); }
+  else if (App.screen !== 'homeScreen' && App.screen !== 'playersScreen') { Sound.click(); goHome(); }
+}
 
 // ---------- Generic helpers ----------
 function avatarEl(signId, cls = '') {
@@ -24,41 +65,114 @@ function avatarEl(signId, cls = '') {
 
 function showScreen(id) {
   for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id;
+  ModalState.stack.length = 0; // a new screen: no dialog waits to come back
+  if (id !== App.screen && id !== 'gameScreen') Tuning.use(App.player, `screen:${id.replace(/Screen$/, '').toLowerCase()}`);
   App.screen = id;
+  Back.later();
+  // Screens scroll inside themselves; the page never should. Undo any scroll
+  // the browser left behind (keyboard, reload restoring a position).
+  if (document.scrollingElement?.scrollTop) document.scrollingElement.scrollTop = 0;
   if (id !== 'gameScreen' && App.game) App.game.stop();
   if (id !== 'gameScreen') $('introCard').hidden = true;
+  Updates.refreshBanner();
 }
 
 let toastTimer;
-function toast(msg) {
+// onTap: the toast opens something more when tapped, and stays a little longer.
+function toast(msg, onTap) {
   const t = $('toast');
-  t.textContent = msg;
+  Icons.setText(t, msg);
+  t.classList.toggle('tappable', !!onTap);
+  t.onclick = onTap ? () => { t.hidden = true; clearTimeout(toastTimer); Sound.click(); onTap(); } : null;
   t.hidden = false;
   t.style.animation = 'none';
   void t.offsetWidth;
   t.style.animation = '';
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+  toastTimer = setTimeout(() => { t.hidden = true; }, onTap ? 4200 : 2600);
 }
 
-function openModal({ title, body, actions = [], dismissable = true, onClose }) {
-  $('modalTitle').textContent = title;
+// Dialog behaviour: Escape closes a dismissable modal, and focus returns to
+// whatever opened it, so keyboard and screen-reader players keep their place.
+// stack: dialogs waiting under the one on top (see `over`).
+const ModalState = { opener: null, dismiss: null, stack: [] };
+
+// kicker: a line above the title. cls: a class for this one dialog's frame.
+// over: open on top of the dialog that is up, which comes back, as it was,
+// when this one closes (a sigil's page from the win screen).
+function openModal({ title, body, actions = [], dismissable = true, onClose, kicker, cls, over }) {
+  if (over && modalOpen()) { ModalState.stack.push(modalSnapshot()); replayModalIn(); } else ModalState.stack.length = 0;
+  const active = document.activeElement;
+  if (!$('modal').contains(active)) ModalState.opener = active && active !== document.body ? active : null;
+  $('modal').firstElementChild.className = `modal${cls ? ` ${cls}` : ''}`;
+  Icons.setText($('modalKicker'), kicker || '');
+  $('modalKicker').hidden = !kicker;
+  Icons.setText($('modalTitle'), title);
   const b = $('modalBody');
   b.replaceChildren();
   if (typeof body === 'string') b.append(el('p', { text: body }));
   else if (body) b.append(body);
   $('modalActions').replaceChildren(...actions.map(a => el('button', {
-    type: 'button', class: `btn ${a.primary ? 'btn-primary' : 'btn-ghost'}${a.small ? ' btn-quiet' : ''}`, disabled: a.disabled,
+    type: 'button', class: `btn ${a.primary ? 'btn-primary' : 'btn-ghost'}${a.small ? ' btn-quiet' : ''}${a.cant ? ' btn-cant' : ''}`, disabled: a.disabled || a.cant,
     onclick: () => { Sound.click(); if (!a.keepOpen) closeModal(); a.onClick?.(); },
   }, a.label)));
   const m = $('modal');
   m.hidden = false;
-  m.onclick = e => { if (dismissable && e.target === m) { closeModal(); onClose?.(); } };
+  $('modalScroll').scrollTop = 0;
+  ModalState.dismiss = dismissable ? () => { closeModal(); onClose?.(); } : null;
+  m.onclick = e => { if (e.target === m) ModalState.dismiss?.(); };
   const first = $('modalActions').querySelector('.btn-primary') || $('modalActions').querySelector('button');
   first?.focus({ preventScroll: true });
+  Back.later();
 }
 
-function closeModal() { $('modal').hidden = true; }
+// Everything a dialog is made of, kept as it is (its buttons keep their actions).
+function modalSnapshot() {
+  return {
+    cls: $('modal').firstElementChild.className,
+    kicker: [...$('modalKicker').childNodes], kickerHidden: $('modalKicker').hidden,
+    title: [...$('modalTitle').childNodes], body: [...$('modalBody').childNodes], actions: [...$('modalActions').childNodes],
+    dismiss: ModalState.dismiss, scroll: $('modalScroll').scrollTop, focus: document.activeElement,
+  };
+}
+function replayModalIn() {
+  const box = $('modal').firstElementChild;
+  box.style.animation = 'none';
+  void box.offsetWidth;
+  box.style.animation = '';
+}
+
+function closeModal() {
+  const m = $('modal');
+  if (m.hidden) return;
+  Back.later();
+  const under = ModalState.stack.pop();
+  if (under) {
+    $('modal').firstElementChild.className = under.cls;
+    $('modalKicker').replaceChildren(...under.kicker);
+    $('modalKicker').hidden = under.kickerHidden;
+    $('modalTitle').replaceChildren(...under.title);
+    $('modalBody').replaceChildren(...under.body);
+    $('modalActions').replaceChildren(...under.actions);
+    ModalState.dismiss = under.dismiss;
+    replayModalIn();
+    $('modalScroll').scrollTop = under.scroll;
+    if (under.focus?.isConnected) under.focus.focus({ preventScroll: true });
+    return;
+  }
+  m.hidden = true;
+  ModalState.dismiss = null;
+  const back = ModalState.opener;
+  // After the button's action: it may open another modal (which keeps this
+  // opener) or change screen. In a level, focus stays off the controls so
+  // Space keeps swapping orbs.
+  setTimeout(() => {
+    if (modalOpen()) return;
+    ModalState.opener = null;
+    if (App.screen === 'gameScreen' || !back?.isConnected || back.closest('[hidden]')) return;
+    back.focus({ preventScroll: true });
+  }, 0);
+}
 function modalOpen() { return !$('modal').hidden; }
 
 function bump(id) {
@@ -68,29 +182,137 @@ function bump(id) {
   n.classList.add('bump');
 }
 
+// Little icons fly from `from` into a counter (the stardust pill), which bumps
+// as they land, near its left end (where its icon is) or, with `centre`, into
+// its middle. Positions are read now, so the source may re-render at once.
+function flyRewards(from, toId, icon = '✨', count = 7, centre = false) {
+  const to = $(toId);
+  if (!from?.isConnected || !to || to.closest('[hidden]') || U.reducedMotion() || !from.animate) return;
+  const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+  const x0 = a.left + a.width / 2, y0 = a.top + a.height / 2, x1 = b.left + (centre ? b.width / 2 : 20), y1 = b.top + b.height / 2;
+  for (let i = 0; i < count; i++) {
+    const s = el('span', { class: 'fly', 'aria-hidden': 'true', text: icon });
+    document.body.append(s);
+    const mx = x0 + (Math.random() - 0.5) * 120, my = y0 - 30 - Math.random() * 70;
+    s.animate([
+      { transform: `translate(${x0}px, ${y0}px) scale(0.4)`, opacity: 0 },
+      { transform: `translate(${mx}px, ${my}px) scale(1.25)`, opacity: 1, offset: 0.35 },
+      { transform: `translate(${x1}px, ${y1}px) scale(0.6)`, opacity: 0.9 },
+    ], { duration: 650 + i * 45, delay: i * 35, easing: 'cubic-bezier(.45, 0, .65, 1)', fill: 'backwards' }).onfinish = () => {
+      s.remove();
+      if (i === count - 1) { bump(toId); Sound.coin(); }
+    };
+  }
+}
+
+// The calibration bot (Levels.generate) can take a noticeable moment on a
+// phone, so previews draw the board at once from the cheap generator and run
+// the bot after input settles. One pending job at a time: newer requests win.
+const Calibration = (() => {
+  let timer = null;
+  return {
+    later(params, done, delay = 150) {
+      clearTimeout(timer);
+      timer = setTimeout(() => { timer = null; done(Levels.generate(params)); }, delay);
+    },
+    cancel() { clearTimeout(timer); timer = null; },
+  };
+})();
+
+// The level's goal in words. Short form for previews and the Forge.
+function goalText(level, theme, short = false) {
+  if (level.objective !== 'rescue') return short ? 'Clear the sky' : 'Clear every orb from the sky';
+  return `Free ${short ? '' : 'all '}${level.spirits} ${theme.spirit.name} ${famMark(theme)}`;
+}
+
+// A theme's familiar in a line of text (drawn by js/familiars.js).
+const famMark = theme => Icons.mark(theme.spirit.icon);
+
+function livesRow(p) {
+  return el('p', { style: { fontSize: '1.35rem', letterSpacing: '2px' }, text: '💜'.repeat(p.lives) + '🖤'.repeat(CONFIG.MAX_LIVES - p.lives) });
+}
+
+// Play the current level again (campaign, Star Forge or practice).
+function replayCurrent() {
+  const cur = App.current;
+  if (cur.mode === 'practice') startPractice(cur.step);
+  else if (cur.mode === 'campaign') startCampaign(cur.n); else startForge(cur.opts);
+}
+
+// Leaving a level after casting costs a life, like losing it.
+// A record of this attempt, for balancing levels (js/tuning.js).
+function notePlay(result, ended = null) {
+  if (!App.attempt || !App.game?.level) return;
+  Tuning.recordAttempt(App.player, Tuning.attemptRecord(App.attempt, App.current, App.game.level, result, ended));
+}
+// Leaving a level after casting: recorded as a quit.
+function noteQuit(g) {
+  notePlay({ won: false, score: g.score, ...g.statsSnapshot() }, 'quit');
+  App.attempt = null;
+  Tuning.send();
+}
+
+function forfeitLevel(p) {
+  Store.loseLife(p);
+  Store.recordLoss(p);
+}
+
 function rewardChips(r) {
   const out = [];
   if (r.stardust) out.push(el('span', { class: 'reward-chip', text: `✨ +${r.stardust}` }));
+  if (r.firstWin) out.push(el('span', { class: 'reward-chip bonus', text: `🌅 First win today +${r.firstWin} ✨` }));
+  for (const b of r.bonuses || []) out.push(el('span', { class: 'reward-chip bonus', text: `${b.icon} ${b.label} +${b.stardust} ✨` }));
+  if (r.theme) out.push(el('span', { class: 'reward-chip bonus', text: `🎨 ${THEMES[r.theme].name} theme, yours to keep` }));
   for (const [id, n] of Object.entries(r.powerups || {})) if (n) out.push(el('span', { class: 'reward-chip', text: `${POWERUPS[id].icon} ${POWERUPS[id].name} ×${n}` }));
-  if (r.lives) out.push(el('span', { class: 'reward-chip', text: `💜 +${r.lives} life` }));
+  if (r.lives) out.push(el('span', { class: 'reward-chip', text: `💜 +${r.lives} ${r.lives === 1 ? 'life' : 'lives'}` }));
   out.forEach((c, i) => { c.style.animationDelay = `${0.3 + i * 0.15}s`; });
   return el('div', {}, out);
 }
 
-function grant(p, r) {
-  if (r.stardust) Store.earn(p, r.stardust);
+// why: where the reward came from, for the tuning counts (see Store.earn).
+function grant(p, r, why) {
+  Store.fitReward(p, r);
+  if (r.stardust) Store.earn(p, r.stardust, why);
+  if (r.firstWin) Store.earn(p, r.firstWin, 'first_win');
+  for (const b of r.bonuses || []) Store.earn(p, b.stardust, 'sky_bonus');
   for (const [id, n] of Object.entries(r.powerups || {})) if (n) Store.givePowerup(p, id, n);
   if (r.lives) { Store.refreshLives(p); p.lives = Math.min(CONFIG.MAX_LIVES, p.lives + r.lives); Store.save(); }
 }
 
+// Open a full Star Chest and pay it out. Returns the reward, or null.
+function openStarChest(p) {
+  const nth = Store.openChest(p);
+  if (!nth) return null;
+  const reward = starChestReward(nth);
+  grant(p, reward, 'star_chest');
+  Sound.powerup();
+  Sound.coin(2);
+  Haptics.buzz([20, 40, 60]);
+  return reward;
+}
+
+const STREAK_TEXT = ['Win a level to start a streak', 'Next level: Cosmic Meter ¼ full', 'Next level: Cosmic Meter ½ full', 'Next level: Cosmic Charge almost ready'];
+
+// Three flames, lit up to the Lucky Streak tier.
+function flamesEl(tier) {
+  return el('span', { class: 'flames', 'aria-hidden': 'true' }, [1, 2, 3].map(i => el('i', { class: i <= tier ? 'lit' : '', text: '🔥' })));
+}
+
+// The festival running now, once festivals have opened for this player.
+const festNow = (p = App.player, now) => (Store.opens(p, 'festivals') ? Seasons.current(now) : null);
+
 function applyPlayerSettings() {
   const p = App.player;
+  const fest = festNow(p);
+  // A festival theme being tried goes back when its festival is over.
+  if (!Store.themeAvailable(p, getTheme(p.theme), fest)) { p.theme = THEMES[p.themeBefore] && !THEMES[p.themeBefore].festival ? p.themeBefore : 'zodiac'; Store.save(); }
+  Sky.setFestive(p.settings.festiveFx && fest ? fest.overlay : null);
   const theme = getTheme(p.theme);
   applyThemeCss(theme);
   Sky.setTheme(theme);
   App.game?.setTheme(theme);
-  Sound.setEnabled(p.settings.sound);
-  Sound.setMusic(p.settings.music);
+  Sound.setVolume('sound', p.settings.soundVol);
+  Sound.setVolume('music', p.settings.musicVol);
   Haptics.enabled = p.settings.haptics;
 }
 
@@ -118,7 +340,7 @@ function confirmDelete(p) {
   openModal({
     title: `Remove ${p.name}?`,
     body: 'Their stars, stardust and powerups will vanish into the void.',
-    actions: [{ label: 'Keep' }, { label: 'Remove', primary: true, onClick: () => { Store.deletePlayer(p); renderPlayers(); } }],
+    actions: [{ label: 'Keep' }, { label: 'Remove', primary: true, onClick: () => { if (Race.joined(p) && Race.available()) Race.leave(p).catch(() => {}); Tuning.forget(p); Store.deletePlayer(p); renderPlayers(); } }],
   });
 }
 
@@ -127,6 +349,7 @@ function goToPlayers() {
   App.player = null;
   applyThemeCss(getTheme('zodiac'));
   Sky.setTheme(getTheme('zodiac'));
+  Sky.setFestive(Seasons.current()?.overlay);
   renderPlayers();
   showScreen('playersScreen');
 }
@@ -172,13 +395,16 @@ $('cancelNewPlayer').addEventListener('click', goToPlayers);
 
 function welcomeModal(p) {
   const sign = findSign(p.sign);
+  const fest = festNow(p);
+  // Arriving mid-festival: its greeting comes next, then the first level.
+  const play = () => (fest && !Store.festival(p, fest).greeted ? greetFestival(fest, () => startCampaign(p.unlocked)) : startCampaign(p.unlocked));
   openModal({
     title: `Welcome, ${p.name}`,
     body: el('div', {}, [
       el('p', { text: `The ${sign.name} stars have been expecting you. Here's a little something to begin your journey:` }),
       rewardChips({ stardust: CONFIG.START_GIFT.stardust, powerups: CONFIG.START_GIFT.powerups }),
     ]),
-    actions: [{ label: 'Let’s play! ✦', primary: true, onClick: () => startCampaign(p.unlocked) }],
+    actions: [{ label: 'Let’s play! ✦', primary: true, onClick: play }],
   });
   Sound.powerup();
 }
@@ -188,8 +414,13 @@ function selectPlayer(p) {
   App.player = p;
   Store.data.lastPlayer = p.id;
   Store.save();
+  Tuning.use(p, 'session');
+  Tuning.use(p, `site:${Race.site() || 'other'}`);
+  Tuning.snapshot(p);
+  Lessons.migrate(p);
   applyPlayerSettings();
   goHome();
+  maybeInvite();
 }
 
 // ---------- Home ----------
@@ -206,23 +437,590 @@ function renderHome() {
   $('homeName').textContent = p.name;
   updateResources();
   const h = Horoscope.forDay(sign);
-  const date = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
-  $('horoscope').replaceChildren(
-    el('div', { class: 'horo-head' }, [avatarEl(p.sign), el('div', {}, [el('p', { class: 'horo-title', text: `${sign.name} · Today's reading` }), el('p', { class: 'horo-date', text: date })])]),
+  const now = Seasons.now();
+  const date = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  const fest = festNow(p, now);
+  const sky = Seasons.skyBonuses(p.sign, now);
+  $('horoscope').replaceChildren(...[
+    el('div', { class: 'horo-head' }, [avatarEl(p.sign), el('div', {}, [el('p', { class: 'horo-title', text: `${sign.name} · Today's reading` }), el('p', { class: 'horo-date', text: `${date} · ☉ ${findSign(Seasons.sunSign(now)).name} season` })])]),
+    fest ? el('p', { class: 'horo-fest', text: `${fest.icon} ${U.pick(U.rng(U.hash(fest.key + U.todayKey(now))), fest.readings)}` }) : null,
     el('p', { class: 'horo-text', text: h.text }),
-    el('div', { class: 'horo-facts' }, [el('span', { text: `Mood: ${h.mood}` }), el('span', { text: `Lucky orb: ${h.lucky}` }), el('span', { text: `Lucky number: ${h.number}` })]),
-  );
+    sky.length ? el('p', { class: 'horo-sky', text: `${sky.map(b => `${b.icon} ${b.note}`).join(' · ')}: wins pay +50% stardust` }) : null,
+    el('div', { class: 'horo-facts' }, [el('span', { text: `🌙 ${h.mood}` }), el('span', { text: `🔮 ${h.lucky}` }), el('span', { text: `🎲 lucky ${h.number}` })]),
+  ].filter(Boolean));
   const lp = Levels.campaign(p.unlocked);
   $('playSub').textContent = `Level ${p.unlocked} · ${lp.title}`;
+  // Levels past the pre-baked table calibrate on the device: do it now, idle, so Play is instant.
+  if (Levels.generate(lp, { calibrate: false }).estimated) Calibration.later(lp, () => {}, 400);
   $('fortuneBadge').hidden = !Store.dailyAvailable(p);
+  const bonus = $('playBonus');
+  bonus.hidden = !Store.firstWinAvailable(p);
+  Icons.setText(bonus, `🌅 First win +${CONFIG.FIRST_WIN_BONUS} ✨`);
+  renderFestivalBanner();
+  renderForgeTile(p);
+  renderProgressRow();
+  renderRaceCard();
   renderQuests();
+  const sigils = noteSigils();
+  renderGrimoireStrip();
+  if (sigils.length && sigils[0].first) whenHomeFree(p, () => grimoireAwakens(sigils), 1500);
+  else if (sigils.length) sigilToast(sigils);
+  const lesson = Lessons.dueHome(p);
+  // While a festival runs, its greeting is how festivals are first met.
+  if (fest && !Store.festival(p, fest).greeted && (!lesson || lesson.id === 'festivals')) {
+    whenHomeFree(p, () => { if (!Store.festival(p, fest).greeted) greetFestival(fest); }, 700);
+  } else if (lesson) whenHomeFree(p, () => homeLesson(lesson), 900);
   Sky.setConstellation(sign.id);
 }
 
-function renderQuests() {
+// ---------- Lessons (js/lessons.js) ----------
+// A lesson's picture: the game's own orbs at work, in the player's theme.
+function lessonDemo(lesson) {
+  return Lessons.demo(lesson.id, { theme: getTheme(App.player.theme), token: (Seasons.current() || Seasons.next())?.token });
+}
+
+// Something new, in a window of its own: a ribbon saying what kind of thing
+// it is, its picture in a gilded frame, and any powerups that come with it,
+// which fly down to the power bar when the player is ready. onOk runs after
+// the button; onClose after Escape or a tap outside.
+function lessonWindow(lesson, { label = lesson.ok || 'Lovely ✦', onOk, onClose = onOk } = {}) {
+  const gift = lesson.gift ? el('span', { class: 'reward-chip lesson-gift', text: Lessons.giftText(lesson) }) : null;
+  Sound.powerup();
+  openModal({
+    kicker: `✦ ${Lessons.kicker(lesson)} ✦`,
+    cls: 'lesson-modal',
+    title: lesson.title,
+    body: el('div', { class: 'lesson' }, [
+      el('div', { class: 'lesson-stage' }, lessonDemo(lesson)),
+      el('p', { class: 'lesson-text', text: lesson.text }),
+      gift,
+    ]),
+    actions: [{
+      label, primary: true, keepOpen: true,
+      onClick: () => {
+        if (gift) flyRewards(gift, `power-${lesson.power}`, POWERUPS[lesson.power].icon, 4, true);
+        closeModal();
+        onOk?.();
+      },
+    }],
+    onClose,
+  });
+}
+
+// Something new has opened (festivals, the Star Forge): a little welcome.
+function homeLesson(lesson) {
   const p = App.player;
+  if (p.tips[lesson.id]) return;
+  Lessons.learn(p, lesson);
+  Tuning.use(p, `lesson:${lesson.id}`);
+  const forge = lesson.id === 'forge';
+  lessonWindow(lesson, { label: forge ? 'Visit the Forge ✦' : 'Lovely ✦', onOk: forge ? openForge : renderHome, onClose: renderHome });
+}
+
+// ---------- Wheel of the Year ----------
+const fmtDay = d => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
+// What a festival track step pays, in words (no theme once it is kept).
+function trackRewardText(r, fest, owned = false) {
+  const out = [];
+  if (r.stardust) out.push(`✨ ${r.stardust}`);
+  for (const [id, n] of Object.entries(r.powerups || {})) out.push(`${POWERUPS[id].icon}${n > 1 ? `×${n}` : ''}`);
+  if (r.lives) out.push(`💜 ${r.lives}`);
+  if (r.theme && !owned) out.push(`🎨 ${THEMES[fest.id].name}`);
+  return out.join('  ');
+}
+
+const FEST_LAST = () => FESTIVAL_TRACK[FESTIVAL_TRACK.length - 1].at;
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// How far from one goal on the track to the next, as a bar width.
+const festPct = pr => `${Math.min(100, Math.max(0, ((pr.tokens - pr.from) / (pr.goal - pr.from)) * 100))}%`;
+
+// Home: the festival running now (its track), or the next one coming.
+function renderFestivalBanner() {
+  const p = App.player, b = $('festivalBanner');
+  const fest = festNow(p);
+  b.hidden = !Store.opens(p, 'festivals');
+  if (b.hidden) return;
+  if (!fest) {
+    const nx = Seasons.next();
+    b.className = 'festival-banner quiet';
+    b.replaceChildren(
+      arcanaEl(nx),
+      el('span', { class: 'fb-main' }, [el('b', { text: `${nx.name} is coming` }), el('span', { text: `The Wheel turns in ${nx.daysUntil} ${nx.daysUntil === 1 ? 'day' : 'days'}` })]),
+    );
+    b.onclick = () => { Sound.click(); festivalModal(nx); };
+    return;
+  }
+  const pr = Store.festivalProgress(p, fest);
+  const owned = p.themesOwned.includes(fest.id);
+  const bless = Store.blessings(p, fest);
+  const urgent = fest.daysLeft <= 3 && !owned;
+  b.className = 'festival-banner';
+  b.replaceChildren(
+    arcanaEl(fest),
+    el('span', { class: 'fb-main' }, [
+      el('b', { text: `${fest.name} festival` }),
+      el('span', { text: pr.step ? `${pr.tokens}/${pr.goal} ${fest.token.glyph} · next: ${trackRewardText(pr.reward, fest, owned)}` : `${THEMES[fest.id].name} kept · 🎁 ${pr.tokens}/${pr.goal} ${fest.token.glyph}` }),
+      el('span', { class: 'quest-bar' }, el('span', { class: 'quest-fill', style: { width: festPct(pr) } })),
+      bless ? el('span', { class: 'fb-bless', text: `✦ ${plural(bless, 'blessed win', 'blessed wins')}: ${fest.token.glyph} count double` }) : null,
+    ]),
+    el('span', { class: `fb-days${urgent ? ' urgent' : ''}`, text: fest.daysLeft === 1 ? 'Last day!' : `${fest.daysLeft}d left` }),
+  );
+  b.onclick = () => { Sound.click(); festivalModal(fest); };
+}
+
+// Try (or wear) a festival theme; remember the everyday one to go back to.
+function useTheme(id) {
+  const p = App.player;
+  Tuning.use(p, `theme:${id}`);
+  if (!getTheme(p.theme).festival) p.themeBefore = p.theme;
+  p.theme = id;
+  Store.save();
+  applyPlayerSettings();
+  Sound.chime(2);
+}
+
+// A swatch of a theme's sky and orbs (Themes screen and festival cards),
+// in that theme's own colours.
+function themeSwatch(t) {
+  return el('div', { class: 'theme-swatch palette', style: { ...themeVars(t), background: `linear-gradient(180deg, ${t.sky[0]}, ${t.sky[1]} 60%, ${t.sky[2]})` } },
+    t.orbs.slice(0, 6).map(o => el('i', { style: { '--fill': o.fill } }, el('b', { plain: o.glyph }))));
+}
+
+// A sabbat's trump card, printed in its festival theme's colours whatever
+// theme is in use. `big` adds the card's name, for the festival's own screen.
+function arcanaEl(fest, big = false) {
+  const { n, name } = fest.arcana;
+  return el('span', { class: `arcana palette${big ? ' big' : ''}`, style: themeVars(THEMES[fest.id]), role: big ? 'img' : null, 'aria-label': big ? `${fest.name}: ${n}, ${name}` : null, 'aria-hidden': big ? null : 'true' }, [
+    el('span', { class: 'arcana-n', text: n }),
+    el('span', { class: 'arcana-icon', text: fest.icon }),
+    el('span', { class: 'arcana-name', text: name }),
+  ]);
+}
+
+// Details of a festival: its lore, the track, and its theme. `fest` may be
+// one still to come (from Seasons.next()).
+function festivalModal(fest) {
+  const p = App.player;
+  const theme = THEMES[fest.id];
+  const live = Seasons.current()?.key === fest.key;
+  const owned = p.themesOwned.includes(fest.id);
+  const f = live ? Store.festival(p, fest) : null;
+  const body = [arcanaEl(fest, true), el('p', { class: 'arcana-meaning', text: fest.arcana.meaning }), el('p', { text: fest.lore })];
+  if (live) {
+    const { BLESS_PER_DAY, BLESS_CAP, GREAT_VALUE, GIFT_EVERY } = FESTIVAL_RULES;
+    const bless = Store.blessings(p, fest);
+    body.push(el('p', { class: 'muted', style: { marginTop: '8px' }, text: `${fest.quest} Look for ${fest.token.glyph} on orbs: pop or drop them, and win the level to keep them.` }));
+    body.push(el('div', { class: 'fest-rules' }, [
+      el('p', {}, [el('b', { text: '✦ Blessed wins. ' }), `Your first ${BLESS_PER_DAY} wins each day count double, and a missed day saves them, up to ${BLESS_CAP}. `, el('b', { class: 'fest-now', text: bless ? `${bless} waiting now.` : 'More tomorrow.' })]),
+      el('p', {}, [el('b', { text: `🌟 Great ${fest.token.name}. ` }), `Some skies hide one worth ${GREAT_VALUE}. A Full Moon always does.`]),
+    ]));
+    body.push(el('div', { class: 'fest-track' }, FESTIVAL_TRACK.map((m, i) => el('div', { class: `fest-step${i < f.reached ? ' done' : ''}${i === f.reached ? ' next' : ''}` }, [
+      el('span', { class: 'fest-at', text: `${m.at} ${fest.token.glyph}` }),
+      el('span', { class: 'fest-reward', text: trackRewardText(m.reward, fest, owned) }),
+      el('span', { class: 'fest-check', text: i < f.reached ? '✓' : i === f.reached ? `${f.tokens}/${m.at}` : '' }),
+    ]))));
+    body.push(el('p', { class: 'muted', text: f.reached < FESTIVAL_TRACK.length ? `Then a 🎁 gift for every ${GIFT_EVERY} more.` : `🎁 A gift for every ${GIFT_EVERY} more: ${f.tokens}/${Store.festivalProgress(p, fest).goal} ${fest.token.glyph}` }));
+  } else {
+    body.push(el('p', { class: 'muted', style: { marginTop: '8px' }, text: `The festival runs ${fmtDay(fest.start)} to ${fmtDay(new Date(fest.end - 1))}, with ${fest.name} itself on ${fmtDay(fest.date)}. While it runs, gather ${fest.token.name} ${fest.token.glyph} for rewards and keep its theme.` }));
+  }
+  body.push(el('div', { class: 'fest-theme' }, [
+    themeSwatch(theme),
+    el('p', {}, [el('b', { text: theme.name }), el('span', { class: 'muted', text: owned ? ' · yours to keep' : live ? ` · try it now; ${FEST_LAST()} ${fest.token.glyph} keeps it` : ' · a festival theme' })]),
+  ]));
+  if (live) body.push(el('p', { class: 'muted', text: `${fest.daysLeft} ${fest.daysLeft === 1 ? 'day' : 'days'} left · ${fest.name} is ${fmtDay(fest.date)}` }));
+  const canUse = (live || owned) && p.theme !== fest.id;
+  openModal({
+    title: live ? `Blessed ${fest.name}` : `${fest.name} is coming`,
+    body: el('div', {}, body),
+    actions: [{ label: 'Close' }, canUse ? { label: `Use ${theme.name} ✦`, primary: true, onClick: () => { useTheme(fest.id); renderHome(); } } : null].filter(Boolean),
+  });
+}
+
+// The first visit during a festival: a greeting and the theme to try.
+// `then`: what comes after, however the window is closed (else home stays).
+function greetFestival(fest, then) {
+  const p = App.player;
+  Store.festival(p, fest).greeted = true;
+  // It introduces festivals too, so their lesson needn't come as well.
+  if (!p.tips.festivals) { Lessons.learn(p, Lessons.get('festivals')); Tuning.use(p, 'lesson:festivals'); }
+  Store.save();
+  const theme = THEMES[fest.id];
+  openModal({
+    title: `Blessed ${fest.name}!`,
+    body: el('div', {}, [
+      arcanaEl(fest, true),
+      el('p', { class: 'arcana-meaning', text: fest.arcana.meaning }),
+      el('p', { text: fest.lore }),
+      el('p', { class: 'muted', style: { marginTop: '8px' }, text: `For ${fest.daysLeft} days, ${fest.token.name} ${fest.token.glyph} appear on orbs. Collect them for rewards all the way, and ${FEST_LAST()} to keep the ${theme.name} theme. Your first ${FESTIVAL_RULES.BLESS_PER_DAY} wins each day are blessed: they count double.` }),
+      el('div', { class: 'fest-theme' }, [themeSwatch(theme)]),
+    ]),
+    actions: [{ label: 'Later', onClick: then }, p.theme !== fest.id ? { label: `Try ${theme.name} ✦`, primary: true, onClick: () => { useTheme(fest.id); (then || renderHome)(); } } : null].filter(Boolean),
+    onClose: then,
+  });
+  Sound.praise();
+}
+
+// Win screen: bank the collectibles, fill the bar towards the next goal, and
+// pay any track rewards and gifts reached.
+function festivalWinRow(p, fest, gained, blessed) {
+  const ownedBefore = p.themesOwned.includes(fest.id);
+  const before = Store.festivalProgress(p, fest);
+  const reached = Store.addTokens(p, fest, gained);
+  const after = Store.festivalProgress(p, fest);
+  const pay = { stardust: 0, powerups: {}, lives: 0 };
+  for (const m of reached) {
+    pay.stardust += m.reward.stardust || 0;
+    pay.lives += m.reward.lives || 0;
+    for (const [id, n] of Object.entries(m.reward.powerups || {})) pay.powerups[id] = (pay.powerups[id] || 0) + n;
+    if (m.reward.theme && !ownedBefore) pay.theme = fest.id;
+  }
+  if (reached.length) grant(p, pay, 'festival');
+  const fill = el('div', { class: 'quest-fill', style: { width: festPct(before) } });
+  const count = el('span', { class: 'chest-count', text: `${before.tokens}/${before.goal}` });
+  const bless = Store.blessings(p, fest);
+  const row = el('div', { class: 'chest-row fest-row' }, [
+    el('span', { class: 'chest-icon', 'aria-hidden': 'true', text: fest.icon }),
+    el('div', { class: 'chest-main' }, [
+      el('p', { class: 'chest-title' }, [`${fest.name}: +${gained} ${fest.token.name}`, blessed ? el('span', { class: 'fest-x2', text: ' ✦ ×2' }) : null]),
+      el('div', { class: 'quest-bar' }, fill),
+      blessed ? el('p', { class: 'fest-bless-left', text: bless ? `✦ ${plural(bless, 'blessed win', 'blessed wins')} left` : '✦ More blessed wins tomorrow' }) : null,
+    ]),
+    count,
+    reached.length ? el('div', { class: 'fest-paid zoomable zoom-wait' }, [
+      el('p', { class: 'chest-title', text: pay.theme ? `✦ ${THEMES[fest.id].name} is yours to keep!` : reached.some(m => m.at) ? '✦ Festival reward!' : '🎁 Festival gift!' }),
+      rewardChips(pay),
+    ]) : null,
+  ]);
+  // In its turn on the win screen (see playWin): the bar fills to the goal it
+  // was on and what that goal pays zooms in; past one, the bar starts on the next.
+  const paid = row.querySelector('.fest-paid');
+  const restart = () => {
+    fill.style.transition = 'none';
+    fill.style.width = '0%';
+    void fill.offsetWidth;
+    fill.style.transition = '';
+    fill.style.width = festPct(after);
+  };
+  row.play = fast => {
+    count.textContent = `${after.tokens}/${after.goal}`;
+    if (!reached.length) { fill.style.width = festPct(after); return WIN_PACE.bar; }
+    Sound.chime(4);
+    if (fast) { paid.classList.remove('zoom-wait'); restart(); return 0; }
+    fill.style.width = '100%';
+    setTimeout(() => paid.classList.remove('zoom-wait'), WIN_PACE.bar);
+    setTimeout(restart, WIN_PACE.bar + 300);
+    return WIN_PACE.bar * 2 + 300 + WIN_PACE.zoom;
+  };
+  return row;
+}
+
+// The level intro: what hides in this sky, and whether this win is blessed.
+function introFestival(fest, game) {
+  const t = fest.token;
+  return el('p', { class: 'intro-fest' }, [
+    `${fest.icon} ${plural(game.tokenOrbs, t.one, t.name)} ${t.glyph} ${game.tokenOrbs === 1 ? 'hides' : 'hide'} in this sky`,
+    game.tokenGreat ? el('span', { class: 'intro-great', text: `🌟 One is great: worth ${FESTIVAL_RULES.GREAT_VALUE}` }) : null,
+    game.tokenMult > 1 ? el('span', { class: 'intro-bless', text: `✦ A blessed win: ${t.name} count double (your first ${FESTIVAL_RULES.BLESS_PER_DAY} wins each day are blessed)` }) : null,
+  ]);
+}
+
+// ---------- Grimoire ----------
+// A sigil: its glyph on a disc of its tier's metal (0 = not yet inscribed).
+function sigilEl(glyph, tier, size = '56px') {
+  return el('span', { class: `sigil t${tier}`, style: { '--size': size }, 'aria-hidden': 'true', plain: `${glyph}\uFE0E` });
+}
+
+const tierName = t => SIGIL_TIERS[t - 1].short || SIGIL_TIERS[t - 1].name;
+
+// The highest new tier of each sigil, for showing.
+const topTiers = list => [...new Map(list.map(x => [x.sigil.id, x])).values()];
+
+// Inscribe sigil tiers newly reached and pay their stardust. Returns them.
+// A new tier's stardust waits to be claimed on its sigil's page (claimSigil).
+// The Grimoire's awakening, for a save from before it, pays what was already
+// earned at once: its own window shows it.
+function noteSigils() {
+  const p = App.player;
+  const list = Grimoire.check(p);
+  if (list.some(x => x.first)) grant(p, { stardust: Grimoire.reward(list) }, 'grimoire');
+  else if (list.length) Grimoire.owe(p, list);
+  return list;
+}
+
+// Tapped: the inscribed sigils' pages, over whatever window is up.
+// Every tier just reached is marked on the pages ("id:tier").
+// onChange: after a claim on them.
+const openSigils = (list, onChange) => {
+  const top = topTiers(list);
+  sigilModal(top[0].sigil, top.map(x => x.sigil), { over: true, fresh: new Set(list.map(x => `${x.sigil.id}:${x.tier}`)), onChange });
+};
+
+function sigilToast(list) {
+  const top = topTiers(list);
+  toast(top.length === 1 ? `📖 ${top[0].sigil.glyph} ${top[0].sigil.name}: ${tierName(top[0].tier)}! Tap to claim ${Grimoire.reward(list)} ✨` : `📖 ${top.length} sigils inscribed! Tap to claim ${Grimoire.reward(list)} ✨`, () => openSigils(list, renderHomeIfShown));
+  Sound.praise();
+}
+
+// A tier's stardust, claimed on its sigil's page: its button becomes the tier's tick.
+function claimSigil(s, tier, button, onClaim) {
+  const p = App.player, dust = Grimoire.claim(p, s.id, tier);
+  if (!dust) return;
+  grant(p, { stardust: dust }, 'grimoire');
+  Sound.powerup();
+  toast(`✨ +${dust} stardust`);
+  button.replaceWith(el('span', { class: 'st-state', text: '✓' }));
+  onClaim?.();
+}
+const renderHomeIfShown = () => { if (App.screen === 'homeScreen') renderGrimoireStrip(); };
+
+// Run fn on the home screen once no other window is open (a festival greeting
+// comes first).
+function whenHomeFree(p, fn, delay = 800, tries = 20) {
+  setTimeout(() => {
+    if (App.player !== p || App.screen !== 'homeScreen') return;
+    if (modalOpen()) { if (tries > 0) whenHomeFree(p, fn, 1000, tries - 1); return; }
+    fn();
+  }, delay);
+}
+
+// Win screen: sigils inscribed by this level. Its stardust is paid already;
+// the row waits (see .claim) until the player has looked at the sigils.
+function sigilWinRow(list) {
+  if (!list.length) return null;
+  const top = topTiers(list);
+  Sound.praise();
+  // Like the Moon Task row: it glows with what there is to claim until it is all claimed.
+  const end = el('span');
+  const show = () => {
+    const n = Grimoire.owed(App.player, list);
+    row.classList.toggle('claim', n > 0);
+    end.className = n ? 'claim-pill' : 'chest-count';
+    Icons.setText(end, n ? `Claim ${n} ✨` : 'Claimed ✓');
+  };
+  const row = el('button', {
+    type: 'button', class: 'chest-row tap-row sigil-row',
+    onclick: () => { Sound.click(); openSigils(list, show); },
+  }, [
+    el('span', { class: 'sigil-row-icons halo' }, top.slice(0, 3).map(x => sigilEl(x.sigil.glyph, x.tier, '34px'))),
+    el('span', { class: 'chest-main' }, [
+      el('span', { class: 'chest-title', text: top.length === 1 ? 'Sigil inscribed!' : `${top.length} sigils inscribed!` }),
+      el('span', { class: 'sigil-row-sub', text: top.map(x => `${x.sigil.name}: ${tierName(x.tier)}`).join(' · ') }),
+    ]),
+    end,
+  ]);
+  show();
+  return row;
+}
+
+// The first visit: sigils already earned before there was a Grimoire.
+function grimoireAwakens(list) {
+  const top = topTiers(list);
+  openModal({
+    title: 'The Grimoire awakens',
+    body: el('div', {}, [
+      el('p', { class: 'fest-icon', 'aria-hidden': 'true', text: '📖' }),
+      el('p', { text: `A book of sigils, written by what you do. Each one is transmuted as you go: lead, then silver, then gold, and at last the Philosopher’s Stone. Your deeds are already in it:` }),
+      el('div', { class: 'sigil-awaken' }, top.map(x => sigilEl(x.sigil.glyph, x.tier, '44px'))),
+      el('p', { class: 'muted', text: `${list.length} ${list.length === 1 ? 'sigil' : 'sigils'} inscribed` }),
+      rewardChips({ stardust: Grimoire.reward(list) }),
+    ]),
+    actions: [{ label: 'Later' }, { label: 'Open it ✦', primary: true, onClick: openGrimoire }],
+  });
+  Sound.praise();
+}
+
+// Home: the sigil nearest its next tier; or, while stardust waits to be
+// claimed, the sigil that earned it, glowing like a win screen row with
+// something waiting (.claim), and a tap opens its page to claim it.
+function renderGrimoireStrip() {
+  const p = App.player;
+  const c = Grimoire.count(p), near = Grimoire.nearest(p);
+  const owing = topTiers(Grimoire.owing(p)), strip = $('grimoireStrip');
+  strip.classList.toggle('claim', owing.length > 0);
+  if (owing.length) {
+    const top = owing[owing.length - 1];
+    strip.replaceChildren(
+      el('span', { class: 'halo' }, sigilEl(top.sigil.glyph, top.tier, '42px')),
+      el('span', { class: 'gs-main' }, [
+        el('b', { text: 'Grimoire' }),
+        el('span', { text: owing.length === 1 ? `${top.sigil.name}: ${tierName(top.tier)} inscribed!` : `${owing.length} sigils inscribed!` }),
+      ]),
+      el('span', { class: 'claim-pill gs-claim' }, [el('span', { class: 'gs-claim-word', text: 'Claim' }), el('span', { class: 'gs-claim-n', text: `${Grimoire.owed(p)} ✨` })]),
+    );
+    return;
+  }
+  strip.replaceChildren(
+    near ? sigilEl(near.s.glyph, near.pr.tier, '42px') : el('span', { class: 'gs-book', 'aria-hidden': 'true', text: '📖' }),
+    el('span', { class: 'gs-main' }, [
+      el('b', { text: 'Grimoire' }),
+      el('span', { text: near ? `${near.s.name}: ${U.fmtNum(near.pr.value)}/${U.fmtNum(near.pr.goal)} to ${tierName(near.pr.tier + 1)}` : 'Every sigil is the Stone. The Great Work is done.' }),
+      near ? el('span', { class: 'quest-bar' }, el('span', { class: 'quest-fill', style: { width: `${Math.round(near.k * 100)}%` } })) : null,
+    ]),
+    el('span', { class: 'gs-count', text: `${c.earned}/${c.total}` }),
+  );
+}
+
+function openGrimoire() {
+  Tuning.use(App.player, 'grimoire');
+  noteSigils();
+  renderGrimoire();
+  showScreen('grimoireScreen');
+}
+
+function renderGrimoire() {
+  const p = App.player;
+  const c = Grimoire.count(p);
+  $('grimoireCount').textContent = `${c.earned}/${c.total}`;
+  const card = s => {
+    const pr = Grimoire.progress(p, s), owed = Grimoire.owed(p, s.id);
+    return el('button', { type: 'button', class: `sigil-card${owed ? ' claim' : ''}`, 'aria-label': `${s.name}: ${pr.tier ? tierName(pr.tier) : 'not yet inscribed'}${owed ? `, ${owed} stardust to claim` : ''}`, onclick: () => { Sound.click(); sigilModal(s, [s], { onChange: renderGrimoire }); } }, [
+      el('span', { class: owed ? 'halo' : '' }, sigilEl(s.glyph, pr.tier)),
+      el('span', { class: 'sc-name', text: s.name }),
+      owed ? el('span', { class: 'claim-pill', text: `Claim ${owed} ✨` })
+      : pr.goal === null
+        ? el('span', { class: 'sc-done', text: 'The Stone ✦' })
+        : el('span', { class: 'quest-bar' }, el('span', { class: 'quest-fill', style: { width: `${Math.min(100, ((pr.value - pr.from) / (pr.goal - pr.from)) * 100)}%` } })),
+    ]);
+  };
+  $('grimoire').replaceChildren(
+    el('p', { class: 'panel-hint center', text: 'Each sigil is transmuted through the alchemists’ Great Work as you play: from lead to silver to gold, and at last the Philosopher’s Stone.' }),
+    el('div', { class: 'tier-legend' }, SIGIL_TIERS.map((t, i) => el('span', { class: 'tl-item' }, [sigilEl(t.glyph, i + 1, '30px'), el('span', { text: t.short || t.name })]))),
+    ...SIGIL_GROUPS.flatMap(g => [
+      el('h3', { class: 'grimoire-section', text: g.name }),
+      el('p', { class: 'grimoire-sub', text: g.sub }),
+      el('div', { class: 'sigil-grid' }, SIGILS.filter(s => s.group === g.id).map(card)),
+    ]),
+  );
+}
+
+// A sigil's page: its lore and the four tiers of the Work. A tier reached is
+// in its metal with a tick, or a button to claim its stardust until it is
+// claimed; the next shows how far along it is; the rest are grey and locked.
+// fresh: tiers just reached ("id:tier"), which glow. onClaim: after a claim.
+function sigilDetail(s, fresh = new Set(), onClaim) {
+  const pr = Grimoire.progress(App.player, s);
+  return el('div', { class: 'sigil-detail' }, [
+    sigilEl(s.glyph, pr.tier, '88px'),
+    el('p', { class: 'sigil-lore', text: s.lore }),
+    el('p', { class: 'muted', text: pr.tier ? `${SIGIL_TIERS[pr.tier - 1].name} · ${SIGIL_TIERS[pr.tier - 1].stage}` : 'Not yet inscribed' }),
+    el('div', { class: 'sigil-tiers' }, SIGIL_TIERS.map((t, i) => {
+      const state = i < pr.tier ? 'done' : i === pr.tier ? 'next' : 'locked';
+      const isNew = state === 'done' && fresh.has(`${s.id}:${i + 1}`);
+      return el('div', { class: `sigil-tier ${state}${isNew ? ' fresh' : ''}` }, [
+        sigilEl(s.glyph, i + 1, '30px'),
+        el('span', { class: 'st-text' }, [
+          el('b', {}, [t.short || t.name, isNew ? el('span', { class: 'st-new', text: 'New!' }) : null]),
+          el('span', { text: s.text(s.goals[i]) }),
+          state === 'next' ? el('span', { class: 'quest-bar' }, el('span', { class: 'quest-fill', style: { width: `${Math.min(1, pr.value / s.goals[i]) * 100}%` } })) : null,
+        ]),
+        state === 'done' && Grimoire.owes(App.player, s.id, i + 1)
+          ? el('button', { type: 'button', class: 'btn btn-small btn-primary st-claim', onclick: e => claimSigil(s, i + 1, e.currentTarget, onClaim) }, `Claim ${t.reward}✨`)
+          : el('span', { class: 'st-state', text: state === 'done' ? '✓' : state === 'next' ? `${U.fmtNum(pr.value)}/${U.fmtNum(s.goals[i])}` : '🔒' }),
+      ]);
+    })),
+    s.best ? el('p', { class: 'muted', text: `Your best: ${U.fmtNum(pr.value)}` }) : null,
+  ]);
+}
+
+// One sigil's page, or several to swipe through (left and right, the arrows,
+// or the arrow keys), with dots for where you are. With several, the ribbon
+// counts them ("Sigil 1 of 2"), the page nudges sideways as it opens and the
+// next arrow pulses until it is used, so the rest aren't missed.
+function sigilModal(s, list = [s], { over = false, fresh, onChange } = {}) {
+  let i = Math.max(0, list.indexOf(s));
+  const many = list.length > 1;
+  const page = el('div', { class: 'sigil-page' });
+  const dots = many ? el('div', { class: 'sigil-dots', 'aria-hidden': 'true' }, list.map(() => el('span'))) : null;
+  const go = d => {
+    const k = U.clamp(i + d, 0, list.length - 1);
+    if (k === i) return;
+    i = k;
+    carousel.classList.remove('hint');
+    Sound.click();
+    show(d);
+  };
+  const nav = (d, label) => el('button', { type: 'button', class: `sigil-nav ${d < 0 ? 'prev' : 'next'}`, 'aria-label': label, onclick: () => go(d) }, d < 0 ? '‹' : '›');
+  const prev = many ? nav(-1, 'Previous sigil') : null, next = many ? nav(1, 'Next sigil') : null;
+  const show = d => {
+    Icons.setText($('modalTitle'), list[i].name);
+    if (many) Icons.setText($('modalKicker'), `Sigil ${i + 1} of ${list.length}`);
+    page.replaceChildren(sigilDetail(list[i], fresh, onChange));
+    page.classList.remove('from-left', 'from-right');
+    if (d) { void page.offsetWidth; page.classList.add(d > 0 ? 'from-right' : 'from-left'); }
+    if (!many) return;
+    [...dots.children].forEach((dot, k) => dot.classList.toggle('on', k === i));
+    prev.disabled = i === 0;
+    next.disabled = i === list.length - 1;
+  };
+  // A swipe: mostly sideways, and far enough to mean it.
+  let start = null;
+  const swipe = many ? {
+    onpointerdown: e => { start = { x: e.clientX, y: e.clientY }; },
+    onpointerup: e => {
+      if (!start) return;
+      const dx = e.clientX - start.x, dy = e.clientY - start.y;
+      start = null;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3) go(dx < 0 ? 1 : -1);
+    },
+    onpointercancel: () => { start = null; },
+  } : {};
+  const carousel = el('div', { class: `sigil-carousel${many ? ' many hint' : ''}`, ...swipe }, [prev, page, next]);
+  openModal({
+    title: list[i].name,
+    kicker: many ? `Sigil ${i + 1} of ${list.length}` : undefined,
+    body: el('div', {}, [carousel, dots]),
+    actions: [{ label: 'Close', primary: true }],
+    over,
+  });
+  show(0);
+}
+
+// Home: the Lucky Streak ladder and the Star Chest, side by side.
+function renderProgressRow() {
+  const p = App.player;
+  const tier = Store.streakTier(p);
+  const chest = Store.chest(p);
+  const streakCard = el('div', { class: `prog-card streak${tier ? ' hot' : ''}` }, [
+    el('p', { class: 'prog-title' }, ['Lucky Streak', flamesEl(tier)]),
+    el('p', { class: 'prog-sub', text: tier >= 3 ? `×${p.winStreak} wins! ${STREAK_TEXT[3]}` : STREAK_TEXT[tier] }),
+  ]);
+  const chestCard = el('div', { class: `prog-card chest${chest.ready ? ' ready' : ''}` }, [
+    el('p', { class: 'prog-title' }, [el('span', { class: 'chest-icon', 'aria-hidden': 'true', text: '🎁' }), 'Star Chest']),
+    chest.ready
+      ? el('button', { type: 'button', class: 'btn btn-small btn-primary', onclick: homeChest }, 'Open! ✦')
+      : el('div', { class: 'chest-meter' }, [
+        el('div', { class: 'quest-bar' }, el('div', { class: 'quest-fill', style: { width: `${(chest.have / chest.goal) * 100}%` } })),
+        el('span', { class: 'prog-sub', text: `${chest.have}/${chest.goal} ★` }),
+      ]),
+  ]);
+  // A streak only charges the Cosmic Meter: no streak before the meter opens.
+  $('progressRow').replaceChildren(...(Store.opens(p, 'meter') ? [streakCard, chestCard] : [chestCard]));
+}
+
+function homeChest(e) {
+  const p = App.player;
+  const reward = openStarChest(p);
+  if (!reward) return;
+  flyRewards(e.currentTarget, 'dustPill', '✨', 10);
+  openModal({
+    title: reward.big ? 'Grand Star Chest!' : 'Star Chest',
+    body: el('div', {}, [
+      el('p', { class: 'chest-burst', 'aria-hidden': 'true', text: '🎁' }),
+      el('p', { text: reward.big ? 'Every third chest overflows. Look at all this:' : `${CONFIG.STAR_CHEST} stars gathered. The chest creaks open:` }),
+      rewardChips(reward),
+    ]),
+    actions: [{ label: 'Wonderful ✦', primary: true, onClick: renderHome }],
+    onClose: renderHome,
+  });
+}
+
+// The Moon Tasks, each with its bar and a button to claim it once done.
+// onClaim(button) runs after a claim.
+function questRows(p, onClaim) {
   const qs = Store.quests(p);
-  const rows = qs.list.map(q => {
+  return qs.list.map(q => {
     const def = QUESTS.find(d => d.id === q.id);
     const complete = q.progress >= q.goal;
     const reward = QUEST_REWARDS[q.tier];
@@ -234,17 +1032,58 @@ function renderQuests() {
       ]),
       q.claimed
         ? el('span', { class: 'quest-done', text: '✓' })
-        : el('button', {
-          type: 'button', class: `btn btn-small ${complete ? 'btn-primary' : 'btn-ghost'}`, disabled: !complete,
-          onclick: () => { q.claimed = true; grant(p, { stardust: reward }); Sound.coin(); Sound.powerup(); toast(`✨ +${reward} stardust`); maybeQuestBonus(); renderHome(); },
-        }, complete ? `Claim ${reward}✨` : `${q.progress}/${q.goal}`),
+        : !complete
+          ? el('span', { class: 'quest-count', text: `${q.progress}/${q.goal}` })
+          : el('button', {
+            type: 'button', class: 'btn btn-small btn-primary',
+            onclick: e => { q.claimed = true; grant(p, { stardust: reward }, 'moon_task'); Tuning.use(p, 'moon_task'); Sound.powerup(); toast(`✨ +${reward} stardust`); onClaim(e.currentTarget); maybeQuestBonus(); },
+          }, `Claim ${reward}✨`),
     ]);
   });
-  const allClaimed = qs.list.every(q => q.claimed);
+}
+const questsSub = p => Store.quests(p).list.every(q => q.claimed) ? 'All done! New tasks tomorrow.' : 'Finish all three for a bonus gift';
+
+function renderQuests() {
+  const p = App.player;
   $('quests').replaceChildren(
-    el('div', { class: 'quests-head' }, [el('h3', { text: '🌙 Moon Tasks' }), el('span', { class: 'quests-sub', text: allClaimed ? 'All done! New tasks tomorrow.' : 'Finish all three for a bonus gift' })]),
-    ...rows,
+    el('div', { class: 'quests-head' }, [el('h3', { text: '🌙 Moon Tasks' }), el('span', { class: 'quests-sub', text: questsSub(p) })]),
+    ...questRows(p, btn => { flyRewards(btn, 'dustPill'); renderHome(); }),
   );
+}
+
+// The Moon Tasks in a window, over the win screen when a level finished one.
+// onChange: after each claim (the win screen's row keeps count).
+function moonTasksModal({ over = false, onChange } = {}) {
+  const p = App.player;
+  const list = el('div', { class: 'quests-list' });
+  const fill = () => { list.replaceChildren(el('p', { class: 'quests-sub', text: questsSub(p) }), ...questRows(p, fill)); onChange?.(); };
+  fill();
+  openModal({ title: '🌙 Moon Tasks', body: list, actions: [{ label: 'Close', primary: true }], over });
+}
+
+// Win screen: Moon Tasks this level finished. While any of their stardust is
+// unclaimed the row waits (see .claim) and says how much; then it says so.
+function moonWinRow(p, done) {
+  if (!done.length) return null;
+  const text = done.map(q => QUESTS.find(d => d.id === q.id)?.text(q.goal)).filter(Boolean).join(' · ');
+  const owed = () => Store.quests(p).list.filter(q => !q.claimed && done.some(d => d.id === q.id)).reduce((sum, q) => sum + QUEST_REWARDS[q.tier], 0);
+  const end = el('span');
+  const show = () => {
+    const n = owed();
+    row.classList.toggle('claim', n > 0);
+    end.className = n ? 'claim-pill' : 'chest-count';
+    Icons.setText(end, n ? `Claim ${n} ✨` : 'Claimed ✓');
+  };
+  const row = el('button', { type: 'button', class: 'chest-row tap-row moon-row', onclick: () => { Sound.click(); moonTasksModal({ over: true, onChange: show }); } }, [
+    el('span', { class: 'chest-icon halo', 'aria-hidden': 'true', text: '🌙' }),
+    el('span', { class: 'chest-main' }, [
+      el('span', { class: 'chest-title', text: done.length === 1 ? 'Moon Task complete!' : `${done.length} Moon Tasks complete!` }),
+      el('span', { class: 'sigil-row-sub', text }),
+    ]),
+    end,
+  ]);
+  show();
+  return row;
 }
 
 function maybeQuestBonus() {
@@ -252,14 +1091,22 @@ function maybeQuestBonus() {
   const qs = Store.quests(p);
   if (qs.bonusClaimed || !qs.list.every(q => q.claimed)) return;
   qs.bonusClaimed = true;
-  const id = U.pick(Math.random, ['comet', 'bomb', 'prism', 'crystal']);
+  p.stats.moonTasks++;
+  const id = U.pick(Math.random, POWERUP_IDS);
   const reward = { stardust: 25, powerups: { [id]: 1 } };
-  grant(p, reward);
-  setTimeout(() => openModal({
-    title: 'Moon blessing!',
-    body: el('div', {}, [el('p', { text: 'You completed every Moon Task today. The moon smiles upon you:' }), rewardChips(reward)]),
-    actions: [{ label: 'Wonderful ✦', primary: true }],
-  }), 300);
+  grant(p, reward, 'moon_tasks_bonus');
+  setTimeout(() => {
+    // Claimed in the Moon Tasks window: there is nothing left in it, so the
+    // blessing takes its place, and closing it goes back to what was under
+    // the window (the win screen, or the game).
+    if (modalOpen() && $('modalBody').querySelector('.quests-list')) closeModal();
+    openModal({
+      over: modalOpen(),
+      title: 'Moon blessing!',
+      body: el('div', {}, [el('p', { text: 'You completed every Moon Task today. The moon smiles upon you:' }), rewardChips(reward)]),
+      actions: [{ label: 'Wonderful ✦', primary: true }],
+    });
+  }, 300);
 }
 
 function updateResources() {
@@ -279,10 +1126,16 @@ $('forgeButton').addEventListener('click', openForge);
 $('shopButton').addEventListener('click', openShop);
 $('dustPill').addEventListener('click', openShop);
 $('themesButton').addEventListener('click', openThemes);
+$('grimoireStrip').addEventListener('click', () => {
+  Sound.click();
+  const owing = Grimoire.owing(App.player);
+  if (owing.length) openSigils(owing, renderGrimoireStrip); else openGrimoire();
+});
 $('settingsButton').addEventListener('click', openSettings);
 $('fortuneButton').addEventListener('click', openFortune);
 $('livesPill').addEventListener('click', livesModal);
 for (const b of document.querySelectorAll('.back')) b.addEventListener('click', () => { Sound.click(); goHome(); });
+$('raceCard').addEventListener('click', openRace);
 
 function livesModal() {
   const p = App.player;
@@ -291,31 +1144,35 @@ function livesModal() {
   const timer = el('p', { class: 'muted' });
   const tick = () => { timer.textContent = p.lives >= CONFIG.MAX_LIVES ? 'Your lives are full!' : `Next life in ${U.fmtClock(Store.msToNextLife(p))}`; };
   tick();
-  const iv = setInterval(() => { if (modalOpen()) tick(); else clearInterval(iv); }, 1000);
+  // Tick only while this modal's own text is on screen (another modal may replace it).
+  const iv = setInterval(() => { if (timer.isConnected) tick(); else clearInterval(iv); }, 1000);
   openModal({
     title: 'Lives',
     body: el('div', {}, [
-      el('p', { style: { fontSize: '1.35rem', letterSpacing: '2px' }, text: '💜'.repeat(p.lives) + '🖤'.repeat(CONFIG.MAX_LIVES - p.lives) }),
+      livesRow(p),
       el('p', { text: `A new life arrives every ${CONFIG.LIFE_REGEN_MS / 60000} minutes, up to ${CONFIG.MAX_LIVES}. You only lose one when a level gets the better of you.` }),
       timer,
     ]),
     actions: [
       { label: 'Close' },
-      full ? null : { label: `Refill · ${CONFIG.PRICES.lives} ✨`, primary: true, disabled: p.stardust < CONFIG.PRICES.lives, onClick: () => { Store.spend(p, CONFIG.PRICES.lives); Store.refillLives(p); Sound.powerup(); updateResources(); bump('livesPill'); toast('Lives refilled! 💜'); } },
+      full ? null : { ...priceAction(p, CONFIG.PRICES.lives, `Refill · ${CONFIG.PRICES.lives} ✨`), primary: true, onClick: () => { Store.spend(p, CONFIG.PRICES.lives, 'lives'); Store.refillLives(p); Sound.powerup(); updateResources(); bump('livesPill'); toast('Lives refilled! 💜'); } },
     ].filter(Boolean),
   });
 }
 
 function outOfLives(retry) {
   const p = App.player;
+  Tuning.use(p, 'out_of_lives');
   const timer = el('p', { class: 'result-score' });
   const tick = () => {
     Store.refreshLives(p);
     if (p.lives > 0) { closeModal(); toast('A life has returned! 💜'); retry?.(); return; }
     timer.textContent = U.fmtClock(Store.msToNextLife(p));
   };
+  // Only while this modal is showing: a stale tick must never close another
+  // modal or restart a level the player has already started.
+  const iv = setInterval(() => { if (timer.isConnected) tick(); else clearInterval(iv); }, 1000);
   tick();
-  const iv = setInterval(() => { if (modalOpen()) tick(); else clearInterval(iv); }, 1000);
   openModal({
     title: 'Out of lives',
     body: el('div', {}, [
@@ -325,7 +1182,7 @@ function outOfLives(retry) {
     ]),
     actions: [
       { label: 'Wait', onClick: goHome },
-      { label: `Refill · ${CONFIG.PRICES.lives} ✨`, primary: true, disabled: p.stardust < CONFIG.PRICES.lives, onClick: () => { Store.spend(p, CONFIG.PRICES.lives); Store.refillLives(p); Sound.powerup(); retry?.(); } },
+      { ...priceAction(p, CONFIG.PRICES.lives, `Refill · ${CONFIG.PRICES.lives} ✨`), primary: true, onClick: () => { Store.spend(p, CONFIG.PRICES.lives, 'lives'); Store.refillLives(p); Sound.powerup(); retry?.(); } },
     ],
   });
 }
@@ -333,6 +1190,8 @@ function outOfLives(retry) {
 // ---------- Starting levels ----------
 function startCampaign(n) {
   const p = App.player;
+  // A new player practises first: level 1 comes once the practice sky is clear.
+  if (n === 1 && p.unlocked === 1 && (p.practice || 0) < PRACTICE_SKIES) return startPractice();
   Store.refreshLives(p);
   if (p.lives <= 0) return outOfLives(() => startCampaign(n));
   const params = Levels.campaign(n);
@@ -348,14 +1207,81 @@ function startForge(opts = App.forge) {
   startLevel(Levels.generate(Levels.forge(opts)));
 }
 
+// Practice: before level 1, a new player tries things on tiny skies of one
+// colour (Levels.practice): 1, popping; 2, golden orbs and, while a festival
+// runs, its treasures. Each sky's lessons come up over it, then play starts at
+// once: no level card, no lives, nothing counted or kept. Clearing one goes on
+// to the next, then level 1; running out of casts starts it again.
+const PRACTICE_SKIES = 2;
+const practiceLessons = (step, fest) => (step === 1 ? ['aim'] : ['golden', ...(fest ? ['tokens'] : [])]);
+
+function startPractice(step = (App.player.practice || 0) + 1) {
+  Calibration.cancel();
+  closeModal();
+  const p = App.player, g = App.game;
+  const fest = step === 2 ? festNow(p) : null;
+  App.current = { mode: 'practice', step };
+  App.attempt = null;
+  App.reported = null;
+  App.fest = fest; // for the HUD's count only: practice keeps nothing
+  lastHud = {};
+  showScreen('gameScreen');
+  $('hudTitle').textContent = 'Practice';
+  Tuning.use(p, `play:practice${step}`);
+  const level = Levels.practice(step, { great: fest ? FESTIVAL_RULES.GREAT_VALUE : 0 });
+  g.start(level, { holdIntro: true, hints: true, powerups: [], meter: false, ...(fest ? { token: fest.token, tokenCount: 0 } : {}) });
+  Sky.setConstellation(null);
+  renderPowerbar();
+  renderSidePanels(level);
+  clearTimeout(introTimer);
+  $('introCard').hidden = true;
+  let open = true;
+  g.introWait = true;
+  g.onIntroSkip = () => { if (open) { open = false; closeModal(); } };
+  const lessons = practiceLessons(step, fest).map(id => Lessons.get(id));
+  const show = i => {
+    const lesson = lessons[i], last = i === lessons.length - 1;
+    Lessons.learn(p, lesson);
+    Tuning.use(p, `lesson:${lesson.id}`);
+    lessonWindow(lesson, {
+      label: last ? 'Let’s try it out! ✦' : 'Next ✦',
+      onOk: () => { if (!open) return; if (!last) { show(i + 1); return; } open = false; g.dismissIntro(); },
+    });
+  };
+  show(0);
+}
+
+function practiceEnd(result) {
+  const p = App.player, step = App.current.step;
+  if (!result.won) { startPractice(step); return; }
+  p.practice = step;
+  Store.save();
+  if (step < PRACTICE_SKIES) startPractice(step + 1); else startCampaign(1);
+}
+
 function startLevel(level) {
+  Calibration.cancel();
   closeModal();
   const p = App.player;
   showScreen('gameScreen');
   $('hudTitle').textContent = App.current.mode === 'campaign' ? `${App.current.n} · ${level.title}` : `Forge · ${level.title}`;
-  const meterStart = p.winStreak >= 4 ? 0.99 : p.winStreak >= 2 ? 0.5 : 0;
+  const meterStart = Store.opens(p, 'meter') ? CONFIG.STREAK_METER[Store.streakTier(p)] : 0;
   App.reported = null;
-  App.game.start(level, { meterStart, holdIntro: true });
+  // This attempt, for its level record (js/race.js): a replay is a campaign level already beaten.
+  App.attempt = { key: Tuning.attemptKey(), replay: App.current.mode === 'campaign' && !!p.levels[App.current.n]?.stars };
+  Tuning.use(p, `play:${App.current.mode === 'forge' && Race.isSky(App.current.opts) ? 'weekly_sky' : App.current.mode}`);
+  lastHud = {}; // the HUD diffs against the previous update: not the last level's
+  // During a festival a few orbs carry its collectible: more in longer levels,
+  // sometimes a great one (always on a Full Moon), double on a blessed win.
+  App.fest = festNow(p);
+  const boss = App.current.mode === 'campaign' && App.current.n % 10 === 0;
+  const fest = App.fest ? {
+    token: App.fest.token,
+    tokenCount: Seasons.tokenCount(level.shots, boss),
+    tokenGreat: boss || Math.random() < FESTIVAL_RULES.GREAT_CHANCE,
+    tokenMult: Store.blessings(p, App.fest) > 0 ? 2 : 1,
+  } : {};
+  App.game.start(level, { meterStart, holdIntro: true, hints: p.settings.hints, powerups: Store.openPowerups(p), meter: Store.opens(p, 'meter'), ...fest });
   Sky.setConstellation(App.current.mode === 'campaign' ? level.sign.id : null);
   renderPowerbar();
   renderSidePanels(level);
@@ -369,10 +1295,10 @@ function renderSidePanels(level) {
   const sign = App.current.mode === 'campaign' ? level.sign : findSign(p.sign);
   const h = Horoscope.forDay(findSign(p.sign));
   $('sideLeft').replaceChildren(
-    el('p', { class: 'side-kicker', text: App.current.mode === 'campaign' ? `Chapter of ${sign.name}` : 'Star Forge' }),
+    el('p', { class: 'side-kicker', text: App.current.mode === 'campaign' ? `Chapter of ${sign.name}` : App.current.mode === 'practice' ? 'Practice' : 'Star Forge' }),
     constellationSvg(sign.id, 'side-art'),
     el('h3', { class: 'side-title', text: level.title }),
-    el('p', { class: 'side-text', text: level.objective === 'rescue' ? `Free all ${level.spirits} ${theme.spirit.name} ${theme.spirit.glyph}` : 'Clear every orb from the sky' }),
+    el('p', { class: 'side-text', text: goalText(level, theme) }),
     el('p', { class: 'side-text muted', text: [level.layout === 'reveal' ? 'Tall sky: more hides above' : 'Still sky', level.descendEvery ? `veil descends every ${level.descendEvery} casts` : null].filter(Boolean).join(' · ') }),
     el('p', { class: 'side-text muted', text: 'Tip: Space swaps orbs · Esc pauses' }),
   );
@@ -392,29 +1318,53 @@ function renderSidePanels(level) {
   );
 }
 
+// A level starts with anything new it brings, in a window of its own, then
+// the level card. The intro waits for both: its clock (a tall sky's pan) only
+// starts once the lesson is read.
 let introTimer;
 function showIntro(level) {
   const p = App.player;
-  const theme = getTheme(p.theme);
+  const g = App.game;
+  clearTimeout(introTimer);
+  $('introCard').hidden = true;
+  const lessons = Lessons.dueAll(p, App.current.mode === 'campaign' ? App.current.n : 0, level);
+  if (!lessons.length) { showLevelCard(level); return; }
+  let open = true;
+  g.introWait = true;
+  g.onIntroSkip = () => { if (open) { open = false; closeModal(); } }; // play started without it
+  // One window after another, then the level card.
+  const show = i => {
+    const lesson = lessons[i], last = i === lessons.length - 1;
+    Lessons.learn(p, lesson);
+    Tuning.use(p, `lesson:${lesson.id}`);
+    if (lesson.gift) renderPowerbar();
+    const next = () => {
+      if (!open) return;
+      if (App.screen !== 'gameScreen' || g.phase !== 'intro' || g.level !== level) { open = false; return; }
+      if (!last) { show(i + 1); return; }
+      open = false;
+      g.introWait = false;
+      showLevelCard(level);
+    };
+    lessonWindow(lesson, { label: last ? undefined : 'Next ✦', onOk: next });
+  };
+  show(0);
+}
+
+// The level card: the goal, and what hides in this sky. It stays up until the
+// player is ready.
+function showLevelCard(level) {
+  const p = App.player;
   const card = $('introCard');
-  const goal = level.objective === 'rescue'
-    ? `Free all ${level.spirits} ${theme.spirit.name} ${theme.spirit.glyph}`
-    : 'Clear every orb from the sky';
   const n = App.current.mode === 'campaign' ? App.current.n : 0;
-  const tipEntry = Object.entries(TIPS).find(([id, t]) => !p.tips[id] && t.at(n, level));
   const children = [
     el('h3', { text: App.current.mode === 'campaign' ? `Level ${n}` : 'Star Forge' }),
     el('p', { text: level.title }),
-    el('p', { class: 'intro-goal', text: `${goal} in ${level.shots} casts` }),
+    el('p', { class: 'intro-goal', text: `${goalText(level, getTheme(p.theme))} in ${level.shots} casts` }),
   ];
-  if (p.winStreak >= 2) children.push(el('p', { class: 'intro-goal', text: `🔥 Lucky streak ×${p.winStreak}: Cosmic Meter boosted!` }));
-  if (tipEntry) {
-    const [id, tip] = tipEntry;
-    p.tips[id] = true;
-    Store.save();
-    children.push(el('p', { class: 'intro-tip' }, [el('b', { text: tip.title }), tip.text]));
-  }
-  // The card stays up until the player is ready.
+  if (App.fest && App.game.tokensTotal) children.push(introFestival(App.fest, App.game));
+  const tier = Store.opens(p, 'meter') ? Store.streakTier(p) : 0;
+  if (tier) children.push(el('p', { class: 'intro-streak' }, [flamesEl(tier), ` Lucky Streak ×${p.winStreak}: ${['', 'Cosmic Meter ¼ full', 'Cosmic Meter ½ full', 'Cosmic Charge almost ready'][tier]}`]));
   children.push(el('button', { type: 'button', class: 'btn btn-primary intro-ok', onclick: () => { Sound.click(); App.game.dismissIntro(); } }, 'Got it ✦'));
   card.replaceChildren(...children);
   card.classList.remove('out');
@@ -428,12 +1378,14 @@ function showIntro(level) {
 function renderPowerbar() {
   const p = App.player;
   const bar = $('powerbar');
-  bar.replaceChildren(...Object.values(POWERUPS).map(pu => {
+  const open = Store.openPowerups(p);
+  bar.hidden = !open.length;
+  bar.replaceChildren(...open.map(id => POWERUPS[id]).map(pu => {
     const count = p.powerups[pu.id] || 0;
     const g = App.game;
     const active = (g.loaded === pu.id && !g.loadedFree) || (g.banked && g.banked.id === pu.id && !g.banked.free);
     return el('button', {
-      type: 'button', class: `power${count ? '' : ' empty'}${active ? ' active' : ''}`, 'aria-label': `${pu.name}: ${count} left`,
+      type: 'button', id: `power-${pu.id}`, class: `power${count ? '' : ' empty'}${active ? ' active' : ''}`, 'aria-label': `${pu.name}: ${count} left`,
       onclick: () => onPowerTap(pu.id),
     }, [
       el('span', { class: 'power-icon', text: pu.icon }),
@@ -460,7 +1412,7 @@ function onPowerTap(id) {
       body: el('div', {}, [el('p', { text: POWERUPS[id].desc }), el('p', { class: 'muted', text: `You have ${U.fmtNum(p.stardust)} ✨` })]),
       actions: [
         { label: 'Not now', onClick: () => { g.paused = false; } },
-        { label: `Brew · ${price} ✨`, primary: true, disabled: p.stardust < price, onClick: () => { g.paused = false; Store.spend(p, price); Store.givePowerup(p, id); onPowerTap(id); } },
+        { ...priceAction(p, price, `Brew · ${price} ✨`), primary: true, onClick: () => { g.paused = false; Store.spend(p, price, `level_powerup:${id}`); Store.givePowerup(p, id); onPowerTap(id); } },
       ],
       onClose: () => { g.paused = false; },
     });
@@ -474,24 +1426,62 @@ function onPowerTap(id) {
   }
 }
 
+// The HUD score counts up to the real score rather than jumping to it.
+const ScoreTicker = {
+  shown: 0, target: 0, raf: 0,
+  set(v, instant = false) {
+    if (v > this.target + 50 && !instant) bump('hudScore');
+    this.target = v;
+    if (instant || U.reducedMotion()) { this.shown = v; this.render(); return; }
+    if (!this.raf) this.raf = requestAnimationFrame(() => this.step());
+  },
+  step() {
+    this.raf = 0;
+    const d = this.target - this.shown;
+    this.shown = Math.abs(d) < 2 ? this.target : this.shown + d * 0.18 + Math.sign(d);
+    this.render();
+    if (this.shown !== this.target) this.raf = requestAnimationFrame(() => this.step());
+  },
+  render() { $('hudScore').textContent = U.fmtNum(this.shown); },
+};
+
 // HUD updates from the game.
 let lastHud = {};
 function updateHud(s) {
   const p = App.player;
   const theme = getTheme(p.theme);
-  $('hudScore').textContent = U.fmtNum(s.score);
+  const fresh = lastHud.score === undefined; // the first update of a level
+  ScoreTicker.set(s.score, fresh);
   const [, s2, s3] = s.starScores;
   $('scoreFill').style.width = `${Math.min(100, (s.score / s3) * 100)}%`;
   const st2 = document.querySelector('.score-star.s2'), st3 = document.querySelector('.score-star.s3');
   st2.style.left = `${(s2 / s3) * 100}%`;
   st3.style.left = '97%';
-  st2.classList.toggle('lit', s.score >= s2);
-  st3.classList.toggle('lit', s.score >= s3);
+  // Crossing a star line mid-level is its own little moment.
+  for (const [star, line, n] of [[st2, s2, 2], [st3, s3, 3]]) {
+    const lit = s.score >= line;
+    if (lit && !fresh && !star.classList.contains('lit')) {
+      star.classList.remove('earned');
+      void star.offsetWidth;
+      star.classList.add('earned');
+      Sound.starEarned(n);
+      Haptics.buzz(15);
+      $('announcer').textContent = `${n} stars reached`;
+    }
+    star.classList.toggle('lit', lit);
+  }
   const goal = $('hudGoal');
-  let text = s.objective === 'rescue' ? `${theme.spirit.glyph} ${s.spiritsLeft} to free` : `${s.orbsLeft} orbs left`;
+  let text = s.objective === 'rescue' ? `${famMark(theme)} ${s.spiritsLeft} to free` : `${s.orbsLeft} orbs left`;
   if (s.descendIn > 0 && s.descendIn <= 2) text = `Veil in ${s.descendIn}!`;
-  goal.textContent = text;
+  Icons.setText(goal, text);
   goal.classList.toggle('warn', (s.descendIn > 0 && s.descendIn <= 2) || s.shots <= 3);
+  const tk = $('hudTokens');
+  tk.hidden = !s.tokensTotal;
+  if (s.tokensTotal) {
+    Icons.setText(tk, `${App.fest.token.glyph} ${s.tokens}/${s.tokensTotal}`);
+    tk.classList.toggle('blessed', App.game.tokenMult > 1);
+    if (!fresh && s.tokens > (lastHud.tokens || 0)) bump('hudTokens');
+  }
   if (lastHud.loaded !== s.loaded || lastHud.loadedFree !== s.loadedFree || lastHud.banked !== s.banked) renderPowerbar();
   if (lastHud.spiritsLeft !== undefined && s.spiritsLeft < lastHud.spiritsLeft) $('announcer').textContent = `${s.spiritsLeft} left to free`;
   lastHud = s;
@@ -499,6 +1489,7 @@ function updateHud(s) {
 
 // ---------- End of level ----------
 function onLevelEnd(result) {
+  if (App.current.mode === 'practice') { practiceEnd(result); return; }
   const p = App.player;
   // A level can end more than once (lose, keep going, end again): count deltas.
   const prev = App.reported || {};
@@ -507,34 +1498,53 @@ function onLevelEnd(result) {
   p.stats.dropped += d('dropped');
   p.stats.spirits += d('freed');
   p.stats.bestCombo = Math.max(p.stats.bestCombo, result.bestCombo || 0);
+  p.stats.goldens += d('goldens');
+  p.stats.bestDrop = Math.max(p.stats.bestDrop, result.maxDrop || 0);
   App.reported = result;
+  Race.count(p, { freed: d('freed') });
+  notePlay(result);
   App.questStats = {
     orbs: d('popped') + d('dropped'), freed: d('freed'), golden: d('goldens'), powerups: d('powerupsUsed'),
     combo: result.bestCombo || 0, bigDrop: result.maxDrop || 0, wins: result.won ? 1 : 0, stars: result.won ? result.stars : 0,
   };
   Store.save();
-  if (result.won) winModal(result);
-  else loseModal(result);
   const done = Store.questProgress(p, App.questStats);
-  if (done.length) setTimeout(() => { toast(`🌙 Moon task complete! Claim it on the home screen.`); Sound.chime(4); }, result.won ? 2200 : 600);
+  if (result.won) {
+    winModal(result, done);
+  } else {
+    loseModal(result);
+    if (done.length) setTimeout(() => { toast('🌙 Moon Task complete! Tap to see it.', () => moonTasksModal({ over: true })); Sound.chime(4); }, 600);
+    const sigils = noteSigils();
+    if (sigils.length) setTimeout(() => sigilToast(sigils), done.length ? 2400 : 900);
+  }
+  Store.save();
+  Tuning.snapshot(p);
+  Race.sync(p); // in the background; the race never holds up the game
+  Tuning.send();
 }
 
-function winModal(result) {
+function winModal(result, done = []) {
   const p = App.player;
   const theme = getTheme(p.theme);
   const cur = App.current;
   const reward = { stardust: result.stardust || 0, powerups: {} };
   let headline = 'Victory!';
+  let newBest = false, chestBefore = 0;
+  if (Store.claimFirstWin(p)) reward.firstWin = CONFIG.FIRST_WIN_BONUS;
+  let skyBest = false;
   if (cur.mode === 'campaign') {
     const before = p.levels[cur.n];
+    chestBefore = Store.chest(p).have;
+    Race.count(p, { wins: 1, stars: result.stars - (before?.stars || 0) }); // only stars this level never had
     const info = Store.recordWin(p, cur.n, result.stars, result.score);
+    newBest = !info.first && info.newBest;
     if (info.first) {
       reward.stardust += 10 + result.stars * 5;
       if (cur.n % 10 === 0) {
         headline = 'Full Moon conquered!';
         App.constellationWin = Levels.campaign(cur.n).sign;
         reward.stardust += 40;
-        for (let i = 0; i < 2; i++) { const id = U.pick(Math.random, ['comet', 'bomb', 'prism', 'crystal']); reward.powerups[id] = (reward.powerups[id] || 0) + 1; }
+        for (let i = 0; i < 2; i++) { const id = U.pick(Math.random, POWERUP_IDS); reward.powerups[id] = (reward.powerups[id] || 0) + 1; }
       } else if (cur.n % 5 === 0) {
         const id = U.pick(Math.random, ['bomb', 'prism', 'crystal']);
         reward.powerups[id] = 1;
@@ -545,11 +1555,24 @@ function winModal(result) {
   } else {
     p.stats.wins++;
     p.winStreak++;
+    if (cur.opts.difficulty === 'nightmare') p.stats.nightmare++;
     reward.stardust += 5 + result.stars * 4;
     const key = `${cur.opts.difficulty}|${cur.opts.code}`;
     p.forge[key] = Math.max(p.forge[key] || 0, result.score);
+    const sky = Race.isSky(cur.opts);
+    skyBest = sky && result.score > Race.ensure(p).sky;
+    Race.count(p, { wins: 1, sky: sky ? result.score : 0 });
+    Store.save();
   }
-  grant(p, reward);
+  // The sky's own bonuses: a full moon, the player's sign in season.
+  const base = reward.stardust;
+  reward.bonuses = Seasons.skyBonuses(p.sign).map(b => ({ ...b, stardust: Math.max(5, Math.round(base * 0.5)) }));
+  grant(p, reward, `win:${cur.mode === 'forge' && Race.isSky(cur.opts) ? 'weekly_sky' : cur.mode}`);
+  // Festival collectibles are kept on a win.
+  const blessed = App.fest && result.tokens && App.game.tokenMult > 1 && Store.useBlessing(p, App.fest);
+  const festRow = App.fest && result.tokens ? festivalWinRow(p, App.fest, result.tokens, blessed) : null;
+  Store.noteFullMoon(p);
+  const sigilRow = sigilWinRow(noteSigils());
 
   let art = null;
   if (App.constellationWin) {
@@ -559,39 +1582,217 @@ function winModal(result) {
   }
   const stars = el('div', { class: 'stars-row' }, [0, 1, 2].map(() => el('span', { class: 'big-star', text: '★' })));
   const score = el('p', { class: 'result-score', text: '0' });
-  const lines = el('div', { class: 'result-lines' }, [
-    el('div', { class: 'result-line' }, ['Orbs popped', el('b', { text: U.fmtNum(result.popped) })]),
-    el('div', { class: 'result-line' }, ['Orbs dropped', el('b', { text: U.fmtNum(result.dropped) })]),
-    result.freed ? el('div', { class: 'result-line' }, [`${theme.spirit.glyph} Familiars freed`, el('b', { text: String(result.freed) })]) : null,
-    result.bestCombo >= 2 ? el('div', { class: 'result-line' }, ['Best combo', el('b', { text: `×${result.bestCombo}` })]) : null,
-    result.skillShots ? el('div', { class: 'result-line' }, ['🎯 Skill shots', el('b', { text: String(result.skillShots) })]) : null,
+  const lines = el('div', { class: 'stat-grid' }, [
+    statCard('popped', result.popped),
+    statCard('dropped', result.dropped),
+    result.freed ? statCard('freed', result.freed, { after: ` ${famMark(theme)}` }) : null,
+    result.bestCombo >= 2 ? statCard('best combo', `×${result.bestCombo}`) : null,
+    result.skillShots ? statCard('skill shots', result.skillShots, { before: '🎯 ' }) : null,
   ]);
+  const chips = rewardChips(reward);
+  const chest = cur.mode === 'campaign' ? winChestRow(p, chestBefore) : null;
+  const ahead = cur.mode === 'campaign' && cur.n + 1 >= p.unlocked ? teaser(cur.n + 1) : null; // not on replays
+  const streak = p.winStreak >= 1 && Store.opens(p, 'meter') ? el('p', { class: 'win-streak' }, [flamesEl(Store.streakTier(p)), ` Lucky Streak ×${p.winStreak}`]) : null;
   const actions = cur.mode === 'campaign'
-    ? [{ label: 'Star Map', onClick: openMap }, { label: `Level ${cur.n + 1} ▶`, primary: true, onClick: () => startCampaign(cur.n + 1) }]
-    : [
+    ? [
+      { label: 'Replay', onClick: replayCurrent },
+      { label: `Level ${cur.n + 1} ▶`, primary: true, onClick: () => startCampaign(cur.n + 1) },
+      { label: '🏠 Home', small: true, onClick: goHome },
+    ]
+    : Race.isSky(cur.opts) && Race.available() ? [
+      { label: 'Replay', onClick: () => startForge(cur.opts) },
+      { label: '🏁 Star Race', primary: true, onClick: () => { goHome(); openRace(); } },
+      { label: '🏠 Home', small: true, onClick: goHome },
+    ] : [
       { label: 'Replay', onClick: () => startForge(cur.opts) },
       { label: 'New sky ✦', primary: true, onClick: () => { App.forge.code = Levels.randomCode(); startForge(App.forge); } },
       { label: '🔮 Star Forge', small: true, onClick: openForge },
       { label: '🏠 Home', small: true, onClick: goHome },
     ];
-  openModal({
-    title: headline,
-    body: el('div', {}, [art, stars, score, lines, el('p', { class: 'muted', style: { marginTop: '10px' }, text: 'Rewards' }), rewardChips(reward)]),
-    actions,
-    dismissable: false,
-  });
-  // Animate stars and count the score up.
-  [...stars.children].forEach((s, i) => {
-    if (i < result.stars) setTimeout(() => { s.classList.add('lit'); Sound.star(i); Haptics.buzz(20); }, 350 + i * 380);
-  });
-  const t0 = performance.now();
+  const moonRow = moonWinRow(p, done);
+  if (moonRow) moonRow.shown = () => Sound.chime(4);
+  const after = [
+    ...chips.children, streak, festRow, sigilRow, moonRow, chest,
+    ahead ? el('p', { class: 'teaser', text: ahead }) : null,
+    skyBest ? el('p', { class: 'teaser', text: '🌌 Your best Weekly Sky this week!' }) : null,
+  ].filter(Boolean);
+  const box = el('div', {}, [
+    art, stars, score, newBest ? el('p', { class: 'new-best', text: '✦ New best! ✦' }) : null, lines,
+    el('p', { class: 'muted', style: { marginTop: '10px' }, text: 'Rewards' }), chips, ...after.slice(chips.children.length),
+  ]);
+  openModal({ title: headline, body: box, actions, dismissable: false });
+  settle(box.querySelector('.new-best'));
+  // Animate stars and count the score up (all at once, on a tap: see playWin).
+  const light = (s, i) => {
+    if (s.classList.contains('lit')) return;
+    settle(s);
+    s.classList.add('lit');
+    Sound.star(i);
+    Haptics.buzz(20);
+  };
+  const starTimers = [...stars.children].slice(0, result.stars).map((s, i) => setTimeout(() => light(s, i), 350 + i * 380));
+  let t0 = performance.now();
+  const allNow = () => {
+    starTimers.forEach(clearTimeout);
+    [...stars.children].slice(0, result.stars).forEach(light);
+    t0 = -Infinity;
+  };
   const count = now => {
     const k = Math.min(1, (now - t0) / 900);
     score.textContent = U.fmtNum(result.score * U.easeOutCubic(k));
-    if (k < 1 && modalOpen()) requestAnimationFrame(count);
+    if (k < 1 && score.isConnected) requestAnimationFrame(count);
+    else score.textContent = U.fmtNum(result.score); // done, or covered by a window: show the total
   };
   requestAnimationFrame(count);
+  // Then the stats and the rewards, once the stars have landed and the score is in.
+  const landed = result.stars ? 350 + (result.stars - 1) * 380 + 550 : 0;
+  playWin(box, Math.max(900, landed) + 150, [...lines.children], after, allNow);
   Sky.excitement = 2;
+}
+
+// A stat on the win screen, dealt face down (see playWin). A number counts up
+// from 0 once it is turned over, a bigger one taking longer; anything else is
+// just revealed. before/after: text either side of the number.
+function statCard(label, value, { before = '', after = '' } = {}) {
+  const counts = typeof value === 'number';
+  const shown = el('span', { text: counts ? '0' : value });
+  const card = el('div', { class: 'stat-card' }, [
+    el('div', { class: 'stat' }, [el('b', {}, [before, shown, after]), el('span', { text: label })]),
+    el('span', { class: 'tarot-face tarot-back', 'aria-hidden': 'true', text: '✦' }),
+  ]);
+  const ms = counts ? Math.min(1300, 350 + 120 * Math.log2(value + 1)) : 0;
+  // Turn it over; how long until it shows its number. hurry(): a tap asked for it all now.
+  card.turn = hurry => {
+    settle(card);
+    card.classList.add('flipped');
+    if (!counts) return WIN_PACE.flip;
+    if (hurry()) { countUp(shown, value, 0); return 0; }
+    setTimeout(() => countUp(shown, value, hurry() ? 0 : ms), WIN_PACE.flip);
+    return WIN_PACE.flip + ms;
+  };
+  return card;
+}
+
+// A window opened over another takes its nodes off the page, and putting them
+// back starts their CSS animations again. An entrance that has played is
+// marked settled (with its own rule in css/style.css), so it stays as it ended.
+function settle(node) {
+  node?.addEventListener('animationend', e => { if (e.target === node) node.classList.add('settled'); });
+}
+
+// Count a number up from 0 in a node's text over ms (0: at once).
+function countUp(node, to, ms) {
+  if (!ms) { node.textContent = U.fmtNum(to); return; }
+  const t0 = performance.now();
+  const tick = now => {
+    const k = Math.min(1, (now - t0) / ms);
+    node.textContent = U.fmtNum(to * U.easeOutCubic(k));
+    if (k < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+// The win screen plays out in turn, so each part gets its moment: after the
+// stars and the score (start, ms), the stats are turned over one by one and
+// count up; then each reward zooms in from a point in the middle of its place,
+// one at a time, a bar on it (row.play) filling before the next comes, and a
+// row's sound (row.shown) as it appears, scrolled into view if it comes in
+// below the fold. A tap on the window away from its
+// buttons shows the rest at once, as it does for a player who asks for less
+// motion. Under another window (a reward opened partway), it waits; closed, it
+// stops.
+const WIN_PACE = { turn: 450, flip: 560, zoom: 430, gap: 380, bar: 900 }; // bar: a reward bar's fill (.chest-row .quest-fill)
+// onHurry: a tap asked for it all now (the stars and score too).
+function playWin(box, start, cards, rewards, onHurry) {
+  let fast = U.reducedMotion(), timer = 0, i = 0, statsDone = 0;
+  const hurry = () => fast;
+  for (const node of rewards) node.classList.add('zoomable', 'zoom-wait');
+  if (fast) onHurry?.();
+  const steps = [() => start];
+  for (const card of cards) {
+    steps.push(() => { statsDone = Math.max(statsDone, performance.now() + card.turn(hurry)); return WIN_PACE.turn; });
+  }
+  steps.push(() => Math.max(0, statsDone - performance.now()) + 120);
+  for (const node of rewards) {
+    steps.push(() => { node.classList.remove('zoom-wait'); if (!fast) bringUp(node); node.shown?.(); return WIN_PACE.zoom; });
+    steps.push(() => (node.play ? node.play(fast) : 0) + WIN_PACE.gap);
+  }
+  // On a small screen, a reward coming in below the fold is scrolled up into
+  // view (its box is still a point in the middle of its place: its own height
+  // gives where it will end).
+  const bringUp = node => {
+    const sc = $('modalScroll'), r = node.getBoundingClientRect();
+    const over = (r.top + r.bottom) / 2 + node.offsetHeight / 2 + 16 - sc.getBoundingClientRect().bottom;
+    if (over > 0) sc.scrollBy({ top: over, behavior: 'smooth' });
+  };
+  const gone = () => !box.isConnected && !ModalState.stack.some(s => s.body.includes(box));
+  const next = () => {
+    while (i < steps.length) {
+      if (gone()) return;
+      if (!box.isConnected) { timer = setTimeout(next, 300); return; }
+      const wait = steps[i++]();
+      if (wait && !fast) { timer = setTimeout(next, wait); return; }
+    }
+  };
+  box.addEventListener('click', e => {
+    if (fast || e.target.closest('button')) return;
+    fast = true;
+    onHurry?.();
+    clearTimeout(timer);
+    next();
+  });
+  next();
+}
+
+// A line on the win screen about what is coming, to pull towards the next level.
+function teaser(next) {
+  const soon = OBSTACLES.find(o => o.from >= next && o.from < next + 5);
+  if (soon) return soon.from === next ? '✨ Something new appears in the next level…' : `✨ Something new appears at level ${soon.from}…`;
+  const away = Math.ceil(next / 10) * 10 - (next - 1); // levels until the boss, counting it
+  if (away === 1) return '🌕 Next up: the Full Moon!';
+  if (away <= 3) return `🌕 The Full Moon rises in ${away} levels`;
+  if (next % 5 === 0) return '🎁 A gift waits at the next level';
+  return null;
+}
+
+// The Star Chest bar on the win screen: it fills with the stars just won, and
+// a full chest opens right there.
+function winChestRow(p, before) {
+  const chest = Store.chest(p);
+  const pct = n => `${(Math.min(n, chest.goal) / chest.goal) * 100}%`;
+  const fill = el('div', { class: 'quest-fill', style: { width: pct(before) } });
+  const count = el('span', { class: 'chest-count', text: `${Math.min(before, chest.goal)}/${chest.goal} ★` });
+  const row = el('div', { class: 'chest-row' }, [
+    el('span', { class: 'chest-icon', 'aria-hidden': 'true', text: '🎁' }),
+    el('div', { class: 'chest-main' }, [el('p', { class: 'chest-title', text: 'Star Chest' }), el('div', { class: 'quest-bar' }, fill)]),
+    count,
+  ]);
+  if (chest.have === before && !chest.ready) return row;
+  // In its turn on the win screen (see playWin): the bar fills, then a full chest can be opened.
+  row.play = fast => {
+    fill.style.width = pct(chest.have);
+    count.textContent = `${Math.min(chest.have, chest.goal)}/${chest.goal} ★`;
+    if (!chest.ready) return WIN_PACE.bar;
+    if (fast) ready(); else setTimeout(ready, WIN_PACE.bar);
+    return fast ? 0 : WIN_PACE.bar + 300;
+  };
+  const ready = () => {
+    row.classList.add('ready');
+    Sound.chime(4);
+    count.replaceWith(el('button', {
+      type: 'button', class: 'btn btn-small btn-primary',
+      onclick: () => {
+        const reward = openStarChest(p);
+        if (!reward) return;
+        row.classList.remove('ready');
+        row.replaceChildren(el('div', { class: 'chest-opened' }, [
+          el('p', { class: 'chest-title', text: reward.big ? '🎁 Grand Star Chest opened!' : '🎁 Star Chest opened!' }),
+          rewardChips(reward),
+        ]));
+      },
+    }, 'Open! ✦'));
+  };
+  return row;
 }
 
 function loseModal(result) {
@@ -601,39 +1802,46 @@ function loseModal(result) {
   const why = result.reason === 'danger' ? 'The darkness reached your launcher!' : 'You ran out of casts…';
   const theme = getTheme(p.theme);
   const left = App.game.level.objective === 'rescue'
-    ? `Only ${result.spiritsLeft} ${result.spiritsLeft === 1 ? 'familiar' : theme.spirit.name} left to free ${theme.spirit.glyph}`
+    ? `Only ${result.spiritsLeft} ${result.spiritsLeft === 1 ? 'familiar' : theme.spirit.name} left to free ${famMark(theme)}`
     : `Only ${result.orbsLeft} ${result.orbsLeft === 1 ? 'orb' : 'orbs'} left!`;
   const extra = result.reason === 'danger' ? 'Banish the lowest rows and get 3 more casts' : `Get ${CONFIG.EXTRA_SHOTS} more casts`;
+  // How far they got, as a bar, once it is far enough to be worth seeing.
+  const done = App.game.level.objective === 'rescue'
+    ? 1 - result.spiritsLeft / Math.max(1, result.spiritsTotal)
+    : 1 - result.orbsLeft / Math.max(1, result.orbsTotal);
+  const pct = Math.round(U.clamp(done, 0, 1) * 100);
   openModal({
     title: 'So close!',
     body: el('div', {}, [
       el('p', { text: why }),
       el('p', { class: 'near-miss', text: left }),
+      pct >= 40 ? el('div', { class: 'near-bar', 'aria-label': `${pct}% done` }, [el('div', { class: 'near-fill', style: { width: `${pct}%` } }), el('span', { text: `${pct}% done` })]) : null,
+      p.winStreak >= 1 && Store.opens(p, 'meter') ? el('p', { class: 'streak-warn' }, [flamesEl(Store.streakTier(p)), ` Give up and your ×${p.winStreak} Lucky Streak ends`]) : null,
+      App.fest && result.tokens ? el('p', { class: 'streak-warn', text: `${App.fest.token.glyph} Win to keep the ${result.tokens} ${result.tokens === 1 ? App.fest.token.one : App.fest.token.name} you found` }) : null,
       el('p', { class: 'muted', style: { marginTop: '8px' }, text: `${extra} for ${price} ✨? You have ${U.fmtNum(p.stardust)} ✨.` }),
     ]),
     dismissable: false,
     actions: [
       { label: 'Give up', onClick: () => failLevel() },
-      { label: `Keep going · ${price} ✨`, primary: true, disabled: p.stardust < price, onClick: () => { Store.spend(p, price); App.game.continueGame(result.reason); } },
+      { ...(p.stardust < price ? priceAction(p, price, 'Keep going') : { label: ['Keep going', el('small', { class: 'btn-sub', text: `${price} ✨` })] }), primary: true, onClick: () => { Store.spend(p, price, 'continue'); App.game.continueGame(result.reason); } },
     ],
   });
 }
 
 function failLevel() {
   const p = App.player;
-  Store.loseLife(p);
-  Store.recordLoss(p);
+  forfeitLevel(p);
   const cur = App.current;
   openModal({
     title: 'The stars will wait',
     body: el('div', {}, [
-      el('p', { style: { fontSize: '1.35rem', letterSpacing: '2px' }, text: '💜'.repeat(p.lives) + '🖤'.repeat(CONFIG.MAX_LIVES - p.lives) }),
+      livesRow(p),
       el('p', { text: p.lives ? `You have ${p.lives} ${p.lives === 1 ? 'life' : 'lives'} left. Try again?` : 'You’re out of lives for now.' }),
     ]),
     dismissable: false,
     actions: [
       { label: cur.mode === 'campaign' ? 'Star Map' : 'Home', onClick: cur.mode === 'campaign' ? openMap : goHome },
-      { label: 'Try again', primary: true, onClick: () => (cur.mode === 'campaign' ? startCampaign(cur.n) : startForge(cur.opts)) },
+      { label: 'Try again', primary: true, onClick: replayCurrent },
     ],
   });
 }
@@ -644,23 +1852,31 @@ function pauseGame() {
   if (!g.active || g.phase === 'over' || g.phase === 'frenzy' || modalOpen()) return;
   g.paused = true;
   const p = App.player;
-  const costs = g.usedShot;
+  const costs = g.usedShot && App.current.mode !== 'practice';
   const settings = settingsList();
   openModal({
     title: 'Paused',
     body: el('div', {}, [settings, costs ? el('p', { class: 'muted', style: { marginTop: '12px' }, text: 'Leaving or restarting now will cost a life.' }) : null]),
     actions: [
-      { label: 'Quit', onClick: () => { if (costs) { Store.loseLife(p); Store.recordLoss(p); } g.stop(); App.current.mode === 'campaign' ? openMap() : goHome(); } },
-      { label: 'Restart', onClick: () => { if (costs) { Store.loseLife(p); Store.recordLoss(p); } App.current.mode === 'campaign' ? startCampaign(App.current.n) : startForge(App.current.opts); } },
+      { label: 'Quit', onClick: () => { if (costs) { noteQuit(g); forfeitLevel(p); } g.stop(); if (App.current.mode === 'campaign') openMap(); else goHome(); } },
+      { label: 'Restart', onClick: () => { if (costs) { noteQuit(g); forfeitLevel(p); } replayCurrent(); } },
       { label: 'Resume', primary: true, onClick: () => { g.paused = false; } },
     ],
     onClose: () => { g.paused = false; },
   });
 }
 $('pauseButton').addEventListener('click', () => { Sound.click(); pauseGame(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden && App.screen === 'gameScreen') pauseGame(); });
+document.addEventListener('visibilitychange', () => {
+  Sound.setHidden(document.hidden);
+  if (document.hidden && App.screen === 'gameScreen') pauseGame();
+});
+// Some mobile browsers skip visibilitychange when the tab is backgrounded or frozen.
+window.addEventListener('pagehide', () => Sound.setHidden(true));
+window.addEventListener('pageshow', () => { if (!document.hidden) Sound.setHidden(false); });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && App.screen === 'gameScreen') { if (modalOpen()) return; pauseGame(); }
+  if (e.key === 'Escape' && modalOpen()) { ModalState.dismiss?.(); return; } // closing the pause menu resumes
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && modalOpen()) $('modalBody').querySelector(`.sigil-nav.${e.key === 'ArrowLeft' ? 'prev' : 'next'}`)?.click();
+  if (e.key === 'Escape' && App.screen === 'gameScreen') pauseGame();
   if ((e.key === ' ' || e.key === 'Tab') && App.screen === 'gameScreen' && !modalOpen()) {
     e.preventDefault();
     if (App.game.phase === 'intro') App.game.dismissIntro(); else App.game.swap();
@@ -674,20 +1890,46 @@ function settingsList() {
     el('span', { text: label }),
     el('input', { type: 'checkbox', checked: p.settings[key], onchange: e => { p.settings[key] = e.target.checked; Store.save(); apply(e.target.checked); } }),
   ]);
+  // A volume slider (0 is off). It changes the sound as it moves, and a
+  // little chime plays at the new effects volume once it's let go.
+  const volume = (label, kind) => {
+    const key = `${kind}Vol`, shown = el('span', { class: 'volume-value' });
+    const show = v => { shown.textContent = v > 0 ? `${Math.round(v * 100)}%` : 'Off'; };
+    show(p.settings[key]);
+    return el('div', { class: 'toggle volume' }, [
+      el('span', { text: label }),
+      el('input', {
+        type: 'range', min: 0, max: 100, step: 5, value: Math.round(p.settings[key] * 100), 'aria-label': `${label.replace(/^\S+\s/, '')} volume`,
+        oninput: e => { const v = e.target.value / 100; p.settings[key] = v; p.settings[kind] = v > 0; show(v); Sound.unlock(); Sound.setVolume(kind, v); },
+        onchange: () => { Store.save(); if (kind === 'sound') Sound.coin(); },
+      }),
+      shown,
+    ]);
+  };
   return el('div', { class: 'settings-list' }, [
-    row('🔊 Sound effects', 'sound', v => Sound.setEnabled(v)),
-    row('🎵 Music', 'music', v => { Sound.unlock(); Sound.setMusic(v); }),
+    volume('🔊 Sounds', 'sound'),
+    volume('🎵 Music', 'music'),
     row('📳 Vibration', 'haptics', v => { Haptics.enabled = v; }),
+    row('👆 Aiming hints', 'hints', v => { if (App.game) { App.game.hints = v; App.game.hint = null; App.game.idleT = 0; } }),
+    Store.opens(p, 'festivals') ? row('❄️ Festival effects', 'festiveFx', v => Sky.setFestive(v ? festNow(p)?.overlay : null)) : null,
   ]);
 }
 
 function openSettings() {
   const p = App.player;
   const s = p.stats;
+  Tuning.use(p, 'settings');
   openModal({
     title: 'Settings',
     body: el('div', {}, [
       settingsList(),
+      el('div', { class: 'settings-list', style: { marginTop: '8px' } }, [
+        el('label', { class: 'toggle' }, [
+          el('span', { text: '📊 Share anonymous play data' }),
+          el('input', { type: 'checkbox', checked: Tuning.enabled(), onchange: e => Tuning.setEnabled(e.target.checked) }),
+        ]),
+      ]),
+      el('p', { class: 'panel-hint', text: 'Helps balance and fix the game: how levels go, stardust earned and spent, what gets used, and errors. No names, except a Star Race name while you race. For everyone on this phone.' }),
       el('div', { class: 'result-lines', style: { marginTop: '16px' } }, [
         el('div', { class: 'result-line' }, ['Levels won', el('b', { text: U.fmtNum(s.wins) })]),
         el('div', { class: 'result-line' }, ['Orbs popped', el('b', { text: U.fmtNum(s.popped + s.dropped) })]),
@@ -695,21 +1937,107 @@ function openSettings() {
         el('div', { class: 'result-line' }, ['Best combo', el('b', { text: `×${s.bestCombo}` })]),
       ]),
     ]),
-    actions: [{ label: 'How to play', onClick: howToPlay }, { label: 'Done', primary: true }],
+    actions: [
+      { label: 'How to play', onClick: howToPlay },
+      Install.available() ? { label: '📲 Install app', onClick: Install.prompt } : null,
+      { label: 'Done', primary: true },
+    ].filter(Boolean),
   });
 }
 
+// ---------- Update-ready message ----------
+// Every release bumps the cache name in sw.js together with TUNING.VERSION (a
+// test checks), so a live sw.js naming a later release than the one running
+// means a new version is up. (The server's stamps on index.html are no use:
+// the deploy uploads only the files that changed, and index.html rarely
+// does.) The check runs when the game comes back to the foreground, at most
+// once a minute, and the message only ever shows on menu screens, never
+// mid-level.
+const Updates = (() => {
+  let ready = false;
+  let lastCheck = 0;
+  const number = v => { const m = /^v(\d+)$/.exec(v || ''); return m ? Number(m[1]) : null; };
+  const live = async () => {
+    const res = await fetch('sw.js', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const m = /CACHE = 'infinite-bubble-([^']+)'/.exec(await res.text());
+    return m ? m[1] : null;
+  };
+  async function check() {
+    if (ready || location.protocol === 'file:' || !navigator.onLine) return;
+    if (Date.now() - lastCheck < 60_000) return;
+    lastCheck = Date.now();
+    try {
+      const v = await live(), n = number(v), mine = number(TUNING.VERSION);
+      if (v && (n !== null && mine !== null ? n > mine : v !== TUNING.VERSION)) { ready = true; refreshBanner(); }
+    } catch { /* offline or blocked: try again later */ }
+  }
+  function refreshBanner() {
+    const b = $('updateBanner');
+    if (b) b.hidden = !ready || App.screen === 'gameScreen';
+  }
+  return { check, refreshBanner };
+})();
+$('updateBanner').addEventListener('click', () => location.reload());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) Updates.check(); });
+window.addEventListener('online', () => Updates.check());
+window.addEventListener('load', () => Updates.check());
+setInterval(() => { if (!document.hidden) Updates.check(); }, 30 * 60_000);
+
+// ---------- Install as an app (PWA) ----------
+const Install = (() => {
+  let deferred = null;
+  const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const ios = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; });
+  window.addEventListener('appinstalled', () => { deferred = null; toast('Installed! Find Infinite Bubble on your home screen ✦'); });
+  return {
+    available: () => !standalone() && (!!deferred || ios()),
+    async prompt() {
+      if (deferred) {
+        deferred.prompt();
+        await deferred.userChoice.catch(() => null);
+        deferred = null;
+        return;
+      }
+      openModal({
+        title: 'Install on iPhone or iPad',
+        body: el('div', { class: 'settings-list' }, [
+          el('p', { text: '1. In Safari, tap the Share button (the square with an arrow).' }),
+          el('p', { text: '2. Scroll down and tap “Add to Home Screen”.' }),
+          el('p', { text: '3. Tap “Add”. Infinite Bubble now opens full screen, like an app.' }),
+        ]),
+        actions: [{ label: 'Got it', primary: true }],
+      });
+    },
+  };
+})();
+
+// How to Play: everything the player has met so far, each with its picture
+// (only those on screen move). The rest stays a surprise.
 function howToPlay() {
+  const p = App.player;
+  Tuning.use(p, 'how_to_play');
+  const known = Lessons.known(p);
+  const sections = Lessons.groups.map(gr => {
+    const list = known.filter(l => l.group === gr.id);
+    if (!list.length) return null;
+    return el('section', { class: 'howto-group' }, [
+      el('h4', { text: gr.title }),
+      ...list.map(l => el('div', { class: 'howto-item' }, [lessonDemo(l), el('div', {}, [el('b', { text: l.title }), el('p', { text: l.text })])])),
+    ]);
+  });
+  const more = Lessons.list.some(l => !p.tips[l.id]);
   openModal({
     title: 'How to play',
-    body: el('div', { class: 'settings-list' }, [
-      el('p', { text: '✦ Drag (or move your mouse) to aim, release (or click) to cast.' }),
-      el('p', { text: '✦ Match 3+ orbs of the same kind to pop them. Anything left hanging falls for double points.' }),
-      el('p', { text: '✦ Bounce off the walls to reach tricky spots.' }),
-      el('p', { text: '✦ Tap the small orb (or press Space) to swap.' }),
-      el('p', { text: '✦ Fill the Cosmic Meter around the launcher for a free powerup.' }),
-      el('p', { text: '✦ Win streaks pre-charge your meter. Daily Fortunes give free goodies.' }),
-      el('p', { text: `✦ Lose a level and you lose a life. Lives come back one every ${CONFIG.LIFE_REGEN_MS / 60000} minutes.` }),
+    body: el('div', { class: 'howto' }, [
+      known.length ? null : el('p', { text: '✦ Drag (or move your mouse) to aim, release (or click) to cast. Three or more orbs of a kind pop!' }),
+      ...sections,
+      el('section', { class: 'howto-group' }, [
+        el('h4', { text: 'Lives' }),
+        el('p', { text: `Lose a level and you lose a life. Lives come back one every ${CONFIG.LIFE_REGEN_MS / 60000} minutes, and the Daily Fortune has goodies too.` }),
+      ]),
+      more ? el('p', { class: 'howto-more', text: '✦ More to discover as you play…' }) : null,
     ]),
     actions: [{ label: 'Got it', primary: true }],
   });
@@ -717,6 +2045,19 @@ function howToPlay() {
 
 // ---------- Map ----------
 const NODE_GAP = 92;
+
+// A long map has hundreds of twinkling stars: only chapters on screen (or
+// about to be) animate. The map hiding counts as leaving the screen.
+let chapterWatch = null;
+function watchChapters(map) {
+  chapterWatch?.disconnect();
+  const chapters = map.querySelectorAll('.chapter');
+  if (typeof IntersectionObserver !== 'function') { chapters.forEach(c => c.classList.add('in-view')); return; }
+  chapterWatch = new IntersectionObserver(entries => {
+    for (const e of entries) e.target.classList.toggle('in-view', e.isIntersecting);
+  }, { rootMargin: '200px 0px' });
+  chapters.forEach(c => chapterWatch.observe(c));
+}
 
 function openMap() {
   closeModal();
@@ -787,27 +2128,40 @@ function openMap() {
       pathEl,
     ]));
   }
+  watchChapters(map);
   $('mapStars').textContent = `★ ${Store.totalStars(p)}`;
   showScreen('mapScreen');
-  requestAnimationFrame(() => currentNode?.scrollIntoView({ block: 'center' }));
+  // Centre the current level by scrolling the map only. scrollIntoView would
+  // also scroll the page itself, and that offset carried into the next level.
+  requestAnimationFrame(() => {
+    if (!currentNode) return;
+    const box = $('mapScreen'), n = currentNode.getBoundingClientRect(), b = box.getBoundingClientRect();
+    box.scrollTop += n.top + n.height / 2 - (b.top + box.clientHeight / 2);
+  });
 }
 
 function levelPreview(n) {
   const p = App.player;
   const params = Levels.campaign(n);
-  const lvl = Levels.generate(params);
   const theme = getTheme(p.theme);
   const rec = p.levels[n];
-  const goal = lvl.objective === 'rescue' ? `Free ${lvl.spirits} ${theme.spirit.name} ${theme.spirit.glyph}` : 'Clear the sky';
   const preview = el('canvas', { width: 220, height: 200, style: { width: '60%', borderRadius: '14px', background: 'rgba(0,0,0,0.3)', margin: '4px auto 10px', display: 'block' } });
-  drawPreview(preview, lvl, theme);
+  const goalLine = el('p'), factsLine = el('p', { class: 'muted' });
+  const show = lvl => {
+    drawPreview(preview, lvl, theme);
+    Icons.setText(goalLine, `${goalText(lvl, theme, true)} · ${lvl.estimated ? '…' : lvl.shots} casts`);
+    factsLine.textContent = [lvl.layout === 'reveal' ? 'Tall sky' : null, lvl.descendEvery ? 'Descending veil' : null, `${lvl.palette.length} colours`].filter(Boolean).join(' · ');
+  };
+  const quick = Levels.generate(params, { calibrate: false });
+  show(quick);
+  if (quick.estimated) Calibration.later(params, lvl => { if (preview.isConnected) show(lvl); });
   openModal({
     title: `Level ${n}`,
     body: el('div', {}, [
       el('p', { text: params.title }),
       preview,
-      el('p', { text: `${goal} · ${lvl.shots} casts` }),
-      el('p', { class: 'muted', text: [lvl.layout === 'reveal' ? 'Tall sky' : null, lvl.descendEvery ? 'Descending veil' : null, `${lvl.palette.length} colours`].filter(Boolean).join(' · ') }),
+      goalLine,
+      factsLine,
       rec ? el('p', { class: 'muted', text: `Best: ${'★'.repeat(rec.stars)} · ${U.fmtNum(rec.score)}` }) : null,
     ]),
     actions: [{ label: 'Back' }, { label: 'Play ✦', primary: true, onClick: () => startCampaign(n) }],
@@ -825,12 +2179,14 @@ function drawPreview(canvas, lvl, theme) {
   for (const [r, c, o] of lvl.board.cells()) {
     if (r < startRow) continue;
     const x = lvl.board.x(r, c) * scale, y = (lvl.board.y(r) - startRow * GRID.RH) * scale;
-    g.fillStyle = o.kind === 'stone' ? theme.stone.fill : o.kind === 'spirit' ? '#ffffff' : theme.orbs[o.color].fill;
+    g.fillStyle = o.kind === 'stone' ? theme.stone.fill : o.kind === 'spirit' ? '#ffffff'
+      : o.kind === 'mirror' ? '#d6e2f5' : o.kind === 'shade' ? '#4a1d8f' : o.kind === 'cauldron' ? '#2a2633'
+      : o.veil ? '#9b92b8' : theme.orbs[o.color].fill;
     g.beginPath();
     g.arc(x, y, GRID.R * scale * 0.92, 0, Math.PI * 2);
     g.fill();
-    if (o.kind === 'spirit' || o.kind === 'star') {
-      g.strokeStyle = o.kind === 'star' ? '#ffe066' : theme.ui.accent;
+    if (o.kind === 'spirit' || o.kind === 'star' || o.crystal || o.lock || o.hex || o.timer) {
+      g.strokeStyle = o.kind === 'star' ? '#ffe066' : o.crystal ? '#dff6ff' : o.lock ? '#8fd16a' : o.hex ? '#d38cff' : o.timer ? '#ffe9a0' : theme.ui.accent;
       g.lineWidth = 2;
       g.stroke();
     }
@@ -844,7 +2200,26 @@ function drawPreview(canvas, lvl, theme) {
 }
 
 // ---------- Star Forge ----------
+const OBSTACLE_NAMES = {
+  crystal: '💎 Crystal', lock: '🌿 Thorns', veil: '🌫️ Veiled', shift: '🌈 Shifting', timer: '⏳ Hourglass',
+  hex: '🧿 Hex', cauldron: '🧪 Cauldron', mirror: '🪞 Mirrors', shade: '🍄 Nightshade', wander: '🪐 Wandering', eclipse: '🌑 Eclipse',
+};
+// The Star Forge opens at level OPENS.forge; before that its tile says when.
+function forgeOpen() {
+  if (Store.opens(App.player, 'forge')) return true;
+  toast(`🔮 The Star Forge opens at level ${OPENS.forge}`);
+  return false;
+}
+
+function renderForgeTile(p) {
+  const tile = $('forgeButton'), open = Store.opens(p, 'forge');
+  tile.classList.toggle('locked', !open);
+  tile.querySelector('.tile-lock')?.remove();
+  if (!open) tile.append(el('span', { class: 'tile-lock lock-note', text: `🔒 Level ${OPENS.forge}` }));
+}
+
 function openForge() {
+  if (!forgeOpen()) return;
   renderForge();
   showScreen('forgeScreen');
 }
@@ -857,19 +2232,28 @@ function renderForge() {
       onclick: () => { f[key] = id; Sound.click(); renderForge(); },
     }, desc ? [el('span', { class: 'choice-title', html: label }), el('span', { class: 'choice-desc', text: desc })] : label)));
   };
-  radio('forgeDifficulty', Object.values(DIFFICULTIES).map(d => [d.id, `<b>${d.icon}</b>${d.label}`, d.blurb]), 'difficulty');
+  radio('forgeDifficulty', Object.values(DIFFICULTIES).map(d => [d.id, `<b>${Icons.html(d.icon)}</b>${d.label}`, d.blurb]), 'difficulty');
   radio('forgeLayout', [['any', '✨ Surprise'], ['static', '🌌 Still sky'], ['reveal', '🗼 Tall sky']], 'layout');
-  radio('forgeObjective', [['any', '✨ Surprise'], ['clear', '🧹 Clear all'], ['rescue', `${getTheme(App.player.theme).spirit.glyph} Free familiars`]], 'objective');
+  radio('forgeObjective', [['any', '✨ Surprise'], ['clear', '🧹 Clear all'], ['rescue', '🐾 Free familiars']], 'objective');
   const code = $('forgeCode');
   if (document.activeElement !== code) code.value = f.code;
-  const lvl = Levels.generate(Levels.forge(f));
+  // Board now, calibrated casts once the taps and typing settle.
+  const params = Levels.forge(f);
+  const quick = Levels.generate(params, { calibrate: false });
+  showForgeLevel(quick);
+  if (quick.estimated) Calibration.later(params, lvl => { if (App.screen === 'forgeScreen') showForgeLevel(lvl); });
+}
+
+function showForgeLevel(lvl) {
+  const f = App.forge;
   const theme = getTheme(App.player.theme);
   drawPreview($('forgePreview'), lvl, theme);
   const best = App.player.forge[`${f.difficulty}|${f.code}`];
   $('forgeFacts').replaceChildren(
-    el('span', { html: `<b>${lvl.objective === 'rescue' ? `Free ${lvl.spirits} ${theme.spirit.name}` : 'Clear the sky'}</b>` }),
-    el('span', { text: `${lvl.shots} casts · ${lvl.palette.length} colours` }),
+    el('b', { text: goalText(lvl, theme, true) }),
+    el('span', { text: `${lvl.estimated ? '…' : lvl.shots} casts · ${lvl.palette.length} colours` }),
     el('span', { text: lvl.layout === 'reveal' ? `Tall sky · ${lvl.board.rows.length} rows` : `Still sky${lvl.descendEvery ? ' · descending veil' : ''}` }),
+    Object.keys(lvl.obstacles || {}).length ? el('span', { text: Object.keys(lvl.obstacles).map(id => OBSTACLE_NAMES[id]).join(' · ') }) : null,
     best ? el('span', { text: `Your best: ${U.fmtNum(best)}` }) : el('span', { text: 'Costs a life only if you lose.' }),
   );
 }
@@ -888,18 +2272,27 @@ function openShop() {
   showScreen('shopScreen');
 }
 
+// A buy button. One the player can't afford yet is red and says how much
+// more stardust it needs, so it never reads as just greyed out.
+function priceButton(p, price, label, buy) {
+  const short = price - p.stardust;
+  return short > 0
+    ? el('button', { type: 'button', class: 'btn btn-cant', disabled: true }, [el('span', {}, label), el('small', { class: 'btn-sub', text: `Need ${U.fmtNum(short)} more ✨` })])
+    : el('button', { type: 'button', class: 'btn btn-primary', onclick: buy }, label);
+}
+// The same, for a dialog's action: { label, cant } (see openModal).
+const priceAction = (p, price, label) => (p.stardust < price ? { label: [el('span', {}, label), el('small', { class: 'btn-sub', text: `Need ${U.fmtNum(price - p.stardust)} more ✨` })], cant: true } : { label });
+
 function renderShop() {
   const p = App.player;
-  $('shopDust').textContent = `✨ ${U.fmtNum(p.stardust)}`;
-  const items = Object.values(POWERUPS).map(pu => el('div', { class: 'shop-item' }, [
+  Icons.setText($('shopDust'), `✨ ${U.fmtNum(p.stardust)}`);
+  const open = Store.openPowerups(p);
+  const items = open.map(id => POWERUPS[id]).map(pu => el('div', { class: 'shop-item' }, [
     el('span', { class: 'shop-icon', text: pu.icon }),
     el('span', { class: 'shop-name', text: pu.name }),
     el('span', { class: 'shop-desc', text: pu.desc }),
     el('span', { class: 'shop-owned', text: `Owned: ${p.powerups[pu.id] || 0}` }),
-    el('button', {
-      type: 'button', class: 'btn btn-primary', disabled: p.stardust < CONFIG.PRICES[pu.id],
-      onclick: () => { if (Store.spend(p, CONFIG.PRICES[pu.id])) { Store.givePowerup(p, pu.id); Sound.coin(); Sound.powerup(); toast(`${pu.icon} ${pu.name} brewed!`); renderShop(); } },
-    }, `${CONFIG.PRICES[pu.id]} ✨`),
+    priceButton(p, CONFIG.PRICES[pu.id], `${CONFIG.PRICES[pu.id]} ✨`, () => { if (Store.spend(p, CONFIG.PRICES[pu.id], `powerup:${pu.id}`)) { Store.givePowerup(p, pu.id); Sound.coin(); Sound.powerup(); toast(`${pu.icon} ${pu.name} brewed!`); renderShop(); } }),
   ]));
   Store.refreshLives(p);
   items.push(el('div', { class: 'shop-item' }, [
@@ -907,11 +2300,12 @@ function renderShop() {
     el('span', { class: 'shop-name', text: 'Life Elixir' }),
     el('span', { class: 'shop-desc', text: `Refill all ${CONFIG.MAX_LIVES} lives at once.` }),
     el('span', { class: 'shop-owned', text: `Lives: ${p.lives}/${CONFIG.MAX_LIVES}` }),
-    el('button', {
-      type: 'button', class: 'btn btn-primary', disabled: p.stardust < CONFIG.PRICES.lives || p.lives >= CONFIG.MAX_LIVES,
-      onclick: () => { if (Store.spend(p, CONFIG.PRICES.lives)) { Store.refillLives(p); Sound.powerup(); toast('Lives refilled! 💜'); renderShop(); } },
-    }, `${CONFIG.PRICES.lives} ✨`),
+    p.lives >= CONFIG.MAX_LIVES
+      ? el('button', { type: 'button', class: 'btn btn-primary', disabled: true }, 'Lives full')
+      : priceButton(p, CONFIG.PRICES.lives, `${CONFIG.PRICES.lives} ✨`, () => { if (Store.spend(p, CONFIG.PRICES.lives, 'lives')) { Store.refillLives(p); Sound.powerup(); toast('Lives refilled! 💜'); renderShop(); } }),
   ]));
+  const next = POWERUP_IDS.map(id => POWERUPS[id]).filter(pu => !open.includes(pu.id)).sort((a, b) => a.from - b.from)[0];
+  if (next) items.push(el('p', { class: 'shop-next', text: open.length ? `More powerups arrive as you play: the next at level ${next.from}.` : `Powerups arrive as you play: the first at level ${next.from}.` }));
   $('shopGrid').replaceChildren(...items);
 }
 
@@ -923,14 +2317,30 @@ function openThemes() {
 
 function renderThemes() {
   const p = App.player;
-  $('themeGrid').replaceChildren(...Object.values(THEMES).map(t => {
-    const sw = el('div', { class: 'theme-swatch', style: { background: `linear-gradient(180deg, ${t.sky[0]}, ${t.sky[1]} 60%, ${t.sky[2]})` } },
-      t.orbs.slice(0, 6).map(o => el('i', { style: { background: o.fill }, text: o.glyph })));
+  const fest = festNow(p);
+  const card = t => {
+    const open = Store.themeAvailable(p, t, fest);
+    let tag = t.tagline;
+    if (t.festival && !p.themesOwned.includes(t.id)) {
+      const f = Seasons.byId(t.festival);
+      tag = open ? `${f.icon} ${f.name} festival · ${fest.daysLeft}d left to earn it` : `${f.icon} Returns for ${f.name} · ${fmtDay(Seasons.upcoming(f).start)}`;
+    } else if (t.festival) tag = `${Seasons.byId(t.festival).icon} Earned at ${Seasons.byId(t.festival).name}`;
     return el('button', {
-      type: 'button', class: 'theme-card', 'aria-pressed': String(p.theme === t.id),
-      onclick: () => { p.theme = t.id; Store.save(); applyPlayerSettings(); Sound.chime(2); renderThemes(); },
-    }, [sw, el('span', { class: 'theme-name', text: t.name }), el('span', { class: 'theme-tag', text: t.tagline })]);
-  }));
+      type: 'button', class: `theme-card palette${open ? '' : ' locked'}`, style: themeVars(t), 'aria-pressed': String(p.theme === t.id),
+      'aria-disabled': open ? null : 'true',
+      onclick: () => {
+        if (!open) { toast(`${t.name} returns for ${Seasons.byId(t.festival).name} ✦`); return; }
+        useTheme(t.id);
+        renderThemes();
+      },
+    }, [themeSwatch(t), el('span', { class: 'theme-name', text: t.name }), el('span', { class: open ? 'theme-tag' : 'theme-tag lock-note', text: open ? tag : `🔒 ${tag.replace(/^\S+ /, '')}` })]);
+  };
+  $('themeGrid').replaceChildren(
+    ...Object.values(THEMES).filter(t => !t.festival).map(card),
+    el('h3', { class: 'theme-section', text: '☸️ Wheel of the Year' }),
+    el('p', { class: 'theme-section-sub', text: 'Each festival’s theme is open while it runs. Finish its track to keep it.' }),
+    ...FESTIVALS.map(f => card(THEMES[f.id])),
+  );
 }
 
 // ---------- Daily fortune ----------
@@ -960,7 +2370,7 @@ function openFortune() {
   cards.forEach(card => {
     const node = el('button', { type: 'button', class: 'tarot', 'aria-label': 'Face-down tarot card' }, [
       el('span', { class: 'tarot-face tarot-back', text: '✦' }),
-      el('span', { class: 'tarot-face tarot-front' }, [el('span', { class: 'tg', text: card.glyph + '︎' }), el('span', { class: 'tn', text: card.name })]),
+      el('span', { class: 'tarot-face tarot-front' }, [el('span', { class: 'tg', plain: card.glyph + '︎' }), el('span', { class: 'tn', text: card.name })]),
     ]);
     node.addEventListener('click', () => {
       if (chosen) return;
@@ -969,10 +2379,12 @@ function openFortune() {
       node.classList.add('flipped');
       for (const other of row.children) if (other !== node) other.classList.add('faded');
       const streak = Store.claimDaily(p);
-      grant(p, reward);
+      grant(p, reward, 'fortune');
+      Tuning.use(p, 'fortune');
       $('fortuneBadge').hidden = true;
       setTimeout(() => {
         Sound.powerup();
+        flyRewards(node, 'dustPill');
         result.replaceChildren(
           el('p', { style: { fontFamily: 'var(--serif)', color: 'var(--accent)', fontSize: '1.15rem' }, text: card.name }),
           el('p', { class: 'muted', text: card.meaning }),
@@ -992,32 +2404,595 @@ function openFortune() {
 }
 
 // ---------- Boot ----------
+// ---------- The Star Race (js/race.js) ----------
+// Nothing here shows unless the race's server answers: Race.available().
+
+const RACE_ERRORS = {
+  offline: 'The Star Race can\'t be reached right now.',
+  removed: 'The group\'s owner removed you, so its invite won\'t work for you.',
+  no_group: 'That invite doesn\'t work any more. Ask for a new one.',
+  bad_code: 'Invite codes are 6 letters and numbers.',
+  group_full: 'That group is full: 30 racers is the most.',
+  too_many_groups: 'You\'re in 10 groups already. Leave one first.',
+  bad_name: 'That name has symbols the race can\'t show.',
+  slow_down: 'Too many tries at once. Wait a minute and try again.',
+};
+const raceError = e => RACE_ERRORS[e && e.code] || 'Something went wrong. Try again in a moment.';
+const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+const RACE_BOARDS = { stars: '★ Stars', sky: '🌌 Weekly Sky', level: '🗺️ Star Map' };
+const raceValue = (v, by) => (by === 'stars' ? `${v} ★` : by === 'sky' ? (v ? U.fmtNum(v) : '–') : `Lv ${v}`);
+
+// Fetch the boards again, at most every 15 seconds unless asked.
+async function refreshRace(p, force = false) {
+  if (!Race.available() || !Race.joined(p)) return;
+  if (!force && Date.now() - (App.race.triedAt || 0) < 15000) return;
+  App.race.triedAt = Date.now();
+  try { await Promise.all([Race.groups(p), Race.board(p)]); } catch { /* the boards keep their last copy */ }
+}
+
+// The home screen's card: who's ahead, or an invitation to join.
+function renderRaceCard() {
+  const card = $('raceCard');
+  const p = App.player;
+  if (!p || !Race.available()) { card.hidden = true; return; }
+  card.hidden = false;
+  const title = text => el('span', { class: 'race-card-title', text });
+  if (!Race.joined(p)) {
+    card.replaceChildren(
+      el('span', { class: 'race-card-icon', 'aria-hidden': 'true', text: '🏁' }),
+      el('span', { class: 'race-card-main' }, [title('Star Race'), el('span', { class: 'race-card-line', text: 'Race your friends, and everyone, each week.' })]),
+      el('span', { class: 'btn btn-small btn-primary', text: 'Join' }),
+    );
+    return;
+  }
+  const r = Race.ensure(p);
+  const groups = Race.cached(p, 'groups') || [];
+  const board = Race.cached(p, 'board');
+  const chest = Race.chestReady(p, groups);
+  card.classList.toggle('ready', chest);
+  let line = `★ ${r.stars} this week`;
+  const g = groups.find(x => x.members.length > 1);
+  const s = g && Race.standing(g);
+  if (s) {
+    line = s.place === 1
+      ? (s.next && s.next.stars === s.me.stars ? `Tied for 1st in ${g.name}` : `You lead ${g.name} · ★ ${s.me.stars}`)
+      : `${ordinal(s.place)} in ${g.name} · ${s.gap} ★ behind ${s.ahead.name}`;
+  } else if (board && board.stars.you.rank) line += ` · #${board.stars.you.rank} of everyone`;
+  if (chest) line = 'Together: a reward is waiting for you!';
+  card.replaceChildren(
+    el('span', { class: 'race-card-icon', 'aria-hidden': 'true', text: '🏁' }),
+    el('span', { class: 'race-card-main' }, [title(`Star Race · ${Race.endsText()}`), el('span', { class: 'race-card-line', plain: line })]),
+    el('span', { class: 'race-card-go', 'aria-hidden': 'true', text: '›' }),
+  );
+  if (!Race.fresh(p, 'groups')) refreshRace(p).then(() => { if (App.screen === 'homeScreen' && App.player === p) renderRaceCard(); });
+}
+
+function openRace() {
+  if (!Race.available()) return;
+  Sound.click();
+  showScreen('raceScreen');
+  renderRace();
+  refreshRace(App.player, true).then(() => { if (App.screen === 'raceScreen') renderRace(); });
+}
+
+function renderRace() {
+  const p = App.player;
+  const week = Race.ensure(p).week;
+  $('raceWeek').textContent = `Week ${Race.weekNumber(week)}`;
+  const box = $('race');
+  if (!Race.joined(p)) { box.replaceChildren(raceJoinPanel(p)); return; }
+  const choice = (label, on, pick) => el('button', {
+    type: 'button', role: 'radio', class: 'chip', 'aria-checked': String(on),
+    onclick: () => { Sound.click(); pick(); renderRace(); },
+  }, label);
+  box.replaceChildren(
+    el('p', { class: 'race-ends', text: `This week’s race ${Race.endsText()}.` }),
+    raceSkyPanel(p, week),
+    el('div', { class: 'chip-row race-tabs', role: 'radiogroup', 'aria-label': 'Who' }, [
+      choice('👥 My groups', App.race.tab === 'groups', () => { App.race.tab = 'groups'; }),
+      choice('🌌 Everyone', App.race.tab === 'everyone', () => { App.race.tab = 'everyone'; }),
+    ]),
+    el('div', { class: 'chip-row race-by', role: 'radiogroup', 'aria-label': 'Board' },
+      Object.entries(RACE_BOARDS).map(([id, label]) => choice(label, App.race.by === id, () => { App.race.by = id; }))),
+    App.race.tab === 'groups' ? raceGroups(p) : raceEveryone(p),
+    el('button', { type: 'button', class: 'btn btn-small btn-ghost race-leave', onclick: () => leaveRaceModal(p) }, 'Leave the Star Race'),
+  );
+}
+
+function raceSkyPanel(p, week) {
+  const opts = Race.skyOpts(week);
+  const best = Race.ensure(p).sky;
+  const open = Store.opens(App.player, 'forge');
+  return el('div', { class: `race-sky${open ? '' : ' locked'}` }, [
+    el('div', { class: 'race-sky-main' }, [
+      el('p', { class: 'race-sky-title', text: '🌌 The Weekly Sky' }),
+      el('p', { class: 'race-sky-line', text: `${DIFFICULTIES[opts.difficulty].label} · ${opts.code} · the same level for everyone` }),
+      el('p', { class: 'race-sky-best', text: best ? `Your best this week: ${U.fmtNum(best)}` : 'Best score by Sunday wins.' }),
+    ]),
+    open
+      ? el('button', { type: 'button', class: 'btn btn-primary btn-small', onclick: () => { Sound.click(); startForge(opts); } }, 'Play ▶')
+      : el('span', { class: 'lock-note', text: `🔒 Opens at level ${OPENS.forge}` }),
+  ]);
+}
+
+function raceRow(e, by) {
+  return el('li', { class: `race-row${e.you ? ' you' : ''}` }, [
+    el('span', { class: 'race-rank', text: String(e.rank) }),
+    avatarEl(e.sign, 'race-avatar'),
+    el('span', { class: 'race-name' }, [
+      el('span', { plain: e.name }),
+      e.crown ? el('span', { class: 'race-crown', title: e.crown, text: '👑' }) : null,
+      e.you ? el('span', { class: 'race-you', text: 'you' }) : null,
+    ]),
+    el('span', { class: 'race-value', text: raceValue(e.value, by) }),
+  ]);
+}
+
+function raceGroups(p) {
+  const groups = Race.cached(p, 'groups');
+  if (!groups) return el('p', { class: 'panel-hint center', text: 'Reading the boards…' });
+  return el('div', { class: 'race-groups' }, [
+    ...groups.map(g => raceGroupCard(p, g)),
+    groups.length ? null : el('p', { class: 'panel-hint center', text: 'Make a group and send its invite to friends, or join one with a code.' }),
+    el('div', { class: 'button-row race-group-new' }, [
+      el('button', { type: 'button', class: 'btn btn-ghost', onclick: () => createGroupModal(p) }, '✦ New group'),
+      el('button', { type: 'button', class: 'btn btn-ghost', onclick: () => joinCodeModal(p) }, 'Join with a code'),
+    ]),
+  ]);
+}
+
+function raceGroupCard(p, g) {
+  const by = App.race.by;
+  const crowns = Race.crowns(g.members);
+  const crownOf = m => [crowns.stars === m ? 'Most stars last week' : null, crowns.sky === m ? 'Best Weekly Sky last week' : null].filter(Boolean).join(' · ');
+  const rows = Race.ranked(g.members, by).map((m, i) => raceRow({ rank: i + 1, name: m.name, sign: m.sign, value: m[by], you: m.you, crown: crownOf(m) }, by));
+  const sum = k => g.members.reduce((s, m) => s + m[k], 0);
+  const last = [
+    crowns.stars ? `${crowns.stars.name}, most stars (${crowns.stars.lastStars})` : null,
+    crowns.sky ? `${crowns.sky.name}, Weekly Sky (${U.fmtNum(crowns.sky.lastSky)})` : null,
+  ].filter(Boolean);
+  return el('article', { class: 'race-group' }, [
+    el('header', { class: 'race-group-head' }, [
+      el('h3', { class: 'race-group-name', plain: g.name }),
+      el('span', { class: 'race-group-meta', text: `${plural(g.members.length, 'racer', 'racers')}${g.owner ? ' · yours' : ''}` }),
+    ]),
+    el('ol', { class: 'race-board' }, rows),
+    raceTogether(p, g),
+    el('p', { class: 'race-sums', text: `This week together: ★ ${U.fmtNum(sum('stars'))} · ${plural(sum('wins'), 'win', 'wins')}` }),
+    last.length ? el('p', { class: 'race-crowns', text: `👑 Last week: ${last.join(' · ')}` }) : null,
+    el('div', { class: 'race-group-actions' }, [
+      g.code ? el('button', { type: 'button', class: 'btn btn-small btn-ghost', onclick: () => shareInvite(g) }, '🔗 Share invite') : null,
+      g.owner
+        ? el('button', { type: 'button', class: 'btn btn-small btn-ghost', onclick: () => manageGroupModal(p, g) }, '⚙️ Manage')
+        : el('button', { type: 'button', class: 'btn btn-small btn-ghost', onclick: () => leaveGroupModal(p, g) }, 'Leave'),
+    ]),
+  ]);
+}
+
+// The Together race: the group's familiars on a ladder of rewards up to a
+// grand goal, and a step at a time past it. Rewards are claimed once a week,
+// from whichever of your groups has gone furthest.
+function raceTogether(p, g) {
+  const t = Race.together(g);
+  const best = Race.togetherBest(Race.cached(p, 'groups') || [g]);
+  const pending = best && best.g === g ? Race.togetherPending(p) : [];
+  const claimed = Race.togetherClaimed(p);
+  const chip = (step, k) => {
+    const state = k < t.reached ? (k < claimed ? 'claimed' : 'ready') : 'locked';
+    const what = step.grand ? '👑' : step.chest ? '🎁' : step.powerups ? '🧪' : `${step.stardust}✨`;
+    return el('span', { class: `tg-step ${state}${step.grand ? ' grand' : ''}`, title: togetherText(step) }, [
+      el('span', { class: 'tg-what', text: state === 'claimed' ? `✓` : what }),
+      el('span', { class: 'tg-at', text: U.fmtNum(step.at) }),
+    ]);
+  };
+  // Up to the grand goal the bar is the whole ladder; past it, the next step.
+  const prev = t.reached ? Race.togetherStep(t.goal, t.reached - 1).at : 0;
+  const fill = t.done ? (t.freed - prev) / (t.next.at - prev) : t.freed / t.goal;
+  const bar = el('div', { class: 'quest-bar tg-bar' }, [
+    el('div', { class: 'quest-fill', style: { width: `${Math.min(1, fill) * 100}%` } }),
+    ...(t.done ? [] : t.steps.slice(0, -1).map(st => el('span', { class: 'tg-tick', style: { left: `${(st.at / t.goal) * 100}%` } }))),
+  ]);
+  const nextLine = t.done
+    ? `Grand goal reached! Next: ${togetherText(t.next)} at ${U.fmtNum(t.next.at)}`
+    : `Next: ${togetherText(t.next)} at ${U.fmtNum(t.next.at)}`;
+  return el('div', { class: `race-together${pending.length ? ' ready' : ''}${t.done ? ' done' : ''}` }, [
+    el('p', { class: 'race-together-title' }, [el('span', { text: '🐾 Together this week' }), el('span', { class: 'tg-freed', text: `${U.fmtNum(t.freed)} freed` })]),
+    bar,
+    t.done ? null : el('div', { class: 'tg-steps' }, t.steps.map(chip)),
+    el('p', { class: 'race-together-count', text: nextLine }),
+    pending.length ? el('button', { type: 'button', class: 'btn btn-small btn-primary', onclick: () => claimTogether(p, g) }, pending.length === 1 ? '🎁 Claim your reward' : `🎁 Claim ${pending.length} rewards`) : null,
+    el('p', { class: 'race-together-count', text: t.done
+      ? `Each step past the goal pays ${RACE.TOGETHER_ENCORE.stardust} ✨, and each is a little longer than the last.`
+      : `The grand goal grows with the group: ${U.fmtNum(t.goal)} familiars for ${Math.max(2, g.members.length)} of you.` }),
+  ]);
+}
+
+// A step's reward in words.
+function togetherText(step) {
+  if (step.grand) return 'the grand reward';
+  if (step.chest) return 'a Star Chest';
+  if (step.powerups) return `a powerup and ${step.stardust} ✨`;
+  return `${step.stardust} ✨`;
+}
+
+// The reward for a run of steps, all together.
+function togetherReward(steps) {
+  const r = { stardust: 0, powerups: {}, lives: 0 };
+  const add = id => { r.powerups[id] = (r.powerups[id] || 0) + 1; };
+  for (const s of steps) {
+    if (s.chest) {
+      const c = starChestReward(s.chest);
+      r.stardust += c.stardust;
+      r.lives += c.lives;
+      for (const [id, n] of Object.entries(c.powerups)) for (let i = 0; i < n; i++) add(id);
+    }
+    r.stardust += s.stardust || 0;
+    for (let i = 0; i < (s.powerups || 0); i++) add(U.pick(Math.random, POWERUP_IDS));
+  }
+  return r;
+}
+
+function claimTogether(p, g) {
+  const steps = Race.claimTogether(p);
+  if (!steps.length) return;
+  const reward = togetherReward(steps);
+  const grand = steps.some(s => s.grand);
+  grant(p, reward, 'together_chest');
+  Sound.powerup();
+  Sound.coin(2);
+  Haptics.buzz(grand ? [30, 50, 30, 50, 90] : [20, 40, 60]);
+  updateResources();
+  const freed = U.fmtNum(Race.together(g).freed);
+  openModal({
+    title: grand ? '👑 The grand reward!' : '🎁 Together rewards!',
+    body: el('div', {}, [
+      el('p', { class: 'chest-burst', 'aria-hidden': 'true', text: grand ? '👑' : '🎁' }),
+      el('p', { plain: grand ? `${g.name} freed ${freed} familiars between you and reached the grand goal. For everyone in it:` : `${g.name} has freed ${freed} familiars between you this week. Your share:` }),
+      rewardChips(reward),
+    ]),
+    actions: [{ label: 'Wonderful ✦', primary: true }],
+  });
+  if (App.screen === 'raceScreen') renderRace();
+}
+
+function raceEveryone(p) {
+  const b = Race.cached(p, 'board');
+  if (!b) return el('p', { class: 'panel-hint center', text: 'Reading the boards…' });
+  const by = App.race.by;
+  const board = b[by];
+  const t = b.totals;
+  const r = Race.ensure(p);
+  const stat = (value, label) => el('div', { class: 'stat' }, [el('b', { text: value }), el('span', { text: label })]);
+  const you = r.global === false ? 'You race in your groups only.'
+    : board.you.rank ? `You’re #${board.you.rank} · ${raceValue(board.you.value, by)}`
+    : by === 'stars' ? 'Win new stars this week to get on the board.' : by === 'sky' ? 'Play the Weekly Sky to get on the board.' : '';
+  return el('div', { class: 'race-everyone' }, [
+    el('div', { class: 'stat-grid' }, [
+      stat(U.fmtNum(t.racers), 'racing this week'),
+      stat(`★ ${U.fmtNum(t.stars)}`, 'stars won'),
+      stat(`🐾 ${U.fmtNum(t.freed)}`, 'familiars freed'),
+    ]),
+    you ? el('p', { class: 'race-you-line', text: you }) : null,
+    board.top.length ? el('ol', { class: 'race-board' }, board.top.map(e => raceRow(e, by)))
+    : el('p', { class: 'panel-hint center', text: 'Nobody on this board yet this week.' }),
+    el('label', { class: 'toggle race-global' }, [
+      el('span', { text: 'Show me on the global board' }),
+      el('input', {
+        type: 'checkbox', checked: r.global !== false,
+        onchange: async e => {
+          await Race.setGlobal(p, e.target.checked);
+          await refreshRace(p, true);
+          if (App.screen === 'raceScreen') renderRace();
+        },
+      }),
+    ]),
+  ]);
+}
+
+// Joining: what's shared, and whether to show on the global board.
+function raceJoinPanel(p) {
+  const pending = App.race.joinAfter;
+  const global = el('input', { type: 'checkbox', checked: true });
+  const go = el('button', {
+    type: 'button', class: 'btn btn-primary race-join-go',
+    onclick: async () => {
+      go.disabled = true;
+      try {
+        await Race.join(p, { global: global.checked });
+        if (pending) {
+          App.race.joinAfter = null;
+          await Race.joinGroup(p, pending.code);
+          App.race.tab = 'groups';
+          toast(`Welcome to ${pending.name}!`);
+        }
+        Sound.chime(3);
+        await refreshRace(p, true);
+      } catch (e) {
+        toast(raceError(e));
+      }
+      if (App.screen === 'raceScreen') renderRace();
+      go.disabled = false;
+    },
+  }, pending ? `Join the race and ${pending.name}` : 'Join the Star Race');
+  return el('div', { class: 'panel race-join' }, [
+    el('p', { class: 'panel-title', text: '🏁 The Star Race' }),
+    el('p', { text: 'Each week, race your friends in groups, and everyone who plays:' }),
+    el('ul', { class: 'race-join-list' }, [
+      el('li', { text: '★ New Star Map stars this week' }),
+      el('li', { text: '🌌 The Weekly Sky: one level for everyone, best score wins' }),
+      el('li', { text: '🗺️ How far along the Star Map you are' }),
+    ]),
+    el('div', { class: 'race-join-who' }, [avatarEl(p.sign), el('span', { plain: Race.cleanName(p.name) })]),
+    el('label', { class: 'toggle' }, [el('span', { text: 'Show me on the global board' }), global]),
+    el('p', { class: 'panel-hint', text: 'Your name, sign and race numbers are shared with your groups, and with everyone if that is ticked. While you race, your play data (see Settings) carries your race name too. No email, no password: this phone gets its own key.' }),
+    go,
+  ]);
+}
+
+// An invite link opened the game: offer the group once a player is chosen.
+async function maybeInvite() {
+  const code = App.race.invite;
+  if (!code || !App.player || App.screen !== 'homeScreen' || modalOpen()) return;
+  if (!Race.api()) { App.race.invite = null; return; }
+  if (Race.state === 'checking') return; // the answer comes through Race.onChange
+  App.race.invite = null;
+  if (!Race.available()) { toast('The Star Race can\'t be reached right now. Try the invite again later.'); return; }
+  let g;
+  try { g = await Race.peek(code); } catch (e) { toast(raceError(e)); return; }
+  const p = App.player;
+  openModal({
+    title: '👥 Join a group?',
+    body: el('div', { class: 'race-invite' }, [
+      el('p', { class: 'race-invite-name', plain: g.name }),
+      el('p', { class: 'muted', plain: `${g.owner}’s group · ${plural(g.members, 'racer', 'racers')}` }),
+      el('p', { plain: Race.joined(p) ? `${Race.cleanName(p.name)} races with them from now on.` : `${Race.cleanName(p.name)} joins the Star Race first: your name, sign and race numbers are shared with the group.` }),
+    ]),
+    actions: [
+      { label: 'Not now' },
+      {
+        label: 'Join ✦', primary: true, onClick: async () => {
+          if (!Race.joined(p)) { App.race.joinAfter = { code, name: g.name }; openRace(); return; }
+          try {
+            await Race.joinGroup(p, code);
+            App.race.tab = 'groups';
+            openRace();
+            toast(`Welcome to ${g.name}!`);
+          } catch (e) { toast(raceError(e)); }
+        },
+      },
+    ],
+  });
+}
+
+// Run a race change, then show the boards as they now stand.
+async function raceAct(p, run, done) {
+  let ok = false;
+  try { await run(); ok = true; if (done) toast(done); } catch (e) { toast(raceError(e)); }
+  if (App.screen === 'raceScreen') renderRace();
+  return ok;
+}
+const raceGroup = (p, id) => (Race.cached(p, 'groups') || []).find(g => g.id === id);
+
+function createGroupModal(p) {
+  const name = el('input', { class: 'text-input', type: 'text', maxlength: RACE.GROUP_NAME_MAX, placeholder: 'Hollow Oak', autocomplete: 'off', 'aria-label': 'Group name' });
+  const share = el('input', { type: 'checkbox' });
+  openModal({
+    title: '👥 New group',
+    body: el('div', { class: 'race-form' }, [
+      el('label', { class: 'field-label', text: 'Name' }), name,
+      el('label', { class: 'toggle' }, [el('span', { text: 'Members can share the invite' }), share]),
+      el('p', { class: 'panel-hint', text: 'Off: only you can send the invite. You can change this, and remove members, later.' }),
+    ]),
+    actions: [
+      { label: 'Cancel' },
+      {
+        label: 'Create ✦', primary: true, keepOpen: true, onClick: async () => {
+          if (!Race.cleanName(name.value, RACE.GROUP_NAME_MAX, '')) { name.focus(); toast('Give the group a name.'); return; }
+          closeModal();
+          let made = null;
+          const ok = await raceAct(p, async () => {
+            const d = await Race.createGroup(p, name.value, share.checked);
+            made = d.groups[d.groups.length - 1];
+          });
+          if (ok && made) {
+            App.race.tab = 'groups';
+            if (App.screen === 'raceScreen') renderRace();
+            openModal({
+              title: '✦ Group made',
+              body: el('p', { plain: `${made.name} is ready. Send its invite to the friends you want to race.` }),
+              actions: [{ label: 'Later' }, { label: '🔗 Share invite', primary: true, onClick: () => shareInvite(made) }],
+            });
+          }
+        },
+      },
+    ],
+  });
+  setTimeout(() => name.focus(), 60);
+}
+
+function joinCodeModal(p) {
+  const code = el('input', {
+    class: 'text-input race-code-input', type: 'text', maxlength: 6, placeholder: 'K7Q2MX', autocomplete: 'off', autocapitalize: 'characters', 'aria-label': 'Invite code',
+    oninput: e => { e.target.value = Race.normalCode(e.target.value); },
+  });
+  openModal({
+    title: '👥 Join with a code',
+    body: el('div', { class: 'race-form' }, [el('p', { text: 'Type the 6-character code from the invite.' }), code]),
+    actions: [
+      { label: 'Cancel' },
+      {
+        label: 'Join ✦', primary: true, keepOpen: true, onClick: async () => {
+          const c = Race.normalCode(code.value);
+          if (!Race.validCode(c)) { code.focus(); toast(RACE_ERRORS.bad_code); return; }
+          closeModal();
+          await raceAct(p, () => Race.joinGroup(p, c), 'You joined the group!');
+        },
+      },
+    ],
+  });
+  setTimeout(() => code.focus(), 60);
+}
+
+async function shareInvite(g) {
+  const url = Race.inviteUrl(g.code);
+  const text = `Race me in my Star Race group “${g.name}” in Infinite Bubble!`;
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Infinite Bubble · Star Race', text, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  try {
+    await navigator.clipboard.writeText(`${text} ${url}`);
+    toast('Invite copied: paste it into a message.');
+  } catch {
+    openModal({
+      title: '🔗 Invite',
+      body: el('div', { class: 'race-form' }, [el('p', { text: 'Send this link to a friend:' }), el('input', { class: 'text-input', type: 'text', readonly: true, value: url, onfocus: e => e.target.select() })]),
+      actions: [{ label: 'Done', primary: true }],
+    });
+  }
+}
+
+// The owner's controls: who may share the invite, a new code, removing members.
+function manageGroupModal(p, g) {
+  const others = g.members.filter(m => !m.you);
+  openModal({
+    title: `⚙️ ${g.name}`,
+    body: el('div', { class: 'race-manage' }, [
+      el('label', { class: 'toggle' }, [
+        el('span', { text: 'Members can share the invite' }),
+        el('input', {
+          type: 'checkbox', checked: g.membersCanShare,
+          onchange: e => raceAct(p, () => Race.setSharing(p, g.id, e.target.checked), e.target.checked ? 'Members can share the invite now.' : 'Only you can share the invite now.'),
+        }),
+      ]),
+      el('div', { class: 'race-code' }, [
+        el('span', {}, ['Invite code ', el('b', { plain: g.code })]),
+        el('button', {
+          type: 'button', class: 'btn btn-small btn-ghost', onclick: async () => {
+            closeModal();
+            if (await raceAct(p, () => Race.newCode(p, g.id), 'New code made: the old invite no longer works.')) manageGroupModal(p, raceGroup(p, g.id) || g);
+          },
+        }, 'New code'),
+      ]),
+      el('p', { class: 'panel-hint', text: 'Anyone already holding the invite can still use it, until you make a new code.' }),
+      el('p', { class: 'field-label', text: 'Members' }),
+      others.length
+        ? el('ul', { class: 'race-members' }, others.map(m => el('li', {}, [
+          avatarEl(m.sign, 'race-avatar'), el('span', { class: 'race-name', plain: m.name }),
+          el('button', { type: 'button', class: 'btn btn-small btn-ghost', onclick: () => removeMemberModal(p, g, m) }, 'Remove'),
+        ])))
+        : el('p', { class: 'panel-hint', text: 'Nobody else yet. Share the invite!' }),
+    ]),
+    actions: [
+      { label: 'Delete group', small: true, onClick: () => deleteGroupModal(p, g) },
+      { label: 'Done', primary: true },
+    ],
+  });
+}
+
+function removeMemberModal(p, g, m) {
+  openModal({
+    title: `Remove ${m.name}?`,
+    body: `${m.name} leaves ${g.name} and can’t rejoin with its invite.`,
+    actions: [
+      { label: 'Keep', onClick: () => manageGroupModal(p, g) },
+      {
+        label: 'Remove', primary: true, onClick: async () => {
+          if (await raceAct(p, () => Race.removeMember(p, g.id, m.id), `${m.name} was removed.`)) manageGroupModal(p, raceGroup(p, g.id) || g);
+        },
+      },
+    ],
+  });
+}
+
+function deleteGroupModal(p, g) {
+  openModal({
+    title: `Delete ${g.name}?`,
+    body: 'Everyone leaves the group and its board is gone. Its invite stops working.',
+    actions: [
+      { label: 'Keep', onClick: () => manageGroupModal(p, g) },
+      { label: 'Delete', primary: true, onClick: () => raceAct(p, () => Race.deleteGroup(p, g.id), `${g.name} was deleted.`) },
+    ],
+  });
+}
+
+function leaveGroupModal(p, g) {
+  openModal({
+    title: `Leave ${g.name}?`,
+    body: 'You can come back with the invite, if someone sends it again.',
+    actions: [{ label: 'Stay' }, { label: 'Leave', primary: true, onClick: () => raceAct(p, () => Race.leaveGroup(p, g.id), `You left ${g.name}.`) }],
+  });
+}
+
+function leaveRaceModal(p) {
+  openModal({
+    title: 'Leave the Star Race?',
+    body: 'Your race numbers and your place in every group go, and groups you made are deleted. You can join again any time; your game itself is untouched.',
+    actions: [
+      { label: 'Stay' },
+      { label: 'Leave', primary: true, onClick: () => raceAct(p, () => Race.leave(p), 'You left the Star Race.') },
+    ],
+  });
+}
+
+// The server came or went: show or hide everything about the race.
+function onRaceChange(state) {
+  if (state === 'online') Tuning.send({ hurry: true });
+  if (App.screen === 'homeScreen') renderRaceCard();
+  if (state === 'offline' && App.screen === 'raceScreen') {
+    goHome();
+    toast(RACE_ERRORS.offline);
+  }
+  if (state !== 'checking') maybeInvite();
+}
+
 function boot() {
+  Icons.hydrate(document);
   Store.load();
+  // The Star Race starts asking its server now; it shows up only if it answers.
+  // Tuning data: stardust in and out, and where an error happened.
+  Store.onDust = (p, kind, amount, why) => Tuning.count(p, kind, why, amount);
+  Tuning.context = () => ({ screen: App.screen, player: App.player });
+  Tuning.start();
+  App.race.invite = Race.readInvite();
+  Race.onChange(onRaceChange);
+  Race.start();
   Sky.init($('sky'));
   Sky.setTheme(getTheme('zodiac'));
   App.game = new Game($('gameCanvas'), {
     theme: () => getTheme(App.player?.theme),
     hud: updateHud,
     onEnd: onLevelEnd,
-    onPowerupUsed: id => { Store.usePowerup(App.player, id); renderPowerbar(); },
+    onPowerupUsed: id => { Store.usePowerup(App.player, id); Tuning.use(App.player, `powerup:${id}`); renderPowerbar(); },
   });
   let last = performance.now();
+  let skyDt = 0;
   const loop = now => {
     // Schedule the next frame first, so one bad frame can never freeze the game.
     requestAnimationFrame(loop);
-    const dt = Math.min(0.05, (now - last) / 1000);
+    const dt = U.clamp((now - last) / 1000, 0, 0.05); // never backwards, never a huge jump
     last = now;
     try {
-      Sky.draw(dt);
+      // The sky drifts slowly: on menus and under the pause menu it is drawn
+      // at 30fps (every 2nd frame at 60Hz, 4th at 120Hz) to save battery.
+      // During play it keeps the display's full rate.
+      const playing = App.screen === 'gameScreen' && !App.game.paused;
+      skyDt += dt;
+      if (playing || skyDt >= 1 / 30 - 0.002) { Sky.draw(skyDt); skyDt = 0; }
       if (App.screen === 'gameScreen') App.game.frame(dt);
     } catch (err) {
       console.error(err);
     }
   };
   requestAnimationFrame(loop);
-  document.addEventListener('pointerdown', () => Sound.unlock(), { once: true });
+  // Every tap, not just the first: it also revives audio iOS has interrupted.
+  document.addEventListener('pointerdown', () => Sound.unlock());
+  // Sprites bake text in webfonts: rebuild them once the fonts have arrived.
+  document.fonts?.addEventListener?.('loadingdone', () => Sprites.cache.clear());
   goToPlayers();
 }
 
 boot();
+
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}

@@ -1,7 +1,12 @@
 'use strict';
 // Small shared helpers: seeded randomness, math, dates and DOM building.
 
+// The device's "reduce motion" setting, read live so a change applies at once.
+const REDUCED_MOTION = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+
 const U = {
+  reducedMotion: () => !!REDUCED_MOTION?.matches,
+
   // Mulberry32: tiny, fast, seedable PRNG. Returns a function giving floats in [0, 1).
   rng(seed) {
     let a = seed >>> 0;
@@ -40,6 +45,14 @@ const U = {
     return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
   },
   easeOutCubic: t => 1 - Math.pow(1 - t, 3),
+  // Keep the items `keep` approves, in place: per-frame lists (particles,
+  // pops, falls) are compacted without allocating a new array every frame.
+  retain(arr, keep) {
+    let n = 0;
+    for (let i = 0; i < arr.length; i++) if (keep(arr[i])) arr[n++] = arr[i];
+    arr.length = n;
+    return arr;
+  },
 
   // Local calendar day, e.g. "2026-12-04" (used for daily rewards and horoscopes).
   todayKey(date = new Date()) {
@@ -66,19 +79,28 @@ const U = {
   $: id => document.getElementById(id),
 
   // el('button', {class: 'btn', onclick: fn, text: 'Hi'}, [children])
+  // Text (`text` and string children) has its emoji drawn as icons (js/icons.js);
+  // `plain` sets text as it is, for glyphs such as sigils and theme orbs.
   el(tag, attrs = {}, children = []) {
     const node = document.createElement(tag);
     for (const [key, value] of Object.entries(attrs)) {
       if (value == null || value === false) continue;
-      if (key === 'text') node.textContent = value;
+      if (key === 'text') Icons.setText(node, String(value));
+      else if (key === 'plain') node.textContent = value;
       else if (key === 'html') node.innerHTML = value;
-      else if (key === 'style' && typeof value === 'object') Object.assign(node.style, value);
+      else if (key === 'style' && typeof value === 'object') {
+        for (const [k, v] of Object.entries(value)) {
+          if (k.startsWith('--')) node.style.setProperty(k, v); // custom properties
+          else node.style[k] = v;
+        }
+      }
       else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
       else node.setAttribute(key, value === true ? '' : value);
     }
     for (const child of [].concat(children)) {
       if (child == null || child === false) continue;
-      node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+      if (child instanceof Node) node.append(child);
+      else node.append(...Icons.nodes(String(child)));
     }
     return node;
   },
@@ -91,8 +113,13 @@ const CONFIG = {
   STORAGE_KEY: 'infiniteBubble.v1',
   PRICES: { comet: 60, bomb: 50, prism: 40, crystal: 30, moves: 30, lives: 120 },
   EXTRA_SHOTS: 5,
-  START_GIFT: { stardust: 60, powerups: { comet: 1, bomb: 1, prism: 2, crystal: 2 } },
+  START_GIFT: { stardust: 60, powerups: {} }, // powerups come with their introductions (js/lessons.js)
   METER_GOAL: 30, // orbs cleared to fill the Cosmic Meter
+  // Lucky Streak: consecutive wins pre-charge the Cosmic Meter, by tier (0-3).
+  STREAK_METER: [0, 0.25, 0.5, 0.99],
+  STAR_CHEST: 15, // campaign stars that fill a Star Chest
+  FIRST_WIN_BONUS: 25, // stardust for the first win of each day
+  HINTS_UNTIL: 30, // aiming hints switch themselves off once past this level
 };
 
 if (typeof module !== 'undefined') module.exports = { U, CONFIG };

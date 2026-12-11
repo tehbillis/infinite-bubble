@@ -73,29 +73,28 @@ function fortuneReward(streak, rng = Math.random) {
   return { stardust, powerups, lives };
 }
 
-const TIPS = {
-  aim: { title: 'Cast your first orb', text: 'Drag to aim, then let go to cast. Match 3 or more of the same orb to pop them!', at: n => n === 1 },
-  swap: { title: 'Change your mind?', text: 'Tap the little orb beside the launcher to swap it with the one you are holding.', at: n => n === 2 },
-  rescue: { title: 'Free the familiars', text: 'Familiars are trapped in the sky. Pop the orbs holding them up so they fall free!', at: (n, l) => l.objective === 'rescue' },
-  reveal: { title: 'The sky goes on…', text: 'This sky is taller than it looks. Clear the lower orbs to reveal what is hiding above.', at: (n, l) => l.layout === 'reveal' },
-  stones: { title: 'Tombstones', text: 'Tombstones can’t be matched. Knock out the orbs above them and they’ll drop.', at: (n, l) => l.board.count(o => o.kind === 'stone') > 0 },
-  descend: { title: 'The veil descends', text: 'Every few casts the whole sky creeps closer. Don’t let it reach the dotted line!', at: (n, l) => l.descendEvery > 0 },
-  locks: { title: 'Thorn-locked orbs', text: 'Thorns stop an orb from matching. Pop orbs right next to it to break the thorns, or drop it.', at: (n, l) => l.board.count(o => o.lock) > 0 },
-  shift: { title: 'Shifting orbs', text: 'Orbs with a rainbow halo change colour after every cast. Time your shot, or drop them.', at: (n, l) => l.board.count(o => o.shift) > 0 },
-  meter: { title: 'Cosmic Meter', text: 'Every orb you clear fills the glowing arc around the launcher. Fill it for a free powerup!', at: n => n === 4 },
-  powerups: { title: 'Powerups', text: 'Tap a powerup below to load it. Powerups don’t use up a cast. Tap the little orb beside the launcher to bank a powerup for later.', at: n => n === 5 },
-  skill: { title: 'Skill shots', text: 'Line a shot up dead centre between two touching orbs and it slips through to the gap behind them, for bonus points.', at: n => n === 8 },
-};
+// Star Chest: opens every CONFIG.STAR_CHEST campaign stars. Every third is a big one.
+function starChestReward(nth, rng = Math.random) {
+  const big = nth % 3 === 0;
+  const ids = ['prism', 'crystal', 'bomb', 'comet'];
+  const powerups = {};
+  for (let i = 0; i < (big ? 3 : 2); i++) {
+    const id = ids[Math.floor(rng() * ids.length)];
+    powerups[id] = (powerups[id] || 0) + 1;
+  }
+  return { stardust: big ? 80 : 40, powerups, lives: big ? 2 : 0, big };
+}
 
-// Daily Moon Tasks: three a day, picked per player and date.
+// Daily Moon Tasks: three a day, picked per player and date. open(p): only
+// offered once the player can do it.
 const QUESTS = [
   { id: 'pop', icon: '🫧', text: n => `Pop or drop ${n} orbs`, goals: [120, 180, 260], stat: 'orbs' },
-  { id: 'free', icon: '🐾', text: n => `Free ${n} familiars`, goals: [4, 8, 12], stat: 'freed' },
+  { id: 'free', icon: '🐾', text: n => `Free ${n} familiars`, goals: [4, 8, 12], stat: 'freed', open: p => (p.unlocked || 1) >= INTRO.rescue },
   { id: 'win', icon: '🏆', text: n => `Win ${n} levels`, goals: [2, 3, 4], stat: 'wins' },
   { id: 'combo', icon: '🔥', text: n => `Reach a ×${n} combo`, goals: [3, 4, 5], stat: 'combo', max: true },
   { id: 'drop', icon: '🌠', text: n => `Drop ${n} orbs in one cast`, goals: [8, 12, 18], stat: 'bigDrop', max: true },
   { id: 'stars', icon: '⭐', text: n => `Earn ${n} stars`, goals: [4, 6, 9], stat: 'stars' },
-  { id: 'power', icon: '🧪', text: n => `Use ${n} powerups`, goals: [1, 2, 3], stat: 'powerups' },
+  { id: 'power', icon: '🧪', text: n => `Use ${n} powerup${n === 1 ? '' : 's'}`, goals: [1, 2, 3], stat: 'powerups', open: p => Store.openPowerups(p).length > 0 },
   { id: 'gold', icon: '✨', text: n => `Pop ${n} golden orbs`, goals: [2, 4, 6], stat: 'golden' },
 ];
 const QUEST_REWARDS = [20, 30, 45];

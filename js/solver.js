@@ -4,6 +4,17 @@
 // casts and the star thresholds are set from how it did. tools/sim.js also
 // uses it to check the balance across hundreds of levels.
 
+// Points, shared by the game and the bot so the two can never drift apart.
+const Scoring = {
+  POP: 10, // each orb popped
+  // Each orb dropped: three popped orbs' worth, four in a big drop (5 or more at once).
+  drop: n => (n >= 5 ? 40 : 30),
+  // One cast before bonuses.
+  cast: (popped, dropped) => popped * Scoring.POP + dropped * Scoring.drop(dropped),
+  combo: n => 1 + 0.25 * Math.max(0, n - 1), // multiplier for consecutive popping casts
+  SPIRIT: 100, // per familiar freed
+};
+
 const Solver = {
   // Reference phone layout (board units).
   H: 760,
@@ -29,6 +40,9 @@ const Solver = {
     return U.pick(rng, [...new Set(pool.map(([, , o]) => o.color))]);
   },
 
+  // How good a move looks (used by the bot and by the game's hints).
+  moveValue: res => res.popped + res.dropped * 1.6 + res.spirits * 8 + res.same * 0.35,
+
   // Score a placement without changing the board (place, test, undo).
   evaluate(board, cell, color) {
     const [r, c] = cell;
@@ -46,66 +60,96 @@ const Solver = {
     } else {
       out = { popped: 0, dropped: 0, spirits: 0, same: g.length - 1, row: r };
     }
+    // Cracking crystal shells is progress too.
+    for (const [a, b] of board.neighbors(r, c)) if (board.get(a, b)?.crystal) out.same += 0.6;
     board.rows[r][c] = null;
     return out;
   },
 
-  resolve(board, cell, color) {
+  // Play one shot for real, with the same obstacle rules as the game.
+  // `bonus` counts hourglass orbs freed in time (each worth extra casts).
+  // A cursed shot lands as a hex orb (and stays one unless it pops).
+  resolve(board, cell, color, cursed = false) {
     const [r, c] = cell;
-    board.set(r, c, { color, kind: 'n' });
+    board.set(r, c, cursed ? { color, kind: 'n', hex: true } : { color, kind: 'n' });
+    const contact = board.contact(cell);
     const g = board.group(r, c);
-    let popped = 0, spirits = 0, same = 0;
-    if (g.length >= 3) { board.remove(g); board.unlockAround(g); popped = g.length; }
-    else same = board.neighbors(r, c).filter(([a, b]) => board.get(a, b)?.color === color).length;
+    let popped = 0, spirits = 0, same = 0, bonus = 0;
+    const timed = cells => cells.reduce((n, [a, b]) => n + (board.get(a, b)?.timer > 0 ? 1 : 0), 0);
+    if (g.length >= 3) {
+      bonus += timed(g);
+      board.remove(g);
+      const re = board.reactAround(g);
+      board.remove(re.withered);
+      board.remove(re.overflow);
+      popped = g.length + re.withered.length + re.overflow.length;
+    } else same = board.neighbors(r, c).filter(([a, b]) => board.get(a, b)?.color === color).length;
     const fl = board.floating();
     for (const [a, b] of fl) if (board.get(a, b).kind === 'spirit') spirits++;
+    bonus += timed(fl);
     board.remove(fl);
     board.trim();
-    return { popped, dropped: fl.length, spirits, same, row: r };
+    return { popped, dropped: fl.length, spirits, same, row: r, bonus, hexed: contact.hexed && !popped };
   },
 
   // Play a level. skill 1 = always the best move; lower picks among a wider
   // slice of decent moves. Returns { won, used, score (before end bonus) }.
-  play(level, { skill = 0.7, seed = 1, angles = 32, maxShots = 400 } = {}) {
+  // hourglass: whether hourglasses brought down in time add casts (they do
+  // in the game); without, maxShots counts every cast.
+  play(level, { skill = 0.7, seed = 1, angles = 32, maxShots = 400, hourglass = true } = {}) {
     const rng = U.rng(seed);
     const board = level.board.clone();
-    let used = 0, score = 0, combo = 0, since = 0;
+    let used = 0, score = 0, combo = 0, since = 0, credit = 0;
     let cur = this.pickColor(board, level, rng, this.offsetFor(board, level));
     let next = this.pickColor(board, level, rng, this.offsetFor(board, level));
+    let cursed = false, nextCursed = false; // hexed (see Game.curse): the curse goes where the orb goes
     const goal = () => (level.objective === 'rescue' ? board.count(o => o.kind === 'spirit') === 0 : board.isEmpty());
+    const done = won => ({ won, used: Math.max(1, used - credit), score, left: board.count() });
     const list = [];
     for (let i = 0; i < angles; i++) list.push(0.14 + (Math.PI - 0.28) * (i / (angles - 1)));
+    const memo = new Map(); // free-flight paths, shared by every trace this game (see Board.trace)
 
-    while (used < maxShots) {
-      if (goal()) return { won: true, used, score, left: board.count() };
+    while (used < maxShots + credit) {
+      if (goal()) return done(true);
       const off = this.offsetFor(board, level);
       const options = [];
       const cells = new Map();
       for (const a of list) {
-        const tr = board.trace(this.shooterX, this.shooterY, a, off, { step: GRID.R / 2 });
+        const tr = board.trace(this.shooterX, this.shooterY, a, off, { step: GRID.R / 2, memo });
         if (tr.cell) cells.set(tr.cell[0] * 64 + tr.cell[1], tr.cell);
       }
       for (const [color, swap] of [[cur, false], [next, true]]) {
         if (swap && next === cur) continue;
         for (const cell of cells.values()) {
           const res = this.evaluate(board, cell, color);
-          options.push({ swap, cell, value: res.popped + res.dropped * 1.6 + res.spirits * 8 + res.same * 0.35 + res.row * 0.02 + rng() * 0.05 });
+          options.push({ swap, cell, value: this.moveValue(res) + res.row * 0.02 + rng() * 0.05 });
         }
       }
       if (!options.length) break;
       options.sort((x, y) => y.value - x.value);
       const slice = Math.max(1, Math.ceil(options.length * (1 - skill) * 0.5));
       const choice = options[Math.floor(rng() * slice)];
-      if (choice.swap) [cur, next] = [next, cur];
-      const res = this.resolve(board, choice.cell, cur);
+      if (choice.swap) { [cur, next] = [next, cur]; [cursed, nextCursed] = [nextCursed, cursed]; }
+      const res = this.resolve(board, choice.cell, cur, cursed);
       used++;
+      if (hourglass) credit += res.bonus * HOURGLASS_BONUS;
       combo = res.popped ? combo + 1 : 0;
-      score += Math.round((res.popped * 10 + res.dropped * 20 + (res.dropped >= 5 ? res.dropped * 10 : 0)) * (1 + 0.25 * Math.max(0, combo - 1)) + res.spirits * 100);
+      score += Math.round(Scoring.cast(res.popped, res.dropped) * Scoring.combo(combo) + res.spirits * Scoring.SPIRIT);
       cur = next;
+      cursed = nextCursed;
       const present = new Set(board.cells().filter(([, , o]) => o.color >= 0).map(([, , o]) => o.color));
-      board.shiftColors(level.palette.filter(k => present.has(k)));
+      const eoc = board.endOfCast(rng, level.palette.filter(k => present.has(k)));
+      if (eoc.loose.length) { board.remove(eoc.loose); board.trim(); } // shaken loose by a wanderer: no hourglass casts, as in the game
       next = this.pickColor(board, level, rng, this.offsetFor(board, level));
-      if (present.size && !present.has(cur)) cur = this.pickColor(board, level, rng, this.offsetFor(board, level));
+      nextCursed = false;
+      // An orb whose colour has left the sky is swapped for a fresh one, as in the game (curse and all).
+      if (present.size && !present.has(cur)) { cur = this.pickColor(board, level, rng, this.offsetFor(board, level)); cursed = false; }
+      // Hexed: the next orb turns a colour in the sky, other than its own, and is cursed.
+      if (res.hexed) {
+        const pool = present.size ? [...present] : level.palette, others = pool.filter(k => k !== cur);
+        cur = U.pick(rng, others.length ? others : pool);
+        cursed = true;
+      }
       since++;
       if (level.descendEvery && since >= level.descendEvery && !goal()) {
         since = 0;
@@ -114,11 +158,11 @@ const Solver = {
       }
       if (level.layout !== 'reveal') {
         const low = board.lowestRow();
-        if (low >= 0 && board.y(low) + GRID.R > this.dangerY) return { won: false, used, score, danger: true };
+        if (low >= 0 && board.y(low) + GRID.R > this.dangerY) return { ...done(false), danger: true };
       }
     }
-    return { won: goal(), used, score, left: board.count() };
+    return done(goal());
   },
 };
 
-if (typeof module !== 'undefined') module.exports = { Solver };
+if (typeof module !== 'undefined') module.exports = { Solver, Scoring };

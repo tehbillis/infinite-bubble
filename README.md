@@ -1,8 +1,101 @@
+<div align="center">
+
+<img src="img/icon-512.png" width="128" alt="Infinite Bubble app icon">
+
 # Infinite Bubble
 
-A spooky, cosy, astrology-themed bubble shooter for the browser. Built mobile-first, and it also plays well on tablets and desktops. No accounts, no build step and no dependencies: it's plain HTML, CSS and JavaScript.
+**A spooky, cosy, astrology-themed bubble shooter whose sky never runs out.**
 
-## Play locally
+Free the familiars, outwit wandering orbs and creeping nightshade, and race your friends under tonight's real moon.
+
+[![Play now](https://img.shields.io/badge/Play_now-infinitebubble.williamgreen.dev-d4a63c?style=for-the-badge)](https://infinitebubble.williamgreen.dev/)
+
+[![Checks](https://github.com/tehbillis/infinite-bubble/actions/workflows/checks.yml/badge.svg)](https://github.com/tehbillis/infinite-bubble/actions/workflows/checks.yml)
+![PWA: installs and plays offline](https://img.shields.io/badge/PWA-installs_%26_plays_offline-6f4fd8)
+![No build step, no dependencies](https://img.shields.io/badge/build_step-none-3fd6b8)
+[![License: CC BY-NC 4.0](https://img.shields.io/badge/license-CC_BY--NC_4.0-a3a9bd)](LICENSE)
+
+<img src=".github/media/gameplay.avif" width="320" alt="A level in play: orbs cast and popped in growing combos, a comet from the Cosmic Charge, then one great drop that frees every owl familiar and wins the level in shooting stars and fireworks">
+
+</div>
+
+Built mobile-first for phones, and it plays just as well on tablets and desktops. There are no accounts, no build step and no dependencies: it's plain HTML, CSS and JavaScript. Play it at **[infinitebubble.williamgreen.dev](https://infinitebubble.williamgreen.dev/)** or on **[GitHub Pages](https://tehbillis.github.io/infinite-bubble/)**.
+
+## <img src=".github/media/icons/spark.svg" height="26" alt=""> Highlights
+
+- <img src=".github/media/icons/stars.svg" height="20" alt=""> **Endless campaign.** Every ten levels is a zodiac constellation ending in a *Full Moon* boss, and after Pisces the wheel turns again, so the levels never run out.
+- <img src=".github/media/icons/crystal.svg" height="20" alt=""> **Eleven kinds of obstacle**: crystal shells, thorns, veils, shifting colours, hourglasses, hexes, cauldrons, lunar mirrors, spreading nightshade, wandering orbs and eclipses that darken the sky.
+- <img src=".github/media/icons/hand.svg" height="20" alt=""> **A gentle pace.** Something new arrives every few levels, each with its own little animated lesson.
+- <img src=".github/media/icons/trophy.svg" height="20" alt=""> **The Star Race.** Weekly races with friends and everyone else: stars won, a shared Weekly Sky, and a goal your group reaches together.
+- <img src=".github/media/icons/moon.svg" height="20" alt=""> **The real sky counts.** Tonight's moon phase shines in the background, full moons pay bonus stardust, and the eight festivals of the Wheel of the Year bring their own themes.
+- <img src=".github/media/icons/book.svg" height="20" alt=""> **Long-term goals.** Sixteen sigils in the Grimoire, a Lucky Streak, Star Chests, daily Moon Tasks and a tarot card a day.
+- <img src=".github/media/icons/ball.svg" height="20" alt=""> **Star Forge.** Build random skies at four difficulties and share them with a five-letter cosmic code.
+- <img src=".github/media/icons/phone.svg" height="20" alt=""> **Installs like an app** and plays offline. Orbs differ by symbol as well as colour, so it stays playable for colour-blind players.
+
+## <img src=".github/media/icons/eye.svg" height="26" alt=""> A look around
+
+<table>
+  <tr>
+    <td align="center" width="33%"><img src=".github/media/home.webp" width="240" alt="The home screen: today's horoscope, the Play button, the Yule festival track, the Lucky Streak, the Star Chest and Moon Tasks"><br><sub><b>Home.</b> Today's reading, festivals, streaks and chests.</sub></td>
+    <td align="center" width="33%"><img src=".github/media/play.webp" width="240" alt="The Full Moon in Scorpio: familiars to free among hex orbs, veiled orbs, nightshade, hourglass orbs and tombstones"><br><sub><b>A level.</b> Aim, bank off the walls, drop whole clusters.</sub></td>
+    <td align="center" width="33%"><img src=".github/media/map.webp" width="240" alt="The Star Map: a winding path of numbered levels drawn over the Scorpio constellation"><br><sub><b>Star Map.</b> Each chapter sits on its constellation.</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src=".github/media/race.webp" width="240" alt="The Star Race: the Weekly Sky, a group leaderboard and the Together goal"><br><sub><b>Star Race.</b> Weekly boards for your group and the world.</sub></td>
+    <td align="center"><img src=".github/media/grimoire.webp" width="240" alt="The Grimoire: sigils that turn from lead to silver, gold and the Philosopher's Stone"><br><sub><b>Grimoire.</b> Sigils turned from lead to gold and beyond.</sub></td>
+    <td align="center"><img src=".github/media/forge.webp" width="240" alt="The Star Forge: difficulty, sky and goal choices and a cosmic code"><br><sub><b>Star Forge.</b> Make a sky and share its code.</sub></td>
+  </tr>
+</table>
+
+## <img src=".github/media/icons/book.svg" height="26" alt=""> Learn as you go
+
+Each new thing gets a window of its own with a looping picture, drawn live by the game's own orb code:
+
+<table>
+  <tr>
+    <td align="center" width="33%"><img src=".github/media/lessons/aim.avif" width="200" alt="Lesson: drag to aim, let go to cast"><br><sub>Casting</sub></td>
+    <td align="center" width="33%"><img src=".github/media/lessons/swap.avif" width="200" alt="Lesson: tap the little orb to swap"><br><sub>Swapping</sub></td>
+    <td align="center" width="33%"><img src=".github/media/lessons/bomb.avif" width="200" alt="Lesson: the Moon Bomb bursts every orb around it"><br><sub><img src=".github/media/icons/bomb.svg" height="18" alt=""> Moon Bomb</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src=".github/media/lessons/comet.avif" width="200" alt="Lesson: the Comet blazes through a row of orbs"><br><sub><img src=".github/media/icons/comet.svg" height="18" alt=""> Comet</sub></td>
+    <td align="center"><img src=".github/media/lessons/prism.avif" width="200" alt="Lesson: the Prism Orb matches two colours at once"><br><sub><img src=".github/media/icons/prism.svg" height="18" alt=""> Prism Orb</sub></td>
+    <td align="center"><img src=".github/media/lessons/ball.avif" width="200" alt="Lesson: the Crystal Ball shows a cast's whole path, bounces and all, and the spot where it lands"><br><sub><img src=".github/media/icons/ball.svg" height="18" alt=""> Crystal Ball</sub></td>
+  </tr>
+</table>
+
+### Special orbs
+
+Tombstones and special orbs arrive one constellation at a time, each with a lesson of its own. Every one is finished in its deck's own foil and seal colours, so it fits whichever theme you play:
+
+<table>
+  <tr>
+    <td align="center" width="25%"><img src=".github/media/lessons/stones.avif" width="200" alt="Lesson: a tombstone, a runestone carved with the deck's own mark, drops when the orbs holding it up pop"><br><sub>Tombstones</sub></td>
+    <td align="center" width="25%"><img src=".github/media/lessons/crystal.avif" width="200" alt="Lesson: casts land beside a crystal orb, the first knocking off its frosted frame and the second shattering the cut hexagon inside"><br><sub><img src=".github/media/icons/crystal.svg" height="18" alt=""> Crystal shells</sub></td>
+    <td align="center" width="25%"><img src=".github/media/lessons/locks.avif" width="200" alt="Lesson: a pop beside a thorn-locked orb breaks its bramble wreath"><br><sub><img src=".github/media/icons/thorns.svg" height="18" alt=""> Thorns</sub></td>
+    <td align="center" width="25%"><img src=".github/media/lessons/veil.avif" width="200" alt="Lesson: a pop beside a veiled orb clears its coloured smoke and shows its true colour"><br><sub><img src=".github/media/icons/fog.svg" height="18" alt=""> Veiled orbs</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src=".github/media/lessons/shift.avif" width="200" alt="Lesson: a shifting orb turns to the colour waiting in its little bubble after each cast, until a cast of that colour pops it"><br><sub><img src=".github/media/icons/prism.svg" height="18" alt=""> Shifting orbs</sub></td>
+    <td align="center"><img src=".github/media/lessons/timer.avif" width="200" alt="Lesson: stone blight spreads over an hourglass orb with each cast until a pop frees it for three more casts"><br><sub><img src=".github/media/icons/hourglass.svg" height="18" alt=""> Hourglass orbs</sub></td>
+    <td align="center"><img src=".github/media/lessons/hex.avif" width="200" alt="Lesson: a hex orb watches the launcher, and landing beside it without a pop curses the next orb"><br><sub><img src=".github/media/icons/eye.svg" height="18" alt=""> Hex orbs</sub></td>
+    <td align="center"><img src=".github/media/lessons/cauldron.avif" width="200" alt="Lesson: three pops beside an iron cauldron fill it until it boils over into a free Prism Orb"><br><sub><img src=".github/media/icons/potion.svg" height="18" alt=""> Cauldrons</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src=".github/media/lessons/mirror.avif" width="200" alt="Lesson: a cast glances off a framed lunar mirror"><br><sub><img src=".github/media/icons/mirror.svg" height="18" alt=""> Lunar mirrors</sub></td>
+    <td align="center"><img src=".github/media/lessons/shade.avif" width="200" alt="Lesson: nightshade, a violet tarot seal, spreads into a neighbouring orb, then withers when orbs pop beside it"><br><sub><img src=".github/media/icons/mushroom.svg" height="18" alt=""> Nightshade</sub></td>
+    <td align="center"><img src=".github/media/lessons/wander.avif" width="200" alt="Lesson: an orb with a tiny moon in orbit hops to new spots"><br><sub><img src=".github/media/icons/orbit.svg" height="18" alt=""> Wandering orbs</sub></td>
+    <td align="center"><img src=".github/media/lessons/eclipse.avif" width="200" alt="Lesson: the sky goes dark until a pop frees the glowing sun orb and the light returns"><br><sub><img src=".github/media/icons/eclipse.svg" height="18" alt=""> Eclipse</sub></td>
+  </tr>
+</table>
+
+## <img src=".github/media/icons/palette.svg" height="26" alt=""> Themes
+
+Every theme restyles the orbs, the animated sky, the menus and the words of praise, and each festival brings one more that you can keep. Here are Midnight Zodiac, Haunted Hollow, Crystal Tarot and Blood Moon:
+
+<p align="center"><img src=".github/media/themes.webp" alt="The same level in four themes: Midnight Zodiac, Haunted Hollow, Crystal Tarot and Blood Moon"></p>
+
+## <img src=".github/media/icons/home.svg" height="26" alt=""> Play locally
 
 ```sh
 python3 -m http.server 8000
@@ -11,38 +104,207 @@ python3 -m http.server 8000
 
 Opening `index.html` directly also works.
 
-## What's in it
+## <img src=".github/media/icons/phone.svg" height="26" alt=""> Install it on your phone
 
+Infinite Bubble is a Progressive Web App (PWA), so you can install it from https://infinitebubble.williamgreen.dev/ or https://tehbillis.github.io/infinite-bubble/ and it opens full screen like a normal app, even offline. Both are the same game and race together on one server. Each keeps its own players and progress on the phone, though, as every web address has its own storage.
+
+- **Android (Chrome):** tap <img src=".github/media/icons/gear.svg" height="20" alt=""> Settings → <img src=".github/media/icons/phone.svg" height="20" alt=""> Install app, or use the browser menu → *Install app*.
+- **iPhone / iPad (Safari):** tap Share → *Add to Home Screen*. Settings → <img src=".github/media/icons/phone.svg" height="20" alt=""> Install app shows the same steps.
+
+Installed copies update themselves: when a new version is live, a "New version ready" message appears on the menus (never mid-level), and tapping it refreshes. Saves stay on the device. On Android the installed app shares progress with Chrome; on iPhone the home-screen app keeps its own save, separate from Safari's.
+
+## <img src=".github/media/icons/great.svg" height="26" alt=""> Everything in it
+
+- **A gentle pace.** Things arrive one at a time, each in a window of its own before the level card, with a ribbon saying what kind of thing is new and a little looping picture drawn by the game's own orb code (js/lessons.js). How to Play shows only what a player has met so far:
+
+  | Level | What arrives |
+  | --- | --- |
+  | 1 | Casting |
+  | 4 | Swapping the next orb |
+  | 8 | <img src=".github/media/icons/bomb.svg" height="20" alt=""> Moon Bomb |
+  | 11 | Falling orbs, and golden orbs |
+  | 14 | Familiars to free |
+  | 17 | <img src=".github/media/icons/comet.svg" height="20" alt=""> Comet |
+  | 21 | The Cosmic Meter, and the Lucky Streak that charges it |
+  | 27 | Tombstones |
+  | 31 | <img src=".github/media/icons/prism.svg" height="20" alt=""> Prism Orb |
+  | 34 | Tall skies |
+  | 37 | Combos, and skill shots |
+  | 41 | <img src=".github/media/icons/crystal.svg" height="20" alt=""> Crystal orbs, the first special orb (one more with each constellation, below) |
+  | 47 | <img src=".github/media/icons/ball.svg" height="20" alt=""> Crystal Ball |
+  | 58 | The sky descends |
+  | 64 | Festivals and their themes (a welcome on the home screen) |
+  | 67 | The Star Forge and the Weekly Sky (a welcome on the home screen) |
+
+  New things arrive at least three levels apart, so each has a couple of levels to sink in. A few close pairs come together, each in its own window, one after the other. The special orbs keep to the first level of each constellation (41, 51, 61…).
+
+  Each powerup comes with two to try. Until it opens it is not in the bar, the Apothecary or the Cosmic Meter, and a reward that would give it gives an open one instead (stardust before any is open).
 - **Endless campaign.** Each 10-level chapter belongs to a zodiac sign and ends with a *Full Moon* boss. After Pisces the zodiac cycles round again (Aries II…), so the levels never run out.
 - **Two kinds of sky.** *Still skies* fit on one screen. *Tall skies* reveal more of the board as you clear the lower orbs.
 - **Goals.** Either clear every orb, or free the trapped familiars (owls, black cats, butterflies or bats, depending on the theme) by dropping them.
-- **Obstacles.** Tombstones can't be matched and have to be dropped. On some levels a *veil* pushes the whole sky down every few casts. Star Forge's Wicked and Nightmare skies add *thorn-locked orbs* (they can't match until a pop right next to them breaks the thorns) and *shifting orbs* (a rainbow halo; they change colour after every cast).
-- **Skill shots.** A shot lined up dead centre on the seam between two touching orbs slips through into the empty pocket behind them, for bonus points.
+- **Obstacles.** Tombstones can't be matched and have to be dropped. On some levels a *veil* pushes the whole sky down every few casts. Then each constellation from level 41 brings a new special orb. It is alone on the constellation's first level (no tombstones either), where its lesson shows, and in all ten of its levels, sometimes with an older one. After that the kinds mix at random into later levels (one at a time until level 150, two until 300, then three):
+
+  | From | Obstacle | How it works |
+  | --- | --- | --- |
+  | 41 | <img src=".github/media/icons/crystal.svg" height="20" alt=""> Crystal | An icy shell stops the orb matching. Land a cast beside it to crack it (some take two hits). |
+  | 51 | <img src=".github/media/icons/thorns.svg" height="20" alt=""> Thorns | Can't match until a pop right beside it breaks the thorns. |
+  | 61 | <img src=".github/media/icons/fog.svg" height="20" alt=""> Veiled | Its colour is hidden until a pop beside it lifts the veil. |
+  | 71 | <img src=".github/media/icons/prism.svg" height="20" alt=""> Shifting | Changes to the next colour after every cast. |
+  | 81 | <img src=".github/media/icons/hourglass.svg" height="20" alt=""> Hourglass | Pop or drop it within 8 casts for +3 casts, or it turns to stone. |
+  | 91 | <img src=".github/media/icons/eye.svg" height="20" alt=""> Hex | Land beside it without popping anything and your next orb changes colour. |
+  | 101 | <img src=".github/media/icons/potion.svg" height="20" alt=""> Cauldron | Fills from pops beside it; after three it boils over into a free Prism Orb. |
+  | 111 | <img src=".github/media/icons/mirror.svg" height="20" alt=""> Lunar mirror | Shots glance off it. The aim guide shows the bounce. |
+  | 121 | <img src=".github/media/icons/mushroom.svg" height="20" alt=""> Nightshade | Spreads into a neighbouring orb after every cast; a pop right beside it withers just that nightshade. Walled in with nothing to take, it flowers, and if still walled in next cast it blooms, seeding nightshade in a random orb anywhere. |
+  | 131 | <img src=".github/media/icons/orbit.svg" height="20" alt=""> Wandering | Circled by a tiny moon. Flies up to 3 cells after every cast. Boxed in, it trades places with an orb; with no other move, it shakes orbs loose, which score nothing (walled in by tombstones and the like, it waits). |
+  | 141 | <img src=".github/media/icons/eclipse.svg" height="20" alt=""> Eclipse | Every 7 casts the sky goes dark and the aim guide shrinks until you free the sun orb. |
+
+  Star Forge uses them too: Mystic gets one gentle kind, Wicked thorns plus two others, Nightmare thorns, shifting orbs and three others.
+- **Skill shots.** A shot can slip through a gap narrower than an orb (two orbs a space apart) into the pocket behind, for +150. Two orbs that touch never let one through.
+- **Points.** A popped orb is worth 10, a fallen one 30 (40 each when five or more fall together). Each fall shows its points as it bounces off the floor of the sky. Combos multiply both: each popping cast in a row scores a quarter more.
 - **Star Forge.** A level builder that makes random levels at Gentle, Mystic, Wicked or Nightmare difficulty. Wicked and Nightmare also trim the casts the bot would allow. Every *cosmic code* (e.g. `K7Q2M`) builds the same level each time, so codes can be shared.
-- **Earned powerups.** Comet, Moon Bomb, Prism Orb and Crystal Ball are brewed in the Apothecary with stardust ✨. Stardust is earned by winning levels, popping golden orbs and drawing the Daily Fortune. Using a powerup doesn't spend a cast. Tap the little orb beside the launcher to *bank* a loaded powerup (including a Cosmic Charge) and keep casting orbs; tap again to bring it back.
-- **Cosmic Meter.** Every orb cleared fills the arc around the launcher. When it's full you get a free powerup. Win streaks start the next level with the meter pre-charged.
+- **Earned powerups.** Comet (it bounces off one wall and burns out at the next), Moon Bomb, Prism Orb and Crystal Ball are brewed in the Apothecary with stardust <img src=".github/media/icons/dust.svg" height="20" alt="">. Stardust is earned by winning levels, popping golden orbs and drawing the Daily Fortune. Using a powerup doesn't spend a cast. Tap the little orb beside the launcher to *bank* a loaded powerup (including a Cosmic Charge) and keep casting orbs; tap again to bring it back.
+- **Cosmic Meter.** Every orb cleared fills the arc around the launcher. When it's full you get a free powerup.
+- **Lucky Streak.** Wins in a row light up to three flames on the home screen. One, two and three wins start the next level with the Cosmic Meter a quarter, half and all but full. Losing (or giving up) puts the flames out, and the lose screen says so.
+- **Star Chest.** Every 15 campaign stars fills a chest of stardust and powerups; every third one is a Grand chest with lives as well. Its bar fills on the win screen, where a full chest opens on the spot, and it sits on the home screen too. Only new stars count, so replays can't farm it.
+- **First win of the day.** The first win each day pays +25 stardust, flagged on the Play button.
 - **Lives.** Each player has 10 lives, and one regenerates every 5 minutes. A life is lost only when a level is lost (or abandoned after the first cast).
 - **Daily Moon Tasks.** Three small goals each day (pop 180 orbs, free 8 familiars, reach a ×4 combo…). Each pays stardust, and finishing all three earns a bonus gift.
-- **Helpful hints.** Pause for a few seconds and a suggested shot glows. On the first levels a hand shows how to drag. The lose screen shows how close you came ("Only 2 familiars left!").
+- **Helpful hints.** Pause for a few seconds and a suggested shot glows. On the first levels a hand shows how to drag. The lose screen shows how close you came ("Only 2 familiars left!", and a progress bar once you're 40% of the way), and the win screen hints at what's ahead (a new kind of orb, the Full Moon, a gift level).
+- **Game feel.** Big clears hold for a beat (hit-stop), cast orbs stretch in flight, pops flash, and the score counts up. A combo badge by the launcher heats up with the streak. When the sky is a row from the danger line, a heartbeat sounds and the edges throb red.
+- **Wheel of the Year.** The eight pagan sabbats each run as a festival for about three weeks around the day itself (Northern Hemisphere dates): Yule (Dec 21), Imbolc (Feb 1), Ostara (Mar 20), Beltane (May 1), Litha (Jun 21), Lughnasadh (Aug 1), Mabon (Sep 22) and Samhain (Oct 31). During a festival:
+  - snow, petals, leaves or fireflies drift over the sky (Settings → Festival effects turns them off);
+  - a greeting tells its story, a banner on the home screen shows its track, and the horoscope adds a festival reading;
+  - a few orbs carry its collectible (sun sparks, Brigid's candles, painted eggs…). Pop or drop them and win the level to keep them. Longer levels hide more (3 to 8), and Full Moon levels two more. Some levels hide a great one worth 5; Full Moon levels always do. Collectibles are only decoration: levels play exactly as calibrated;
+  - the first 3 wins each day are blessed, and their collectibles count double. Unused blessings are saved, up to 6;
+  - collectibles fill a ten-step track of stardust and powerups. Its last step, at 500, keeps the festival's theme for good; after it, every 50 more pays a gift. Anyone can try the theme while the festival runs; afterwards it locks until the festival comes round again. The numbers live in `FESTIVAL_TRACK` and `FESTIVAL_RULES` (js/seasons.js); they were tuned so that about 5 wins on most days earns the theme in under two weeks.
+
+  The real sky counts too. The moon in the background is drawn at tonight's phase. On the day either side of a full moon (an *esbat*, named Wolf Moon, Snow Moon…), and all month while the sun is in your own sign, wins pay +50% stardust each. To preview another day, add `?date=YYYY-MM-DD` to the address (e.g. `?date=2026-10-31` for Samhain).
+- **Grimoire.** A book of 16 sigils for long-term goals: totals (familiars freed, orbs popped, levels won, Full Moons conquered…), feats (best combo, biggest drop, longest streak, Nightmare Star Forge wins) and the sky's calendar (wins under different full moons, days in a row, festival themes kept). Each sigil is transmuted through the stages of the alchemists' Great Work: Lead (♄ nigredo), Silver (☽ albedo), Gold (☉ citrinitas) and the Philosopher's Stone (rubedo). Every tier pays stardust and shows on the win screen. A strip on the home screen points at the sigil nearest its next tier. Goals were tuned with the level bot and a model of a regular player: Lead in a first session, Silver in about three weeks, Gold in about three months and the Stone in about a year. Totals already kept before the Grimoire count, and the first visit shows them.
 - **Daily Fortune & horoscope.** Draw one tarot card a day for rewards that grow with your streak. A daily horoscope for your sign appears on the home screen.
 - **Constellations.** Each chapter's zodiac constellation is drawn into the sky while you play, sits behind that chapter on the Star Map, and draws itself in when you beat the Full Moon.
 - **Big screens.** On desktops and landscape tablets, side panels beside the game show the level goal, the constellation, today's reading and your Moon Tasks.
-- **Themes.** Midnight Zodiac, Haunted Hollow, Crystal Tarot and Blood Moon. Each theme restyles the orbs, the animated sky, the UI and the words of praise. Orbs differ by symbol as well as colour, so the game stays playable for colour-blind players.
+- **Themes.** Midnight Zodiac, Haunted Hollow, Crystal Tarot and Blood Moon, plus a theme for each festival (Yule Night, Brigid's Flame, Samhain Veil…). Each theme restyles the orbs, the animated sky, the UI and the words of praise. Orbs differ by symbol as well as colour, so the game stays playable for colour-blind players.
+- **The Star Race.** Weekly races against friends and everyone else, run from a small server (see *The Star Race server* below). Three races run each week, Monday to Sunday by the phone's date:
+  - **Stars this week:** new Star Map stars won;
+  - **The Weekly Sky:** one Mystic Star Forge level, the same for everyone, worked out from the week. Your best score counts;
+  - **Together:** each group shares a goal of familiars freed, 75 per member (at least two members' worth). Reaching it pays everyone a Star Chest.
+
+  Players race in groups of friends (up to 30 each, joined by invite link or a 6-letter code) and on a global board, which also ranks how far along the Star Map everyone is. Groups get last week's winners crowned. Whoever makes a group can remove people (they can't rejoin with its invite), make a new invite code, delete the group, and choose whether members may share the invite. A player who leaves the Star Race, or is deleted, is removed from the server. Joining is opt-in for each player; the global board is optional too.
+
+  For the race, only names, signs and race numbers are sent: no email or password. Each player gets a random key stored on the phone. If the server isn't set up or can't be reached, nothing about the race shows and the game plays as before; numbers are kept on the phone and sent when it's back.
 - **Players.** Like Memory Snap 2: pick who's playing, or create a player with a name and a zodiac sign. Progress is saved in the browser (`localStorage`).
 
-## How levels are balanced
+## <img src=".github/media/icons/flag.svg" height="26" alt=""> The Star Race server
 
-Levels are generated from a seed (`js/levels.js`). A small bot (`js/solver.js`) then plays each new level, and the casts allowed and the star thresholds come from how many casts the bot needed. This keeps difficulty consistent across endless random layouts, and if the bot can't solve a layout it gets re-rolled.
+The race runs on PHP 7.4+ and MySQL/MariaDB, so ordinary shared hosting (cPanel) works:
 
-Calibration for the first 300 campaign levels is pre-computed in `js/calibration.js`, so phones don't need to run it. Later levels and Star Forge levels are calibrated when they're generated.
+| File | What it does |
+| --- | --- |
+| `server/schema.sql` | The tables. Import once in phpMyAdmin |
+| `server/race/index.php` | The whole API: one file, routes as `?r=…` |
+| `server/race/.htaccess` | No folder listings |
+| `server/site/.htaccess` | For the game's own address, not the race: HTTPS only, no folder listings, the manifest's type, and no stale copies (see Publishing) |
+| `server/ib-race-config.sample.php` | Settings template. The real copy goes in the hosting account's home folder, above `public_html`, as `ib-race-config.php`; it is git-ignored because it holds the database password |
+
+The game finds the server through `RACE.API` in `js/race.js` (`https://infinitebubbleapi.williamgreen.dev/`), but only when it runs from one of its published addresses, `RACE.HOMES`. The server must let those same addresses in: `origins` in `ib-race-config.php`. Local copies and test runs leave the race off, so they never add to the real boards or tuning data. Tests point the game at a server of their own by setting `window.IB_RACE_API` before the page's scripts run (see `tests/layout/race.test.js`).
+
+To check a server end to end, run `node tools/race-smoke.js https://your-race-address/`. It makes three hidden test racers and an anonymous test player, runs every route (joining, cards, boards, groups, sharing rules, removing, deleting, tuning data), checks the server refuses bad input, and then deletes all of the test data again.
+
+### Tuning data
+
+To balance and fix the game, phones also send how it really plays (`js/tuning.js`) to the same server. It goes to the race server even for players who don't race, but only when that server answers. Each player on a phone gets a random id, and nothing else identifies them. A racer's id is linked to their race name while they race; leaving the race removes the link and keeps the numbers. Settings has a switch, **Share anonymous play data**, for the whole phone. It's on unless turned off, and turning it off stops collection and drops anything waiting to be sent.
+
+- **Attempts at levels:** each one won, lost (out of casts, or orbs reached the bottom) or quit from the pause menu after a cast. Each record holds:
+  - when it was played (on the player's own clock);
+  - the level: its campaign number, or the Star Forge code, difficulty and kind;
+  - casts allowed, used (powerups launch free) and left (a win's leftovers are counted before the celebration spends them);
+  - stars and score, or on a loss how many orbs and familiars were left;
+  - continues bought, powerups used, seconds of play, whether it was a replay of a level already beaten, and the release.
+
+  A lost level that's continued updates its record rather than adding one.
+- **Stardust:** each day's total earned from each source (wins, first wins, sky bonuses, chests, festivals, the Grimoire, Moon Tasks, fortunes) and spent on each thing (lives, continues, each powerup in the shop or mid-level).
+- **Feature use:** how often each day a player opens the game, visits each screen, starts each kind of level, uses each powerup, changes theme, draws a fortune, claims a Moon Task, opens the Grimoire or Settings, reads How to Play, or runs out of lives.
+- **Where:** which published address a player opens the game from, counted with feature use as `site:github_pages` or `site:williamgreen_dev`.
+- **Progress:** each player's furthest level, stars, stardust and powerups held, the device (e.g. `Android · Chrome 131 · phone`), and whether they play from the installed app.
+- **Errors:** script errors with where they happened (file, line, screen, release, device), one row per error a day with a count. Kept 180 days.
+
+Everything waits on the phone, in its own storage (`infinite-bubble-tuning`), and is sent in batches at most once a minute: after a level, when the game goes to the background, and every few minutes. A day's counts are sent whole, so a repeat changes nothing. With no server, records wait, up to a limit.
+
+In phpMyAdmin, these views read it, listed with the tables:
+
+| View | Shows |
+| --- | --- |
+| `play_log` | every attempt, with the player |
+| `level_summary` | one row per campaign level: win rate, first-try win rate, quits, casts to win, casts left on a win, orbs left on a loss, continues, time |
+| `forge_summary` | the same for Star Forge, by difficulty and kind of level |
+| `stardust_sources` | stardust by where it comes from and what it buys, with the average a day |
+| `stardust_by_day` | stardust earned and spent each day, across everyone |
+| `feature_use` | each feature: how many players use it (and what share), how often |
+| `player_summary` | each player: days played, progress, attempts, wins, device |
+| `error_summary` | each error: how often, on which days, where, with its stack |
+
+Click a column to sort; **Export** saves any of them as CSV. Players show as their race name, or as `#` and the start of their random id. Deleting a row in `players` deletes everything from that player. After an update, import `server/schema.sql` again: it adds what's new and keeps every row.
+
+**Releases:** bump `CACHE` in `sw.js` and `TUNING.VERSION` in `js/tuning.js` together (a test checks they match), so the data says which release it came from.
+
+To hide an unsuitable name, set `hidden` to 1 on that row of `racers` in phpMyAdmin. The racer stays in their groups but leaves the global boards.
+
+## <img src=".github/media/icons/chart.svg" height="26" alt=""> How levels are balanced
+
+Levels are generated from a seed (`js/levels.js`). Difficulty is set the way mobile puzzle games set it: as a **target pass rate**, the share of first attempts a typical player should win.
+
+- Levels 1-9 teach, and are near-certain wins (95%).
+- Each constellation is a sawtooth: its first level is the easiest and its ninth the hardest, and its Full Moon is the hard peak, the one hard level in ten. The next constellation starts easier again.
+- The curve settles into its full shape by level 150: from 65% at the start of a constellation to 40% at its end, and 25% for a Full Moon.
+- Star Forge: Gentle 85%, Mystic 60%, Wicked 40%, Nightmare 25%.
+
+A bot playing like a typical player (`js/solver.js`) plays each new level six times with no limit on casts, and the casts allowed are set where the target share of its games would have been won. Star thresholds come from its median game. A layout is re-rolled if a strong player bot can't win it either, or if it can win it in one or two casts: one shot that drops the whole sky or frees every familiar makes no puzzle, and the typical bot, missing it, would allow far more casts than needed. Bots rank levels well but don't predict people exactly, so the targets in `Levels.campaign` are the dial to turn, ideally against real pass rates from the tuning data.
+
+People turned out to need far fewer casts than the bot: in the first tuning data (to December 11, 2026), 98% of first attempts were won, with half the casts or more left over. So on campaign levels the bot's casts are scaled down to what people used: not at all in the first constellation, then down to half by level 60 (`castScale` in `Levels.campaign`). Star thresholds expect the casts people use, too. Star Forge levels aren't scaled yet.
+
+Calibration for the first 500 campaign levels is pre-computed in `js/calibration.js`, so phones don't need to run it. Later levels and Star Forge levels are calibrated when they're generated.
 
 ```sh
 node tools/sim.js 1 100 3      # weaker and stronger bots play levels 1-100; shows win rates and stars
-node tools/sim.js forge        # the same for each Star Forge difficulty
-node tools/sim.js bake 300     # regenerate js/calibration.js (do this after changing levels/board/solver)
+node tools/sim.js forge        # the same for each Star Forge difficulty (N=12 for more skies)
+node tools/sim.js bake 500     # regenerate js/calibration.js (do this after changing levels/board/solver)
 ```
 
-## Code map
+`npm test` fails when the table no longer matches what the bot decides, so a stale table can't slip through.
+
+## <img src=".github/media/icons/target.svg" height="26" alt=""> Checks
+
+The game needs nothing installed. The checks need Node.js 22 or newer:
+
+```sh
+npm install
+npm run lint                     # ESLint: mistakes and indentation (npx eslint . --fix repairs layout)
+npm test                         # unit tests: board, scoring, the bot, levels and saves (a few seconds)
+npx playwright install chromium  # once, for the layout check
+npm run test:layout              # the game in a phone-sized browser: HUD and power bar stay on screen
+npm run check                    # all three
+```
+
+GitHub Actions runs all three on every pull request and every push to `main` (`.github/workflows/checks.yml`).
+
+## <img src=".github/media/icons/shoot.svg" height="26" alt=""> Publishing
+
+`main` is published to two addresses:
+
+- **https://tehbillis.github.io/infinite-bubble/**: GitHub Pages builds it from the root of `main` by itself.
+- **https://infinitebubble.williamgreen.dev/**: the `deploy` job in `.github/workflows/checks.yml`, which runs after the checks pass on a push to `main`. It gathers the game's files into one folder (`node tools/site.js site`: what phones download, plus `server/site/.htaccess`, and no tests, tools or server code). It uploads what changed over FTPS. Then it checks that the address serves the new version. To publish again without a push, use **Actions → Checks → Run workflow** on `main`.
+
+The upload logs in with three repository secrets (**Settings → Secrets and variables → Actions**). Until they're set, the job only leaves a note:
+
+| Secret | Value |
+| --- | --- |
+| `FTP_SERVER` | The hosting server's own name, `premium267-4.web-hosting.com`. Its certificate is for `*.web-hosting.com`, so `ftp.williamgreen.dev` fails the TLS check |
+| `FTP_USERNAME` | `deploy@infinitebubble.williamgreen.dev`, an FTP account whose folder is the subdomain's own folder (its Path ends in `infinitebubble.williamgreen.dev`, with no folder after it) |
+| `FTP_PASSWORD` | That account's password |
+
+The upload keeps a record of what it sent (`.ftp-deploy-sync-state.json`, refused to visitors), so later uploads only send changes and delete files that left the game. It leaves alone anything else in the folder, such as `cgi-bin`.
+
+## <img src=".github/media/icons/map.svg" height="26" alt=""> Code map
 
 | File | What it does |
 | --- | --- |
@@ -51,10 +313,37 @@ node tools/sim.js bake 300     # regenerate js/calibration.js (do this after cha
 | `js/solver.js` | The bot used for calibration and `tools/sim.js` |
 | `js/game.js` | Aiming, flight, scoring, powerups and all in-game animation |
 | `js/render.js` | Cached orb sprites and the animated sky |
-| `js/themes.js` | Theme definitions |
+| `js/themes.js` | Theme definitions, including the festival themes |
+| `js/seasons.js` | Wheel of the Year festivals, moon phase, full moons and sun signs |
 | `js/storage.js` | Players, lives, stardust, powerups and daily rewards |
+| `js/grimoire.js` | Grimoire sigils, their tiers and goals |
+| `js/race.js` | The Star Race: weeks, the Weekly Sky, counting, and talking to the race server |
+| `js/tuning.js` | Tuning data: attempts at levels, stardust, feature use, progress and errors, sent anonymously |
 | `js/audio.js` | Synthesised sound effects and music (Web Audio, no files) |
-| `js/content.js` | Horoscopes, tarot fortunes, Moon Tasks and tutorial tips |
+| `js/content.js` | Horoscopes, tarot fortunes and Moon Tasks |
+| `js/lessons.js` | What is introduced when, and the looping pictures that show it (drawn with js/game.js's own orb code) |
 | `js/constellations.js` | Zodiac constellation star patterns |
-| `js/calibration.js` | Generated calibration table for campaign levels 1-300 |
+| `js/calibration.js` | Generated calibration table for campaign levels 1-500 |
 | `js/ui.js` | Screens, menus, modals and boot |
+| `sw.js` | Service worker: offline play and app install |
+| `manifest.webmanifest` | App name, icons and colours for installing |
+| `tools/sim.js` | Balance simulator and the calibration bake |
+| `tools/race-smoke.js` | End-to-end check of a Star Race server |
+| `tools/site.js` | Gathers the game's files to upload to its own address |
+| `tools/load.js` | Runs the logic files in Node, for the simulator and the tests |
+| `tools/demo.js` | Records this README's gameplay demo and lesson pictures, frame by frame (needs ffmpeg) |
+| `tests/unit/` | Unit tests (`npm test`) |
+| `server/` | The Star Race server (PHP + MySQL) |
+| `tests/layout/` | Phone and desktop layout check in a real browser (`npm run test:layout`) |
+| `.github/media/` | The pictures in this README (kept out of `img/`, so they aren't uploaded with the game) |
+
+## <img src=".github/media/icons/card.svg" height="26" alt=""> License
+
+© 2026 William Green. Infinite Bubble is licensed under [Creative Commons Attribution-NonCommercial 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (CC BY-NC 4.0). See [LICENSE](LICENSE).
+
+You're welcome to fork, change and share it, as long as you:
+
+- **Credit it:** "Infinite Bubble by William Green", with a link to this repository, and say if you changed it.
+- **Don't use it commercially:** no selling it or making money from it without my permission.
+
+For commercial use, get in touch through GitHub.

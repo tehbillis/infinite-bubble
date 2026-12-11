@@ -4,15 +4,18 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="description" content="Infinite Bubble: a spooky, cosy, astrology-themed bubble shooter with endless levels.">
-  <meta name="theme-color" content="#04031a">
+  <meta name="theme-color" content="#07050b">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Infinite Bubble">
   <title>Infinite Bubble</title>
   <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@600;800&family=Nunito:wght@600;700;800;900&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IM+Fell+English+SC&family=Nunito:wght@600;700;800;900&display=swap">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -70,9 +73,19 @@
       <button type="button" class="btn btn-play" id="playButton">
         <span class="play-label">Play</span>
         <span class="play-sub" id="playSub">Level 1</span>
+        <span class="play-bonus" id="playBonus" hidden></span>
       </button>
 
+      <button type="button" class="festival-banner" id="festivalBanner" hidden></button>
+
+      <section class="progress-row" id="progressRow" aria-label="Lucky Streak and Star Chest"></section>
+
       <section class="quests" id="quests" aria-label="Moon Tasks"></section>
+
+      <!-- Shown only while the Star Race's server answers (js/race.js) -->
+      <button type="button" class="race-card" id="raceCard" hidden></button>
+
+      <button type="button" class="grimoire-strip" id="grimoireStrip"></button>
 
       <nav class="home-grid" aria-label="Menu">
         <button type="button" class="tile" id="mapButton"><span class="tile-icon">🗺️</span><span>Star Map</span></button>
@@ -140,6 +153,26 @@
       <div class="theme-grid" id="themeGrid"></div>
     </section>
 
+    <!-- Grimoire (sigils for long-term goals) -->
+    <section class="screen screen-scroll" id="grimoireScreen" hidden>
+      <header class="subbar">
+        <button type="button" class="btn btn-small btn-ghost back">← Home</button>
+        <h2 class="subbar-title">Grimoire</h2>
+        <span class="subbar-stat" id="grimoireCount"></span>
+      </header>
+      <div class="grimoire" id="grimoire"></div>
+    </section>
+
+    <!-- The Star Race: groups and everyone (only while its server answers) -->
+    <section class="screen screen-scroll" id="raceScreen" hidden>
+      <header class="subbar">
+        <button type="button" class="btn btn-small btn-ghost back">← Home</button>
+        <h2 class="subbar-title">Star Race</h2>
+        <span class="subbar-stat" id="raceWeek"></span>
+      </header>
+      <div class="race" id="race"></div>
+    </section>
+
     <!-- The game -->
     <section class="screen screen-game" id="gameScreen" hidden>
       <aside class="side-panel side-left" id="sideLeft" aria-hidden="true"></aside>
@@ -148,7 +181,7 @@
         <header class="hud">
           <button type="button" class="hud-btn" id="pauseButton" aria-label="Pause">❚❚</button>
           <div class="hud-mid">
-            <p class="hud-title" id="hudTitle"></p>
+            <p class="hud-title"><span class="hud-name" id="hudTitle"></span><span class="hud-tokens" id="hudTokens" hidden></span></p>
             <div class="score-bar" aria-hidden="true"><div class="score-fill" id="scoreFill"></div><span class="score-star s2">★</span><span class="score-star s3">★</span></div>
           </div>
           <div class="hud-right">
@@ -163,20 +196,26 @@
     </section>
   </main>
 
-  <!-- Level intro / tip card -->
+  <!-- Level intro card -->
   <div class="intro-card" id="introCard" hidden></div>
 
   <!-- Modal -->
   <div class="modal-backdrop" id="modal" hidden>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-      <h2 class="modal-title" id="modalTitle"></h2>
-      <div class="modal-body" id="modalBody"></div>
-      <div class="button-row" id="modalActions"></div>
+      <div class="modal-scroll" id="modalScroll">
+        <p class="modal-kicker" id="modalKicker" hidden></p>
+        <h2 class="modal-title" id="modalTitle"></h2>
+        <div class="modal-body" id="modalBody"></div>
+        <div class="button-row" id="modalActions"></div>
+      </div>
     </div>
   </div>
 
   <div class="toast" id="toast" role="status" hidden></div>
+  <button type="button" class="update-banner" id="updateBanner" hidden>✨ A new version is ready: tap to update</button>
 
+  <script src="js/familiars.js"></script>
+  <script src="js/icons.js"></script>
   <script src="js/util.js"></script>
   <script src="js/board.js"></script>
   <script src="js/solver.js"></script>
@@ -184,11 +223,16 @@
   <script src="js/levels.js"></script>
   <script src="js/themes.js"></script>
   <script src="js/content.js"></script>
+  <script src="js/seasons.js"></script>
   <script src="js/storage.js"></script>
+  <script src="js/grimoire.js"></script>
+  <script src="js/tuning.js"></script>
+  <script src="js/race.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/constellations.js"></script>
   <script src="js/render.js"></script>
   <script src="js/game.js"></script>
+  <script src="js/lessons.js"></script>
   <script src="js/ui.js"></script>
 </body>
 </html>
