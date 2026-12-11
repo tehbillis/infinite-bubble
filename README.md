@@ -260,6 +260,8 @@ Levels are generated from a seed (`js/levels.js`). Difficulty is set the way mob
 
 A bot playing like a typical player (`js/solver.js`) plays each new level six times with no limit on casts, and the casts allowed are set where the target share of its games would have been won. Star thresholds come from its median game. A layout is re-rolled if a strong player bot can't win it either, or if it can win it in one or two casts: one shot that drops the whole sky or frees every familiar makes no puzzle, and the typical bot, missing it, would allow far more casts than needed. Bots rank levels well but don't predict people exactly, so the targets in `Levels.campaign` are the dial to turn, ideally against real pass rates from the tuning data.
 
+People turned out to need far fewer casts than the bot: in the first tuning data (to December 11, 2026), 98% of first attempts were won, with half the casts or more left over. So on campaign levels the bot's casts are scaled down to what people used: not at all in the first constellation, then down to half by level 60 (`castScale` in `Levels.campaign`). Star thresholds expect the casts people use, too. Star Forge levels aren't scaled yet.
+
 Calibration for the first 500 campaign levels is pre-computed in `js/calibration.js`, so phones don't need to run it. Later levels and Star Forge levels are calibrated when they're generated.
 
 ```sh

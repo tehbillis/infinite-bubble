@@ -140,6 +140,16 @@ const Levels = {
     const pass = n < 10 ? 0.95
       : boss ? U.lerp(0.5, 0.25, settle)
       : U.lerp(U.lerp(0.9, 0.65, settle), U.lerp(0.75, 0.4, settle), (pos - 1) / 8);
+    // People need far fewer casts than the bot. In the tuning data to
+    // 2026-12-11 (800 first tries, 24 players) 96% of first tries were won
+    // outright, and players used about half their casts on levels 1-20 and
+    // a third from level 60, where the bot plays special orbs badly. So the
+    // bot's casts are scaled down: not at all in the first constellation,
+    // which was on target (92% won against 92%), then to half by level 60.
+    // That stops short of the cut the data points to (about 0.45 from level
+    // 50): past level 50 the data comes from a few strong players, and with
+    // casts to spare nobody used their powerups.
+    const castScale = n <= CONSTELLATION ? 1 : U.lerp(0.9, 0.5, U.clamp((n - 11) / 49, 0, 1));
     // Special orbs: a new kind is in every level of the constellation it
     // arrives with. Its first level has it alone, not even tombstones (its
     // lesson shows there); the other nine may have one older kind with it.
@@ -158,7 +168,7 @@ const Levels = {
     const signLabel = cycle > 1 ? `${sign.name} ${U.roman(cycle)}` : sign.name;
     return {
       seed: U.hash('campaign-' + n),
-      heat, layout, objective, descend, boss, pass,
+      heat, layout, objective, descend, boss, pass, castScale,
       stones: n >= INTRO.stones && !first, obstacles,
       pattern: boss && layout === 'static' ? U.pick(rng, BOSS_PATTERNS) : null,
       title: boss ? `Full Moon in ${sign.name}` : `${signLabel} · ${pos}`,
@@ -359,7 +369,7 @@ const Levels = {
   // Let a "typical player" bot play the level, then set the casts allowed and
   // the star thresholds from its result. Keeps difficulty consistent across
   // every random layout instead of guessing from the orb count.
-  key(level) { return `${level.seed}|${level.layout}|${level.objective}|${level.descend ? 1 : 0}|${level.count}${level.pass ? '|p' + Math.round(level.pass * 100) : ''}${level.obstacles && Object.keys(level.obstacles).length ? '|' + Object.entries(level.obstacles).map(([k, v]) => k + v).join('') : ''}`; },
+  key(level) { return `${level.seed}|${level.layout}|${level.objective}|${level.descend ? 1 : 0}|${level.count}${level.pass ? '|p' + Math.round(level.pass * 100) : ''}${level.castScale && level.castScale !== 1 ? '|c' + Math.round(level.castScale * 100) : ''}${level.obstacles && Object.keys(level.obstacles).length ? '|' + Object.entries(level.obstacles).map(([k, v]) => k + v).join('') : ''}`; },
 
   // Quick guess used for previews before the bot has played the level.
   estimate(level, h) {
@@ -373,8 +383,9 @@ const Levels = {
   // Casts are set to hit the level's target pass rate (level.pass): a
   // typical-player bot plays it RUNS times with no cast limit, and the casts
   // allowed are where that share of its games would have been won. Bots rank
-  // levels well but don't predict people exactly, so the targets are the
-  // dial; real pass rates (tuning data) can move them. A level is re-rolled
+  // levels well but don't predict people exactly: on campaign levels the
+  // casts are then scaled (level.castScale) to what people really used in
+  // the tuning data, and the targets stay the dial. A level is re-rolled
   // if a strong player can't win it at all, or can win it in a cast or two.
   // Stars come from the typical player's median game.
   calibrate(level, h) {
@@ -426,13 +437,18 @@ const Levels = {
     }
     // A safety net only: the targets set the difficulty, not the board's size.
     const lo = level.layout === 'reveal' ? 8 : level.objective === 'rescue' ? 7 : 5;
-    const bound = v => U.clamp(v, Math.max(3, level.count / lo), cap);
+    const bound = (v, scale = 1) => U.clamp(v * scale, Math.max(3, (level.count * scale) / lo), cap);
     used = bound(used);
-    level.shots = Math.min(99, Math.max(8, Math.ceil(bound(budget))));
+    // People need fewer casts than the bot (castScale, from the tuning data):
+    // the casts allowed and their safety net are scaled to people, and so are
+    // the casts the star scores expect to be used.
+    const scale = level.castScale || 1;
+    level.shots = Math.min(99, Math.max(8, Math.ceil(bound(budget, scale))));
     level.botUsed = Math.round(used);
+    const expected = used * scale;
     // Score = play points + 100 per unused cast + 10 per orb left on rescue levels.
-    const s2 = base * 0.9 + left * 8 + 100 * Math.max(0, level.shots - used * 1.15);
-    const s3 = base * 1.1 + left * 10 + 100 * Math.max(0, level.shots - used * 0.85);
+    const s2 = base * 0.9 + left * 8 + 100 * Math.max(0, level.shots - expected * 1.15);
+    const s3 = base * 1.1 + left * 10 + 100 * Math.max(0, level.shots - expected * 0.85);
     level.starScores = [0, Math.round(s2 / 10) * 10, Math.round(Math.max(s3, s2 * 1.2) / 10) * 10];
     const { shots, botUsed, starScores, descendEvery, botWon, quick } = level;
     this.calibrated.set(key, { shots, botUsed, starScores, descendEvery, botWon, quick });
