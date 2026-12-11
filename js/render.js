@@ -1151,8 +1151,17 @@ const Eye = {
   },
   // Everything but the orb, centred on 0,0: the upper lid's shadow on the
   // eye, the lids, their lines and lashes, and the sphere's shine.
+  // The lids' colour in a deck: its dark lacquer tinted with its seal, unless
+  // the deck names its own (theme.lid) because that one is lost in its sky.
+  lidOf: theme => theme.lid || Lacquer.mix(theme.ui.card2, theme.ui.seal, 0.4),
+  // The lid lines and lashes: the deck's foil, or jet on lids too light for
+  // foil to show on.
+  inkOf(theme, lid) {
+    const lum = hex => { const [r, g, b] = hexRgb(hex).map(v => v / 255); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    return Math.abs(lum(theme.ui.foil) - lum(lid)) >= Math.abs(lum(jetOf(theme)) - lum(lid)) ? theme.ui.foil : jetOf(theme);
+  },
   lids(g, theme, r, open) {
-    const L = Lacquer, P = L.pal(theme), lid = L.mix(theme.ui.card2, P.seal, 0.4);
+    const L = Lacquer, P = L.pal(theme), lid = Eye.lidOf(theme), ink = Eye.inkOf(theme, lid);
     const top = r * 1.22 * open, bot = r * 1.1 * open;
     g.save();
     g.beginPath(); g.arc(0, 0, r, 0, L.TAU); g.clip();
@@ -1169,11 +1178,11 @@ const Eye = {
     const upper = () => { g.beginPath(); g.moveTo(-r, 0); g.quadraticCurveTo(0, -top, r, 0); };
     const lower = () => { g.beginPath(); g.moveTo(-r, 0); g.quadraticCurveTo(0, bot, r, 0); };
     g.strokeStyle = L.rgba(P.jet, 0.95); g.lineWidth = r * 0.12; upper(); g.stroke();
-    g.strokeStyle = P.foil; g.lineWidth = r * 0.05; upper(); g.stroke();
+    g.strokeStyle = ink; g.lineWidth = r * 0.05; upper(); g.stroke();
     g.strokeStyle = L.rgba(P.jet, 0.9); g.lineWidth = r * 0.08; lower(); g.stroke();
-    g.strokeStyle = L.rgba(P.foil, 0.8); g.lineWidth = r * 0.03; lower(); g.stroke();
+    g.strokeStyle = L.rgba(ink, 0.8); g.lineWidth = r * 0.03; lower(); g.stroke();
     // Five lashes fanning up from the upper lid, four shorter ones down.
-    g.strokeStyle = P.foil; g.lineWidth = r * 0.05;
+    g.strokeStyle = ink; g.lineWidth = r * 0.05;
     for (let i = 0; i < 5; i++) {
       const u = 0.2 + i * 0.15, x = (u * 2 - 1) * r, y = -2 * u * (1 - u) * top - 0.02 * r - r * 0.05;
       const a = -Math.PI / 2 + (u - 0.5) * 1.6;

@@ -86,6 +86,7 @@ const THEMES = {
 
   bloodmoon: {
     id: 'bloodmoon',
+    lid: '#714f2b', // hex orbs' eyelids: the usual seal-tinted ones are lost in this sky (Eye.lidOf)
     name: 'Blood Moon',
     tagline: 'A crimson eclipse over the outer planets',
     ui: { bg: '#12030a', panel: '#280713', panel2: '#490d1f', accent: '#ff4060', accent2: '#ffb347', text: '#ecdcdc', muted: '#b0939a', danger: '#ff3355', card: '#150a0d', card2: '#241116', foil: '#cf9a45', seal: '#a3192f' },
@@ -187,6 +188,7 @@ const FESTIVAL_THEMES = {
 
   beltane: {
     id: 'beltane', festival: 'beltane',
+    lid: '#7a5133', // hex orbs' eyelids: the usual seal-tinted ones are lost in this sky (Eye.lidOf)
     name: 'Beltane Fire',
     tagline: 'Bonfires, hawthorn and faerie mischief',
     ui: { bg: '#14060e', panel: '#2f0d1f', panel2: '#51162d', accent: '#ffb35c', accent2: '#ff8fc8', text: '#f2e4e4', muted: '#c39aa9', danger: '#ff4d5a', card: '#170910', card2: '#26111b', foil: '#e0a050', seal: '#b8336a' },
@@ -211,6 +213,7 @@ const FESTIVAL_THEMES = {
 
   litha: {
     id: 'litha', festival: 'litha',
+    lid: '#74623b', // hex orbs' eyelids: the usual seal-tinted ones are lost in this sky (Eye.lidOf)
     name: 'Midsummer Sun',
     tagline: 'The longest day and a sky of fireflies',
     ui: { bg: '#0a0c24', panel: '#151b45', panel2: '#342963', accent: '#ffcf4d', accent2: '#7fd8ff', text: '#eef0fa', muted: '#a8aed4', danger: '#ff5f5f', card: '#0c0f24', card2: '#161b38', foil: '#e6b83e', seal: '#2266a8' },
