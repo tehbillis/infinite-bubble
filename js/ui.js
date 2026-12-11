@@ -1622,11 +1622,21 @@ function winModal(result, done = []) {
   ]);
   openModal({ title: headline, body: box, actions, dismissable: false });
   settle(box.querySelector('.new-best'));
-  // Animate stars and count the score up.
-  [...stars.children].forEach((s, i) => {
-    if (i < result.stars) setTimeout(() => { settle(s); s.classList.add('lit'); Sound.star(i); Haptics.buzz(20); }, 350 + i * 380);
-  });
-  const t0 = performance.now();
+  // Animate stars and count the score up (all at once, on a tap: see playWin).
+  const light = (s, i) => {
+    if (s.classList.contains('lit')) return;
+    settle(s);
+    s.classList.add('lit');
+    Sound.star(i);
+    Haptics.buzz(20);
+  };
+  const starTimers = [...stars.children].slice(0, result.stars).map((s, i) => setTimeout(() => light(s, i), 350 + i * 380));
+  let t0 = performance.now();
+  const allNow = () => {
+    starTimers.forEach(clearTimeout);
+    [...stars.children].slice(0, result.stars).forEach(light);
+    t0 = -Infinity;
+  };
   const count = now => {
     const k = Math.min(1, (now - t0) / 900);
     score.textContent = U.fmtNum(result.score * U.easeOutCubic(k));
@@ -1636,7 +1646,7 @@ function winModal(result, done = []) {
   requestAnimationFrame(count);
   // Then the stats and the rewards, once the stars have landed and the score is in.
   const landed = result.stars ? 350 + (result.stars - 1) * 380 + 550 : 0;
-  playWin(box, Math.max(900, landed) + 150, [...lines.children], after);
+  playWin(box, Math.max(900, landed) + 150, [...lines.children], after, allNow);
   Sky.excitement = 2;
 }
 
@@ -1692,10 +1702,12 @@ function countUp(node, to, ms) {
 // motion. Under another window (a reward opened partway), it waits; closed, it
 // stops.
 const WIN_PACE = { turn: 450, flip: 560, zoom: 430, gap: 380, bar: 900 }; // bar: a reward bar's fill (.chest-row .quest-fill)
-function playWin(box, start, cards, rewards) {
+// onHurry: a tap asked for it all now (the stars and score too).
+function playWin(box, start, cards, rewards, onHurry) {
   let fast = U.reducedMotion(), timer = 0, i = 0, statsDone = 0;
   const hurry = () => fast;
   for (const node of rewards) node.classList.add('zoomable', 'zoom-wait');
+  if (fast) onHurry?.();
   const steps = [() => start];
   for (const card of cards) {
     steps.push(() => { statsDone = Math.max(statsDone, performance.now() + card.turn(hurry)); return WIN_PACE.turn; });
@@ -1725,6 +1737,7 @@ function playWin(box, start, cards, rewards) {
   box.addEventListener('click', e => {
     if (fast || e.target.closest('button')) return;
     fast = true;
+    onHurry?.();
     clearTimeout(timer);
     next();
   });
