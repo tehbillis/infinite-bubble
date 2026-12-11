@@ -198,6 +198,30 @@ const Levels = {
     return s;
   },
 
+  // The practice skies before a new player's first level (see startPractice
+  // in js/ui.js), with casts to spare. 1: three orbs of one colour at one end
+  // of the top row and two at the other. A cast beside the two makes three
+  // and pops them; beside the three, four. 2: three at each end, a golden orb
+  // in the middle of one; the other three carry a festival's treasures while
+  // one runs (great: what a great one is worth), or another golden orb.
+  // n: 1, so the game shows how to cast, as it does on level 1.
+  practice(step = 1, { great = 0 } = {}) {
+    const board = new Board(0);
+    const put = (c, more) => board.set(0, c, { color: 0, kind: 'n', ...more });
+    const R = GRID.COLS - 1;
+    if (step === 1) {
+      for (const c of [0, 1, 2, R - 1, R]) put(c);
+    } else {
+      put(0); put(1, { kind: 'star' }); put(2);
+      put(R - 2, great ? { token: 1 } : {}); put(R - 1, great ? { token: great } : { kind: 'star' }); put(R);
+    }
+    return {
+      practice: true, n: 1, title: step === 1 ? 'First casts' : 'Lucky finds', cheer: step === 1 ? 'You’ve got it!' : 'Lucky you!',
+      layout: 'static', objective: 'clear', board, palette: [0], spirits: 0, count: board.count(),
+      shots: 10, starScores: [0, 35, 70], descendEvery: 0, eclipseEvery: 0, helpfulness: 1,
+    };
+  },
+
   // Build the actual board from parameters.
   generate(p, { calibrate = true, follow = true } = {}) {
     const rng = U.rng(p.seed);

@@ -71,7 +71,7 @@ async function openGame({ api = '', server = null } = {}) {
     for (let n = 1; n < 7; n++) p.levels[n] = { stars: 2, score: 1000 };
     Grimoire.check(p); // no first-visit greetings in the way
     const fest = Seasons.current();
-    if (fest) Store.festival(p, fest).greeted = true;
+    if (fest) { Store.festival(p, fest).greeted = true; p.tips.festivals = true; } // greeted: festivals met too
     Store.save();
     selectPlayer(p);
   });

@@ -40,6 +40,19 @@ test('a preview (no bot) shows the very sky that is played, re-rolls and all', (
   assert.deepEqual(differ, [], `levels ${differ.join(' ')}`);
 });
 
+test('the practice skies: one colour, at the two ends of the top row', () => {
+  const lv = baked.Levels.practice();
+  const cells = lv.board.cells();
+  assert.equal(JSON.stringify(cells.map(([r, c]) => [r, c])), '[[0,0],[0,1],[0,2],[0,9],[0,10]]');
+  assert.deepEqual([...new Set(cells.map(([, , o]) => o.color))], [0], 'one colour, and casts come in it');
+  assert.deepEqual([lv.board.group(0, 0).length, lv.board.group(0, 10).length], [3, 2]);
+  assert.ok(lv.shots >= 5, 'casts to spare');
+  // The second: three at each end, one holding a golden orb, the other a festival's treasures (or another golden orb).
+  const sky2 = o => JSON.stringify(baked.Levels.practice(2, o).board.cells().map(([r, c, x]) => [r, c, x.color, x.kind, x.token || 0]));
+  assert.equal(sky2(), '[[0,0,0,"n",0],[0,1,0,"star",0],[0,2,0,"n",0],[0,8,0,"n",0],[0,9,0,"star",0],[0,10,0,"n",0]]');
+  assert.equal(sky2({ great: 5 }), '[[0,0,0,"n",0],[0,1,0,"star",0],[0,2,0,"n",0],[0,8,0,"n",1],[0,9,0,"n",5],[0,10,0,"n",0]]');
+});
+
 test('a campaign level builds the same sky every time', () => {
   for (const n of [1, 37, 161]) {
     const a = load(LOGIC).Levels, b = load(LOGIC).Levels;

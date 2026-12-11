@@ -25,11 +25,12 @@ const skyHas = (level, test) => !!level?.board?.count(test);
 // Forge). open(p): a home-screen lesson, shown once it has opened. level: the
 // campaign level it belongs to, for players who were past it before lessons
 // came (they are counted as knowing it). power and gift: powerups given with
-// it. with: the id of the lesson it follows on the same level. Order
-// matters: the first lesson due is the one shown (a `with` lesson comes after
-// its partner, and shows alone only if the partner was met before it).
+// it. with: the id of the lesson it follows on the same level. ok: its
+// button, if not 'Lovely ✦'. Order matters: the first lesson due is the one
+// shown (a `with` lesson comes after its partner, and shows alone only if the
+// partner was met before it).
 const LESSONS = [
-  { id: 'aim', group: 'basics', level: 1, title: 'Cast your first orb', text: 'Drag to aim, then let go to cast. When three or more orbs of a kind touch, they pop!', at: n => n === 1 },
+  { id: 'aim', group: 'basics', level: 1, title: 'Cast your first orb', text: 'Drag to aim, then let go to cast. When three or more orbs of a kind touch, they pop!', ok: 'Let’s try it out! ✦', at: n => n === 1 },
   { id: 'swap', group: 'basics', level: 4, title: 'Change your mind?', text: 'Tap the little orb beside the launcher (or press Space) to swap it with the one you hold.', at: n => n >= 4 },
 
   // Each powerup arrives with a couple to try, on the first level it is open.
@@ -59,10 +60,11 @@ const LESSONS = [
 
   // The rest, at least three levels after the last new thing, with a few
   // close pairs together: 1 aim, 4 swap, 8 Moon Bomb, 11 drop and golden
-  // orbs, 14 familiars, 17 Comet, 21 meter and Lucky Streak, 27 tombstones,
-  // 31 Prism, 34 tall skies, 37 combos and skill shots, 41 crystal orbs, 47
-  // Crystal Ball, 51 thorns, 58 descending sky, 61 veils, 64 festivals, 67
-  // Star Forge, then a special orb every ten levels.
+  // orbs, 14 familiars, 17 Comet, 21 meter and Lucky Streak, 24 festivals
+  // (or the first visit home while one runs: its greeting stands in for this
+  // lesson), 27 tombstones, 31 Prism, 34 tall skies, 37 combos and skill
+  // shots, 41 crystal orbs, 47 Crystal Ball, 51 thorns, 58 descending sky,
+  // 61 veils, 67 Star Forge, then a special orb every ten levels.
   { id: 'meter', group: 'meter', level: OPENS.meter, title: 'The Cosmic Meter', text: 'Every orb you clear fills the glowing arc around the launcher. Fill it up and a powerup loads for free!', at: (n, l, p) => Store.opens(p, 'meter') },
   { id: 'drop', group: 'basics', level: 11, title: 'Let them fall', text: 'Orbs left hanging fall, and a fall is worth more than a pop: 30 points each, 40 when five or more fall together.', at: n => n >= 11 },
   { id: 'golden', group: 'basics', with: 'drop', level: 11, title: 'Golden orbs', text: 'An orb with a gold star is a lucky find: pop or drop it for 3 stardust.', at: n => n >= 11 },
@@ -73,6 +75,10 @@ const LESSONS = [
   // On the home screen, as each opens.
   { id: 'festivals', group: 'world', level: OPENS.festivals, open: p => Store.opens(p, 'festivals'), title: 'The Wheel of the Year', text: 'Through the year, festivals come to the sky. Their orbs carry little treasures: collect them to climb the festival track for stardust, powerups and a theme to keep.' },
   { id: 'forge', group: 'world', level: OPENS.forge, open: p => Store.opens(p, 'forge'), title: 'The Star Forge is open', text: 'Forge skies of your own: pick the difficulty, the sky and the goal, then share its cosmic code with a friend. And every week the Weekly Sky is the same level for everyone: best score by Sunday wins.' },
+  // A festival's treasures on orbs: in practice before level 1 while one runs,
+  // or else on the first level played during a festival. No level: however
+  // far along a player is, they haven't met these until they see them.
+  { id: 'tokens', group: 'basics', title: 'Festival treasures', text: `While a festival runs, some orbs carry its treasures. Pop or drop them, then win the level to keep them. A big glowing one is a great find, worth ${FESTIVAL_RULES.GREAT_VALUE}. Your first ${FESTIVAL_RULES.BLESS_PER_DAY} wins each day are blessed: their treasures count double.`, at: (n, l, p) => Store.opens(p, 'festivals') && !!Seasons.current() },
 ];
 for (const l of LESSONS) {
   if (!l.power) continue;
@@ -410,7 +416,7 @@ const BOMB_SKY = [[0, 0, 3], [1, 0, 1], [2, 0, 0], [3, 0, 2], [4, 0, 1], [5, 0, 
 const SCENES = {
   aim: { len: 4.2, still: 1.95, draw(s, t) {
     const P = 1.75, B = 3.2, land = hx(3, 1);
-    s.grid([[orb(3), 0, 0], [orb(1), 1, 0], [orb(2), 2, 0], [orb(0), 3, 0, P, B], [orb(0), 4, 0, P, B], [orb(1), 5, 0], [orb(1), 1, 1], [orb(2), 2, 1], [orb(3), 4, 1]], t);
+    s.grid([[orb(0), 3, 0, P, B], [orb(0), 4, 0, P, B]], t); // just the pair: one more makes three
     const want = Math.atan2(land[1] - STAGE.LY, land[0] - STAGE.LX), ang = U.lerp(-Math.PI / 2 - 0.35, want, smooth(span(t, 0.2, 1.0)));
     const len = Math.hypot(land[0] - STAGE.LX, land[1] - STAGE.LY);
     s.launcher();
@@ -906,6 +912,26 @@ const SCENES = {
       s.drawSprite(`token:${s.token.glyph}`, U.lerp(tx, STAGE.W - 26, e), U.lerp(ty, 22, e) - Math.sin(e * Math.PI) * 30, 1 - 0.2 * e);
     }
     s.text(`+1 ${s.token.glyph}`, STAGE.W - 30, 54, span(t, P + 0.9, P + 2.0), s.token.color, 15);
+  } },
+
+  tokens: { len: 4.8, still: 1.5, draw(s, t) {
+    const P = 1.0, B = 3.6, land = hx(2, 1);
+    s.grid([[orb(0), 0, 0], [orb(1), 1, 0], [orb(2, { token: 1 }), 2, 0, P, B], [orb(2, { token: 5 }), 3, 0, P, B], [orb(3), 4, 0], [orb(1), 5, 0],
+      [orb(3), 0, 1], [orb(0), 4, 1]], t);
+    s.launcher();
+    if (t < 0.5) s.hold(orb(2)); else if (t >= B) s.hold(orb(2), grow(span(t, B, B + 0.4)));
+    s.cast(orb(2), [L0, land], t, 0.5, 0.9);
+    if (t >= 0.9 && t < P) s.put(orb(2), ...land);
+    if (t >= P) s.burst(...land, (t - P) / 0.45, s.orbColor(orb(2)));
+    if (!s.token) return;
+    // Both fly to the corner, the great one bigger: one plain, one worth five.
+    [[2, 1], [3, 5]].forEach(([c, worth], i) => {
+      const [tx, ty] = hx(c, 0), k = span(t, P + 0.05 + i * 0.18, P + 0.9 + i * 0.18);
+      if (k <= 0 || k >= 1) return;
+      const e = U.easeOutCubic(k);
+      s.drawSprite(`token:${s.token.glyph}`, U.lerp(tx, STAGE.W - 26, e), U.lerp(ty, 22, e) - Math.sin(e * Math.PI) * 30, (worth > 1 ? 1.35 : 1) * (1 - 0.2 * e));
+    });
+    s.text(`+6 ${s.token.glyph}`, STAGE.W - 30, 54, span(t, P + 1.1, P + 2.2), s.token.color, 15);
   } },
 
   forge: { len: 5.4, still: 3.0, draw(s, t) {

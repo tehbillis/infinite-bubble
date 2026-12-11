@@ -17,6 +17,44 @@ const App = {
   race: { tab: 'groups', by: 'stars', invite: null, joinAfter: null, triedAt: 0 },
 };
 
+// ---------- The back button ----------
+// Android's back button (and a browser's) steps back through the page's
+// history; with none, it closes the installed game. So while there is
+// somewhere to go back to (a window open, or any screen but home and the
+// player picker), one extra entry is kept, marked { back: 1 }. The back button
+// takes it and goBack does what that window or screen does to go back; at
+// home, back leaves. Screens and windows change many times in one tap (a
+// window closes, a screen opens), so the entry is set right once things settle.
+const Back = {
+  leaving: 0, // our own history.back() calls, whose popstate is not a press
+  queued: false,
+  later() {
+    if (this.queued) return;
+    this.queued = true;
+    setTimeout(() => { this.queued = false; this.sync(); }, 0);
+  },
+  sync() {
+    const root = !modalOpen() && (App.screen === 'homeScreen' || App.screen === 'playersScreen');
+    const kept = history.state?.back === 1;
+    if (!root && !kept) history.pushState({ back: 1 }, '');
+    else if (root && kept && !this.leaving) { this.leaving++; history.back(); }
+  },
+};
+window.addEventListener('popstate', () => {
+  if (Back.leaving) Back.leaving--; else goBack();
+  Back.later();
+});
+
+// A window closes if it may (one that must be answered stays, as with
+// Escape); in a level, the game pauses (and back again resumes); any other
+// screen goes where its own back button goes.
+function goBack() {
+  if (modalOpen()) { ModalState.dismiss?.(); return; }
+  if (App.screen === 'gameScreen') pauseGame();
+  else if (App.screen === 'newPlayerScreen') { Sound.click(); goToPlayers(); }
+  else if (App.screen !== 'homeScreen' && App.screen !== 'playersScreen') { Sound.click(); goHome(); }
+}
+
 // ---------- Generic helpers ----------
 function avatarEl(signId, cls = '') {
   const sign = findSign(signId);
@@ -30,6 +68,7 @@ function showScreen(id) {
   ModalState.stack.length = 0; // a new screen: no dialog waits to come back
   if (id !== App.screen && id !== 'gameScreen') Tuning.use(App.player, `screen:${id.replace(/Screen$/, '').toLowerCase()}`);
   App.screen = id;
+  Back.later();
   // Screens scroll inside themselves; the page never should. Undo any scroll
   // the browser left behind (keyboard, reload restoring a position).
   if (document.scrollingElement?.scrollTop) document.scrollingElement.scrollTop = 0;
@@ -84,6 +123,7 @@ function openModal({ title, body, actions = [], dismissable = true, onClose, kic
   m.onclick = e => { if (e.target === m) ModalState.dismiss?.(); };
   const first = $('modalActions').querySelector('.btn-primary') || $('modalActions').querySelector('button');
   first?.focus({ preventScroll: true });
+  Back.later();
 }
 
 // Everything a dialog is made of, kept as it is (its buttons keep their actions).
@@ -105,6 +145,7 @@ function replayModalIn() {
 function closeModal() {
   const m = $('modal');
   if (m.hidden) return;
+  Back.later();
   const under = ModalState.stack.pop();
   if (under) {
     $('modal').firstElementChild.className = under.cls;
@@ -191,10 +232,11 @@ function livesRow(p) {
   return el('p', { style: { fontSize: '1.35rem', letterSpacing: '2px' }, text: '💜'.repeat(p.lives) + '🖤'.repeat(CONFIG.MAX_LIVES - p.lives) });
 }
 
-// Play the current level again (campaign or Star Forge).
+// Play the current level again (campaign, Star Forge or practice).
 function replayCurrent() {
   const cur = App.current;
-  if (cur.mode === 'campaign') startCampaign(cur.n); else startForge(cur.opts);
+  if (cur.mode === 'practice') startPractice(cur.step);
+  else if (cur.mode === 'campaign') startCampaign(cur.n); else startForge(cur.opts);
 }
 
 // Leaving a level after casting costs a life, like losing it.
@@ -353,13 +395,16 @@ $('cancelNewPlayer').addEventListener('click', goToPlayers);
 
 function welcomeModal(p) {
   const sign = findSign(p.sign);
+  const fest = festNow(p);
+  // Arriving mid-festival: its greeting comes next, then the first level.
+  const play = () => (fest && !Store.festival(p, fest).greeted ? greetFestival(fest, () => startCampaign(p.unlocked)) : startCampaign(p.unlocked));
   openModal({
     title: `Welcome, ${p.name}`,
     body: el('div', {}, [
       el('p', { text: `The ${sign.name} stars have been expecting you. Here's a little something to begin your journey:` }),
       rewardChips({ stardust: CONFIG.START_GIFT.stardust, powerups: CONFIG.START_GIFT.powerups }),
     ]),
-    actions: [{ label: 'Let’s play! ✦', primary: true, onClick: () => startCampaign(p.unlocked) }],
+    actions: [{ label: 'Let’s play! ✦', primary: true, onClick: play }],
   });
   Sound.powerup();
 }
@@ -421,10 +466,10 @@ function renderHome() {
   if (sigils.length && sigils[0].first) whenHomeFree(p, () => grimoireAwakens(sigils), 1500);
   else if (sigils.length) sigilToast(sigils);
   const lesson = Lessons.dueHome(p);
-  if (lesson) whenHomeFree(p, () => homeLesson(lesson), 900);
-  else if (fest && !Store.festival(p, fest).greeted) {
-    setTimeout(() => { if (App.player === p && App.screen === 'homeScreen' && !modalOpen()) greetFestival(fest); }, 700);
-  }
+  // While a festival runs, its greeting is how festivals are first met.
+  if (fest && !Store.festival(p, fest).greeted && (!lesson || lesson.id === 'festivals')) {
+    whenHomeFree(p, () => { if (!Store.festival(p, fest).greeted) greetFestival(fest); }, 700);
+  } else if (lesson) whenHomeFree(p, () => homeLesson(lesson), 900);
   Sky.setConstellation(sign.id);
 }
 
@@ -438,7 +483,7 @@ function lessonDemo(lesson) {
 // it is, its picture in a gilded frame, and any powerups that come with it,
 // which fly down to the power bar when the player is ready. onOk runs after
 // the button; onClose after Escape or a tap outside.
-function lessonWindow(lesson, { label = 'Lovely ✦', onOk, onClose = onOk } = {}) {
+function lessonWindow(lesson, { label = lesson.ok || 'Lovely ✦', onOk, onClose = onOk } = {}) {
   const gift = lesson.gift ? el('span', { class: 'reward-chip lesson-gift', text: Lessons.giftText(lesson) }) : null;
   Sound.powerup();
   openModal({
@@ -594,9 +639,12 @@ function festivalModal(fest) {
 }
 
 // The first visit during a festival: a greeting and the theme to try.
-function greetFestival(fest) {
+// `then`: what comes after, however the window is closed (else home stays).
+function greetFestival(fest, then) {
   const p = App.player;
   Store.festival(p, fest).greeted = true;
+  // It introduces festivals too, so their lesson needn't come as well.
+  if (!p.tips.festivals) { Lessons.learn(p, Lessons.get('festivals')); Tuning.use(p, 'lesson:festivals'); }
   Store.save();
   const theme = THEMES[fest.id];
   openModal({
@@ -608,7 +656,8 @@ function greetFestival(fest) {
       el('p', { class: 'muted', style: { marginTop: '8px' }, text: `For ${fest.daysLeft} days, ${fest.token.name} ${fest.token.glyph} appear on orbs. Collect them for rewards all the way, and ${FEST_LAST()} to keep the ${theme.name} theme. Your first ${FESTIVAL_RULES.BLESS_PER_DAY} wins each day are blessed: they count double.` }),
       el('div', { class: 'fest-theme' }, [themeSwatch(theme)]),
     ]),
-    actions: [{ label: 'Later' }, p.theme !== fest.id ? { label: `Try ${theme.name} ✦`, primary: true, onClick: () => { useTheme(fest.id); renderHome(); } } : null].filter(Boolean),
+    actions: [{ label: 'Later', onClick: then }, p.theme !== fest.id ? { label: `Try ${theme.name} ✦`, primary: true, onClick: () => { useTheme(fest.id); (then || renderHome)(); } } : null].filter(Boolean),
+    onClose: then,
   });
   Sound.praise();
 }
@@ -639,27 +688,31 @@ function festivalWinRow(p, fest, gained, blessed) {
       blessed ? el('p', { class: 'fest-bless-left', text: bless ? `✦ ${plural(bless, 'blessed win', 'blessed wins')} left` : '✦ More blessed wins tomorrow' }) : null,
     ]),
     count,
-    reached.length ? el('div', { class: 'fest-paid' }, [
+    reached.length ? el('div', { class: 'fest-paid zoomable zoom-wait' }, [
       el('p', { class: 'chest-title', text: pay.theme ? `✦ ${THEMES[fest.id].name} is yours to keep!` : reached.some(m => m.at) ? '✦ Festival reward!' : '🎁 Festival gift!' }),
       rewardChips(pay),
     ]) : null,
   ]);
-  // The bar fills to the goal it was on; past one, it starts on the next.
-  setTimeout(() => {
-    if (!row.isConnected) return;
-    fill.style.width = reached.length ? '100%' : festPct(after);
+  // In its turn on the win screen (see playWin): the bar fills to the goal it
+  // was on and what that goal pays zooms in; past one, the bar starts on the next.
+  const paid = row.querySelector('.fest-paid');
+  const restart = () => {
+    fill.style.transition = 'none';
+    fill.style.width = '0%';
+    void fill.offsetWidth;
+    fill.style.transition = '';
+    fill.style.width = festPct(after);
+  };
+  row.play = fast => {
     count.textContent = `${after.tokens}/${after.goal}`;
-    if (!reached.length) return;
+    if (!reached.length) { fill.style.width = festPct(after); return WIN_PACE.bar; }
     Sound.chime(4);
-    setTimeout(() => {
-      if (!row.isConnected) return;
-      fill.style.transition = 'none';
-      fill.style.width = '0%';
-      void fill.offsetWidth;
-      fill.style.transition = '';
-      fill.style.width = festPct(after);
-    }, 1000);
-  }, 900);
+    if (fast) { paid.classList.remove('zoom-wait'); restart(); return 0; }
+    fill.style.width = '100%';
+    setTimeout(() => paid.classList.remove('zoom-wait'), WIN_PACE.bar);
+    setTimeout(restart, WIN_PACE.bar + 300);
+    return WIN_PACE.bar * 2 + 300 + WIN_PACE.zoom;
+  };
   return row;
 }
 
@@ -669,7 +722,7 @@ function introFestival(fest, game) {
   return el('p', { class: 'intro-fest' }, [
     `${fest.icon} ${plural(game.tokenOrbs, t.one, t.name)} ${t.glyph} ${game.tokenOrbs === 1 ? 'hides' : 'hide'} in this sky`,
     game.tokenGreat ? el('span', { class: 'intro-great', text: `🌟 One is great: worth ${FESTIVAL_RULES.GREAT_VALUE}` }) : null,
-    game.tokenMult > 1 ? el('span', { class: 'intro-bless', text: '✦ Blessed win: they count double' }) : null,
+    game.tokenMult > 1 ? el('span', { class: 'intro-bless', text: `✦ A blessed win: ${t.name} count double (your first ${FESTIVAL_RULES.BLESS_PER_DAY} wins each day are blessed)` }) : null,
   ]);
 }
 
@@ -685,25 +738,42 @@ const tierName = t => SIGIL_TIERS[t - 1].short || SIGIL_TIERS[t - 1].name;
 const topTiers = list => [...new Map(list.map(x => [x.sigil.id, x])).values()];
 
 // Inscribe sigil tiers newly reached and pay their stardust. Returns them.
+// A new tier's stardust waits to be claimed on its sigil's page (claimSigil).
+// The Grimoire's awakening, for a save from before it, pays what was already
+// earned at once: its own window shows it.
 function noteSigils() {
   const p = App.player;
   const list = Grimoire.check(p);
-  if (list.length) grant(p, { stardust: Grimoire.reward(list) }, 'grimoire');
+  if (list.some(x => x.first)) grant(p, { stardust: Grimoire.reward(list) }, 'grimoire');
+  else if (list.length) Grimoire.owe(p, list);
   return list;
 }
 
 // Tapped: the inscribed sigils' pages, over whatever window is up.
 // Every tier just reached is marked on the pages ("id:tier").
-const openSigils = list => {
+// onChange: after a claim on them.
+const openSigils = (list, onChange) => {
   const top = topTiers(list);
-  sigilModal(top[0].sigil, top.map(x => x.sigil), { over: true, fresh: new Set(list.map(x => `${x.sigil.id}:${x.tier}`)) });
+  sigilModal(top[0].sigil, top.map(x => x.sigil), { over: true, fresh: new Set(list.map(x => `${x.sigil.id}:${x.tier}`)), onChange });
 };
 
 function sigilToast(list) {
   const top = topTiers(list);
-  toast(top.length === 1 ? `📖 ${top[0].sigil.glyph} ${top[0].sigil.name}: ${tierName(top[0].tier)}! +${Grimoire.reward(list)} ✨` : `📖 ${top.length} sigils inscribed! +${Grimoire.reward(list)} ✨`, () => openSigils(list));
+  toast(top.length === 1 ? `📖 ${top[0].sigil.glyph} ${top[0].sigil.name}: ${tierName(top[0].tier)}! Tap to claim ${Grimoire.reward(list)} ✨` : `📖 ${top.length} sigils inscribed! Tap to claim ${Grimoire.reward(list)} ✨`, () => openSigils(list, renderHomeIfShown));
   Sound.praise();
 }
+
+// A tier's stardust, claimed on its sigil's page: its button becomes the tier's tick.
+function claimSigil(s, tier, button, onClaim) {
+  const p = App.player, dust = Grimoire.claim(p, s.id, tier);
+  if (!dust) return;
+  grant(p, { stardust: dust }, 'grimoire');
+  Sound.powerup();
+  toast(`✨ +${dust} stardust`);
+  button.replaceWith(el('span', { class: 'st-state', text: '✓' }));
+  onClaim?.();
+}
+const renderHomeIfShown = () => { if (App.screen === 'homeScreen') renderGrimoireStrip(); };
 
 // Run fn on the home screen once no other window is open (a festival greeting
 // comes first).
@@ -715,20 +785,33 @@ function whenHomeFree(p, fn, delay = 800, tries = 20) {
   }, delay);
 }
 
-// Win screen: sigils inscribed by this level.
+// Win screen: sigils inscribed by this level. Its stardust is paid already;
+// the row waits (see .claim) until the player has looked at the sigils.
 function sigilWinRow(list) {
   if (!list.length) return null;
   const top = topTiers(list);
   Sound.praise();
-  return el('button', { type: 'button', class: 'chest-row tap-row sigil-row', onclick: () => { Sound.click(); openSigils(list); } }, [
-    el('span', { class: 'sigil-row-icons' }, top.slice(0, 3).map(x => sigilEl(x.sigil.glyph, x.tier, '34px'))),
+  // Like the Moon Task row: it glows with what there is to claim until it is all claimed.
+  const end = el('span');
+  const show = () => {
+    const n = Grimoire.owed(App.player, list);
+    row.classList.toggle('claim', n > 0);
+    end.className = n ? 'claim-pill' : 'chest-count';
+    Icons.setText(end, n ? `Claim ${n} ✨` : 'Claimed ✓');
+  };
+  const row = el('button', {
+    type: 'button', class: 'chest-row tap-row sigil-row',
+    onclick: () => { Sound.click(); openSigils(list, show); },
+  }, [
+    el('span', { class: 'sigil-row-icons halo' }, top.slice(0, 3).map(x => sigilEl(x.sigil.glyph, x.tier, '34px'))),
     el('span', { class: 'chest-main' }, [
       el('span', { class: 'chest-title', text: top.length === 1 ? 'Sigil inscribed!' : `${top.length} sigils inscribed!` }),
       el('span', { class: 'sigil-row-sub', text: top.map(x => `${x.sigil.name}: ${tierName(x.tier)}`).join(' · ') }),
     ]),
-    el('span', { class: 'chest-count', text: `+${Grimoire.reward(list)} ✨` }),
-    el('span', { class: 'tap-go', 'aria-hidden': 'true', text: '›' }),
+    end,
   ]);
+  show();
+  return row;
 }
 
 // The first visit: sigils already earned before there was a Grimoire.
@@ -748,11 +831,27 @@ function grimoireAwakens(list) {
   Sound.praise();
 }
 
-// Home: the sigil nearest its next tier.
+// Home: the sigil nearest its next tier; or, while stardust waits to be
+// claimed, the sigil that earned it, glowing like a win screen row with
+// something waiting (.claim), and a tap opens its page to claim it.
 function renderGrimoireStrip() {
   const p = App.player;
   const c = Grimoire.count(p), near = Grimoire.nearest(p);
-  $('grimoireStrip').replaceChildren(
+  const owing = topTiers(Grimoire.owing(p)), strip = $('grimoireStrip');
+  strip.classList.toggle('claim', owing.length > 0);
+  if (owing.length) {
+    const top = owing[owing.length - 1];
+    strip.replaceChildren(
+      el('span', { class: 'halo' }, sigilEl(top.sigil.glyph, top.tier, '42px')),
+      el('span', { class: 'gs-main' }, [
+        el('b', { text: 'Grimoire' }),
+        el('span', { text: owing.length === 1 ? `${top.sigil.name}: ${tierName(top.tier)} inscribed!` : `${owing.length} sigils inscribed!` }),
+      ]),
+      el('span', { class: 'claim-pill gs-claim' }, [el('span', { class: 'gs-claim-word', text: 'Claim' }), el('span', { class: 'gs-claim-n', text: `${Grimoire.owed(p)} ✨` })]),
+    );
+    return;
+  }
+  strip.replaceChildren(
     near ? sigilEl(near.s.glyph, near.pr.tier, '42px') : el('span', { class: 'gs-book', 'aria-hidden': 'true', text: '📖' }),
     el('span', { class: 'gs-main' }, [
       el('b', { text: 'Grimoire' }),
@@ -775,11 +874,12 @@ function renderGrimoire() {
   const c = Grimoire.count(p);
   $('grimoireCount').textContent = `${c.earned}/${c.total}`;
   const card = s => {
-    const pr = Grimoire.progress(p, s);
-    return el('button', { type: 'button', class: 'sigil-card', 'aria-label': `${s.name}: ${pr.tier ? tierName(pr.tier) : 'not yet inscribed'}`, onclick: () => { Sound.click(); sigilModal(s); } }, [
-      sigilEl(s.glyph, pr.tier),
+    const pr = Grimoire.progress(p, s), owed = Grimoire.owed(p, s.id);
+    return el('button', { type: 'button', class: `sigil-card${owed ? ' claim' : ''}`, 'aria-label': `${s.name}: ${pr.tier ? tierName(pr.tier) : 'not yet inscribed'}${owed ? `, ${owed} stardust to claim` : ''}`, onclick: () => { Sound.click(); sigilModal(s, [s], { onChange: renderGrimoire }); } }, [
+      el('span', { class: owed ? 'halo' : '' }, sigilEl(s.glyph, pr.tier)),
       el('span', { class: 'sc-name', text: s.name }),
-      pr.goal === null
+      owed ? el('span', { class: 'claim-pill', text: `Claim ${owed} ✨` })
+      : pr.goal === null
         ? el('span', { class: 'sc-done', text: 'The Stone ✦' })
         : el('span', { class: 'quest-bar' }, el('span', { class: 'quest-fill', style: { width: `${Math.min(100, ((pr.value - pr.from) / (pr.goal - pr.from)) * 100)}%` } })),
     ]);
@@ -796,9 +896,10 @@ function renderGrimoire() {
 }
 
 // A sigil's page: its lore and the four tiers of the Work. A tier reached is
-// in its metal with a tick; the next shows how far along it is; the rest are
-// grey and locked. fresh: tiers just reached ("id:tier"), which glow.
-function sigilDetail(s, fresh = new Set()) {
+// in its metal with a tick, or a button to claim its stardust until it is
+// claimed; the next shows how far along it is; the rest are grey and locked.
+// fresh: tiers just reached ("id:tier"), which glow. onClaim: after a claim.
+function sigilDetail(s, fresh = new Set(), onClaim) {
   const pr = Grimoire.progress(App.player, s);
   return el('div', { class: 'sigil-detail' }, [
     sigilEl(s.glyph, pr.tier, '88px'),
@@ -814,7 +915,9 @@ function sigilDetail(s, fresh = new Set()) {
           el('span', { text: s.text(s.goals[i]) }),
           state === 'next' ? el('span', { class: 'quest-bar' }, el('span', { class: 'quest-fill', style: { width: `${Math.min(1, pr.value / s.goals[i]) * 100}%` } })) : null,
         ]),
-        el('span', { class: 'st-state', text: state === 'done' ? '✓' : state === 'next' ? `${U.fmtNum(pr.value)}/${U.fmtNum(s.goals[i])}` : '🔒' }),
+        state === 'done' && Grimoire.owes(App.player, s.id, i + 1)
+          ? el('button', { type: 'button', class: 'btn btn-small btn-primary st-claim', onclick: e => claimSigil(s, i + 1, e.currentTarget, onClaim) }, `Claim ${t.reward}✨`)
+          : el('span', { class: 'st-state', text: state === 'done' ? '✓' : state === 'next' ? `${U.fmtNum(pr.value)}/${U.fmtNum(s.goals[i])}` : '🔒' }),
       ]);
     })),
     s.best ? el('p', { class: 'muted', text: `Your best: ${U.fmtNum(pr.value)}` }) : null,
@@ -825,7 +928,7 @@ function sigilDetail(s, fresh = new Set()) {
 // or the arrow keys), with dots for where you are. With several, the ribbon
 // counts them ("Sigil 1 of 2"), the page nudges sideways as it opens and the
 // next arrow pulses until it is used, so the rest aren't missed.
-function sigilModal(s, list = [s], { over = false, fresh } = {}) {
+function sigilModal(s, list = [s], { over = false, fresh, onChange } = {}) {
   let i = Math.max(0, list.indexOf(s));
   const many = list.length > 1;
   const page = el('div', { class: 'sigil-page' });
@@ -843,7 +946,7 @@ function sigilModal(s, list = [s], { over = false, fresh } = {}) {
   const show = d => {
     Icons.setText($('modalTitle'), list[i].name);
     if (many) Icons.setText($('modalKicker'), `Sigil ${i + 1} of ${list.length}`);
-    page.replaceChildren(sigilDetail(list[i], fresh));
+    page.replaceChildren(sigilDetail(list[i], fresh, onChange));
     page.classList.remove('from-left', 'from-right');
     if (d) { void page.offsetWidth; page.classList.add(d > 0 ? 'from-right' : 'from-left'); }
     if (!many) return;
@@ -949,27 +1052,38 @@ function renderQuests() {
 }
 
 // The Moon Tasks in a window, over the win screen when a level finished one.
-function moonTasksModal({ over = false } = {}) {
+// onChange: after each claim (the win screen's row keeps count).
+function moonTasksModal({ over = false, onChange } = {}) {
   const p = App.player;
   const list = el('div', { class: 'quests-list' });
-  const fill = () => list.replaceChildren(el('p', { class: 'quests-sub', text: questsSub(p) }), ...questRows(p, fill));
+  const fill = () => { list.replaceChildren(el('p', { class: 'quests-sub', text: questsSub(p) }), ...questRows(p, fill)); onChange?.(); };
   fill();
   openModal({ title: '🌙 Moon Tasks', body: list, actions: [{ label: 'Close', primary: true }], over });
 }
 
-// Win screen: Moon Tasks this level finished.
-function moonWinRow(done) {
+// Win screen: Moon Tasks this level finished. While any of their stardust is
+// unclaimed the row waits (see .claim) and says how much; then it says so.
+function moonWinRow(p, done) {
   if (!done.length) return null;
   const text = done.map(q => QUESTS.find(d => d.id === q.id)?.text(q.goal)).filter(Boolean).join(' · ');
-  return el('button', { type: 'button', class: 'chest-row tap-row moon-row', onclick: () => { Sound.click(); moonTasksModal({ over: true }); } }, [
-    el('span', { class: 'chest-icon', 'aria-hidden': 'true', text: '🌙' }),
+  const owed = () => Store.quests(p).list.filter(q => !q.claimed && done.some(d => d.id === q.id)).reduce((sum, q) => sum + QUEST_REWARDS[q.tier], 0);
+  const end = el('span');
+  const show = () => {
+    const n = owed();
+    row.classList.toggle('claim', n > 0);
+    end.className = n ? 'claim-pill' : 'chest-count';
+    Icons.setText(end, n ? `Claim ${n} ✨` : 'Claimed ✓');
+  };
+  const row = el('button', { type: 'button', class: 'chest-row tap-row moon-row', onclick: () => { Sound.click(); moonTasksModal({ over: true, onChange: show }); } }, [
+    el('span', { class: 'chest-icon halo', 'aria-hidden': 'true', text: '🌙' }),
     el('span', { class: 'chest-main' }, [
       el('span', { class: 'chest-title', text: done.length === 1 ? 'Moon Task complete!' : `${done.length} Moon Tasks complete!` }),
       el('span', { class: 'sigil-row-sub', text }),
     ]),
-    el('span', { class: 'chest-count', text: 'Claim' }),
-    el('span', { class: 'tap-go', 'aria-hidden': 'true', text: '›' }),
+    end,
   ]);
+  show();
+  return row;
 }
 
 function maybeQuestBonus() {
@@ -1012,7 +1126,11 @@ $('forgeButton').addEventListener('click', openForge);
 $('shopButton').addEventListener('click', openShop);
 $('dustPill').addEventListener('click', openShop);
 $('themesButton').addEventListener('click', openThemes);
-$('grimoireStrip').addEventListener('click', () => { Sound.click(); openGrimoire(); });
+$('grimoireStrip').addEventListener('click', () => {
+  Sound.click();
+  const owing = Grimoire.owing(App.player);
+  if (owing.length) openSigils(owing, renderGrimoireStrip); else openGrimoire();
+});
 $('settingsButton').addEventListener('click', openSettings);
 $('fortuneButton').addEventListener('click', openFortune);
 $('livesPill').addEventListener('click', livesModal);
@@ -1072,6 +1190,8 @@ function outOfLives(retry) {
 // ---------- Starting levels ----------
 function startCampaign(n) {
   const p = App.player;
+  // A new player practises first: level 1 comes once the practice sky is clear.
+  if (n === 1 && p.unlocked === 1 && (p.practice || 0) < PRACTICE_SKIES) return startPractice();
   Store.refreshLives(p);
   if (p.lives <= 0) return outOfLives(() => startCampaign(n));
   const params = Levels.campaign(n);
@@ -1085,6 +1205,58 @@ function startForge(opts = App.forge) {
   if (p.lives <= 0) return outOfLives(() => startForge(opts));
   App.current = { mode: 'forge', opts: { ...opts } };
   startLevel(Levels.generate(Levels.forge(opts)));
+}
+
+// Practice: before level 1, a new player tries things on tiny skies of one
+// colour (Levels.practice): 1, popping; 2, golden orbs and, while a festival
+// runs, its treasures. Each sky's lessons come up over it, then play starts at
+// once: no level card, no lives, nothing counted or kept. Clearing one goes on
+// to the next, then level 1; running out of casts starts it again.
+const PRACTICE_SKIES = 2;
+const practiceLessons = (step, fest) => (step === 1 ? ['aim'] : ['golden', ...(fest ? ['tokens'] : [])]);
+
+function startPractice(step = (App.player.practice || 0) + 1) {
+  Calibration.cancel();
+  closeModal();
+  const p = App.player, g = App.game;
+  const fest = step === 2 ? festNow(p) : null;
+  App.current = { mode: 'practice', step };
+  App.attempt = null;
+  App.reported = null;
+  App.fest = fest; // for the HUD's count only: practice keeps nothing
+  lastHud = {};
+  showScreen('gameScreen');
+  $('hudTitle').textContent = 'Practice';
+  Tuning.use(p, `play:practice${step}`);
+  const level = Levels.practice(step, { great: fest ? FESTIVAL_RULES.GREAT_VALUE : 0 });
+  g.start(level, { holdIntro: true, hints: true, powerups: [], meter: false, ...(fest ? { token: fest.token, tokenCount: 0 } : {}) });
+  Sky.setConstellation(null);
+  renderPowerbar();
+  renderSidePanels(level);
+  clearTimeout(introTimer);
+  $('introCard').hidden = true;
+  let open = true;
+  g.introWait = true;
+  g.onIntroSkip = () => { if (open) { open = false; closeModal(); } };
+  const lessons = practiceLessons(step, fest).map(id => Lessons.get(id));
+  const show = i => {
+    const lesson = lessons[i], last = i === lessons.length - 1;
+    Lessons.learn(p, lesson);
+    Tuning.use(p, `lesson:${lesson.id}`);
+    lessonWindow(lesson, {
+      label: last ? 'Let’s try it out! ✦' : 'Next ✦',
+      onOk: () => { if (!open) return; if (!last) { show(i + 1); return; } open = false; g.dismissIntro(); },
+    });
+  };
+  show(0);
+}
+
+function practiceEnd(result) {
+  const p = App.player, step = App.current.step;
+  if (!result.won) { startPractice(step); return; }
+  p.practice = step;
+  Store.save();
+  if (step < PRACTICE_SKIES) startPractice(step + 1); else startCampaign(1);
 }
 
 function startLevel(level) {
@@ -1123,7 +1295,7 @@ function renderSidePanels(level) {
   const sign = App.current.mode === 'campaign' ? level.sign : findSign(p.sign);
   const h = Horoscope.forDay(findSign(p.sign));
   $('sideLeft').replaceChildren(
-    el('p', { class: 'side-kicker', text: App.current.mode === 'campaign' ? `Chapter of ${sign.name}` : 'Star Forge' }),
+    el('p', { class: 'side-kicker', text: App.current.mode === 'campaign' ? `Chapter of ${sign.name}` : App.current.mode === 'practice' ? 'Practice' : 'Star Forge' }),
     constellationSvg(sign.id, 'side-art'),
     el('h3', { class: 'side-title', text: level.title }),
     el('p', { class: 'side-text', text: goalText(level, theme) }),
@@ -1174,7 +1346,7 @@ function showIntro(level) {
       g.introWait = false;
       showLevelCard(level);
     };
-    lessonWindow(lesson, { label: last ? 'Lovely ✦' : 'Next ✦', onOk: next });
+    lessonWindow(lesson, { label: last ? undefined : 'Next ✦', onOk: next });
   };
   show(0);
 }
@@ -1317,6 +1489,7 @@ function updateHud(s) {
 
 // ---------- End of level ----------
 function onLevelEnd(result) {
+  if (App.current.mode === 'practice') { practiceEnd(result); return; }
   const p = App.player;
   // A level can end more than once (lose, keep going, end again): count deltas.
   const prev = App.reported || {};
@@ -1338,7 +1511,6 @@ function onLevelEnd(result) {
   const done = Store.questProgress(p, App.questStats);
   if (result.won) {
     winModal(result, done);
-    if (done.length) setTimeout(() => Sound.chime(4), 2200);
   } else {
     loseModal(result);
     if (done.length) setTimeout(() => { toast('🌙 Moon Task complete! Tap to see it.', () => moonTasksModal({ over: true })); Sound.chime(4); }, 600);
@@ -1410,19 +1582,23 @@ function winModal(result, done = []) {
   }
   const stars = el('div', { class: 'stars-row' }, [0, 1, 2].map(() => el('span', { class: 'big-star', text: '★' })));
   const score = el('p', { class: 'result-score', text: '0' });
-  const stat = (value, label) => el('div', { class: 'stat' }, [el('b', { text: value }), el('span', { text: label })]);
   const lines = el('div', { class: 'stat-grid' }, [
-    stat(U.fmtNum(result.popped), 'popped'),
-    stat(U.fmtNum(result.dropped), 'dropped'),
-    result.freed ? stat(`${result.freed} ${famMark(theme)}`, 'freed') : null,
-    result.bestCombo >= 2 ? stat(`×${result.bestCombo}`, 'best combo') : null,
-    result.skillShots ? stat(`🎯 ${result.skillShots}`, 'skill shots') : null,
+    statCard('popped', result.popped),
+    statCard('dropped', result.dropped),
+    result.freed ? statCard('freed', result.freed, { after: ` ${famMark(theme)}` }) : null,
+    result.bestCombo >= 2 ? statCard('best combo', `×${result.bestCombo}`) : null,
+    result.skillShots ? statCard('skill shots', result.skillShots, { before: '🎯 ' }) : null,
   ]);
+  const chips = rewardChips(reward);
   const chest = cur.mode === 'campaign' ? winChestRow(p, chestBefore) : null;
   const ahead = cur.mode === 'campaign' && cur.n + 1 >= p.unlocked ? teaser(cur.n + 1) : null; // not on replays
   const streak = p.winStreak >= 1 && Store.opens(p, 'meter') ? el('p', { class: 'win-streak' }, [flamesEl(Store.streakTier(p)), ` Lucky Streak ×${p.winStreak}`]) : null;
   const actions = cur.mode === 'campaign'
-    ? [{ label: 'Star Map', onClick: openMap }, { label: `Level ${cur.n + 1} ▶`, primary: true, onClick: () => startCampaign(cur.n + 1) }, { label: '🏠 Home', small: true, onClick: goHome }]
+    ? [
+      { label: 'Replay', onClick: replayCurrent },
+      { label: `Level ${cur.n + 1} ▶`, primary: true, onClick: () => startCampaign(cur.n + 1) },
+      { label: '🏠 Home', small: true, onClick: goHome },
+    ]
     : Race.isSky(cur.opts) && Race.available() ? [
       { label: 'Replay', onClick: () => startForge(cur.opts) },
       { label: '🏁 Star Race', primary: true, onClick: () => { goHome(); openRace(); } },
@@ -1433,20 +1609,22 @@ function winModal(result, done = []) {
       { label: '🔮 Star Forge', small: true, onClick: openForge },
       { label: '🏠 Home', small: true, onClick: goHome },
     ];
-  openModal({
-    title: headline,
-    body: el('div', {}, [
-      art, stars, score, newBest ? el('p', { class: 'new-best', text: '✦ New best! ✦' }) : null, lines,
-      el('p', { class: 'muted', style: { marginTop: '10px' }, text: 'Rewards' }), rewardChips(reward), streak, festRow, sigilRow, moonWinRow(done), chest,
-      ahead ? el('p', { class: 'teaser', text: ahead }) : null,
-      skyBest ? el('p', { class: 'teaser', text: '🌌 Your best Weekly Sky this week!' }) : null,
-    ]),
-    actions,
-    dismissable: false,
-  });
+  const moonRow = moonWinRow(p, done);
+  if (moonRow) moonRow.shown = () => Sound.chime(4);
+  const after = [
+    ...chips.children, streak, festRow, sigilRow, moonRow, chest,
+    ahead ? el('p', { class: 'teaser', text: ahead }) : null,
+    skyBest ? el('p', { class: 'teaser', text: '🌌 Your best Weekly Sky this week!' }) : null,
+  ].filter(Boolean);
+  const box = el('div', {}, [
+    art, stars, score, newBest ? el('p', { class: 'new-best', text: '✦ New best! ✦' }) : null, lines,
+    el('p', { class: 'muted', style: { marginTop: '10px' }, text: 'Rewards' }), chips, ...after.slice(chips.children.length),
+  ]);
+  openModal({ title: headline, body: box, actions, dismissable: false });
+  settle(box.querySelector('.new-best'));
   // Animate stars and count the score up.
   [...stars.children].forEach((s, i) => {
-    if (i < result.stars) setTimeout(() => { s.classList.add('lit'); Sound.star(i); Haptics.buzz(20); }, 350 + i * 380);
+    if (i < result.stars) setTimeout(() => { settle(s); s.classList.add('lit'); Sound.star(i); Haptics.buzz(20); }, 350 + i * 380);
   });
   const t0 = performance.now();
   const count = now => {
@@ -1456,7 +1634,101 @@ function winModal(result, done = []) {
     else score.textContent = U.fmtNum(result.score); // done, or covered by a window: show the total
   };
   requestAnimationFrame(count);
+  // Then the stats and the rewards, once the stars have landed and the score is in.
+  const landed = result.stars ? 350 + (result.stars - 1) * 380 + 550 : 0;
+  playWin(box, Math.max(900, landed) + 150, [...lines.children], after);
   Sky.excitement = 2;
+}
+
+// A stat on the win screen, dealt face down (see playWin). A number counts up
+// from 0 once it is turned over, a bigger one taking longer; anything else is
+// just revealed. before/after: text either side of the number.
+function statCard(label, value, { before = '', after = '' } = {}) {
+  const counts = typeof value === 'number';
+  const shown = el('span', { text: counts ? '0' : value });
+  const card = el('div', { class: 'stat-card' }, [
+    el('div', { class: 'stat' }, [el('b', {}, [before, shown, after]), el('span', { text: label })]),
+    el('span', { class: 'tarot-face tarot-back', 'aria-hidden': 'true', text: '✦' }),
+  ]);
+  const ms = counts ? Math.min(1300, 350 + 120 * Math.log2(value + 1)) : 0;
+  // Turn it over; how long until it shows its number. hurry(): a tap asked for it all now.
+  card.turn = hurry => {
+    settle(card);
+    card.classList.add('flipped');
+    if (!counts) return WIN_PACE.flip;
+    if (hurry()) { countUp(shown, value, 0); return 0; }
+    setTimeout(() => countUp(shown, value, hurry() ? 0 : ms), WIN_PACE.flip);
+    return WIN_PACE.flip + ms;
+  };
+  return card;
+}
+
+// A window opened over another takes its nodes off the page, and putting them
+// back starts their CSS animations again. An entrance that has played is
+// marked settled (with its own rule in css/style.css), so it stays as it ended.
+function settle(node) {
+  node?.addEventListener('animationend', e => { if (e.target === node) node.classList.add('settled'); });
+}
+
+// Count a number up from 0 in a node's text over ms (0: at once).
+function countUp(node, to, ms) {
+  if (!ms) { node.textContent = U.fmtNum(to); return; }
+  const t0 = performance.now();
+  const tick = now => {
+    const k = Math.min(1, (now - t0) / ms);
+    node.textContent = U.fmtNum(to * U.easeOutCubic(k));
+    if (k < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+// The win screen plays out in turn, so each part gets its moment: after the
+// stars and the score (start, ms), the stats are turned over one by one and
+// count up; then each reward zooms in from a point in the middle of its place,
+// one at a time, a bar on it (row.play) filling before the next comes, and a
+// row's sound (row.shown) as it appears, scrolled into view if it comes in
+// below the fold. A tap on the window away from its
+// buttons shows the rest at once, as it does for a player who asks for less
+// motion. Under another window (a reward opened partway), it waits; closed, it
+// stops.
+const WIN_PACE = { turn: 450, flip: 560, zoom: 430, gap: 380, bar: 900 }; // bar: a reward bar's fill (.chest-row .quest-fill)
+function playWin(box, start, cards, rewards) {
+  let fast = U.reducedMotion(), timer = 0, i = 0, statsDone = 0;
+  const hurry = () => fast;
+  for (const node of rewards) node.classList.add('zoomable', 'zoom-wait');
+  const steps = [() => start];
+  for (const card of cards) {
+    steps.push(() => { statsDone = Math.max(statsDone, performance.now() + card.turn(hurry)); return WIN_PACE.turn; });
+  }
+  steps.push(() => Math.max(0, statsDone - performance.now()) + 120);
+  for (const node of rewards) {
+    steps.push(() => { node.classList.remove('zoom-wait'); if (!fast) bringUp(node); node.shown?.(); return WIN_PACE.zoom; });
+    steps.push(() => (node.play ? node.play(fast) : 0) + WIN_PACE.gap);
+  }
+  // On a small screen, a reward coming in below the fold is scrolled up into
+  // view (its box is still a point in the middle of its place: its own height
+  // gives where it will end).
+  const bringUp = node => {
+    const sc = $('modalScroll'), r = node.getBoundingClientRect();
+    const over = (r.top + r.bottom) / 2 + node.offsetHeight / 2 + 16 - sc.getBoundingClientRect().bottom;
+    if (over > 0) sc.scrollBy({ top: over, behavior: 'smooth' });
+  };
+  const gone = () => !box.isConnected && !ModalState.stack.some(s => s.body.includes(box));
+  const next = () => {
+    while (i < steps.length) {
+      if (gone()) return;
+      if (!box.isConnected) { timer = setTimeout(next, 300); return; }
+      const wait = steps[i++]();
+      if (wait && !fast) { timer = setTimeout(next, wait); return; }
+    }
+  };
+  box.addEventListener('click', e => {
+    if (fast || e.target.closest('button')) return;
+    fast = true;
+    clearTimeout(timer);
+    next();
+  });
+  next();
 }
 
 // A line on the win screen about what is coming, to pull towards the next level.
@@ -1483,11 +1755,15 @@ function winChestRow(p, before) {
     count,
   ]);
   if (chest.have === before && !chest.ready) return row;
-  setTimeout(() => {
-    if (!row.isConnected) return;
+  // In its turn on the win screen (see playWin): the bar fills, then a full chest can be opened.
+  row.play = fast => {
     fill.style.width = pct(chest.have);
     count.textContent = `${Math.min(chest.have, chest.goal)}/${chest.goal} ★`;
-    if (!chest.ready) return;
+    if (!chest.ready) return WIN_PACE.bar;
+    if (fast) ready(); else setTimeout(ready, WIN_PACE.bar);
+    return fast ? 0 : WIN_PACE.bar + 300;
+  };
+  const ready = () => {
     row.classList.add('ready');
     Sound.chime(4);
     count.replaceWith(el('button', {
@@ -1502,7 +1778,7 @@ function winChestRow(p, before) {
         ]));
       },
     }, 'Open! ✦'));
-  }, 1500);
+  };
   return row;
 }
 
@@ -1563,7 +1839,7 @@ function pauseGame() {
   if (!g.active || g.phase === 'over' || g.phase === 'frenzy' || modalOpen()) return;
   g.paused = true;
   const p = App.player;
-  const costs = g.usedShot;
+  const costs = g.usedShot && App.current.mode !== 'practice';
   const settings = settingsList();
   openModal({
     title: 'Paused',

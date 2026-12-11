@@ -496,6 +496,10 @@ h1, h2, h3, p { margin: 0; }
 .big-star.lit { color: var(--foil); animation: starPop 0.55s cubic-bezier(.2, .9, .3, 1.6) forwards; }
 .big-star:nth-child(2) { font-size: 4rem; margin-top: -12px; }
 @keyframes starPop { 0% { transform: scale(0.2) rotate(-90deg); } 100% { transform: scale(1) rotate(0); } }
+/* Played once (see settle in js/ui.js): back from a window opened over the
+   win screen, its stars, stats and new best stay as they ended. */
+.big-star.lit.settled { animation: none; transform: none; }
+.stat-card.flipped.settled, .new-best.settled { animation: none; }
 .result-score { font-size: 2.2rem; font-weight: 900; font-variant-numeric: tabular-nums; }
 .result-lines { display: flex; flex-direction: column; gap: 6px; margin: 12px 0 4px; }
 .result-line { display: flex; justify-content: space-between; padding: 8px 14px; border-radius: 6px; background: var(--card2); font-size: 0.95rem; }
@@ -640,7 +644,28 @@ h1, h2, h3, p { margin: 0; }
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 8px; margin: 12px 0 4px; }
 .stat { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border-radius: 6px; background: var(--card2); }
 .stat b { color: var(--foil); font-size: 1.1rem; font-variant-numeric: tabular-nums; }
-.stat span { font-size: 0.72rem; color: var(--muted); }
+.stat > span { font-size: 0.72rem; color: var(--muted); }
+/* The win screen plays out in turn (playWin in js/ui.js). Its stats are dealt
+   face down, with the daily fortune's card backs, and turned over one by one,
+   lifted as they turn. */
+.stat-card { display: grid; transform-style: preserve-3d; transform: perspective(420px) rotateY(180deg); }
+.stat-card.flipped { transform: none; animation: statTurn 0.56s cubic-bezier(.3, .8, .4, 1) backwards; }
+@keyframes statTurn {
+  0% { transform: perspective(420px) rotateY(180deg); }
+  45% { transform: perspective(420px) translateY(-5px) rotateY(90deg) scale(1.12); }
+  100% { transform: perspective(420px) rotateY(0deg); }
+}
+.stat-card > * { grid-area: 1 / 1; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.stat-card .tarot-back {
+  position: relative; inset: auto; transform: rotateY(180deg); border-radius: 6px; padding: 0; font-size: 1.3rem;
+  background-size: 6px, 6px, 6px, 6px, auto;
+  background-position: left 6px top 6px, right 6px top 6px, left 6px bottom 6px, right 6px bottom 6px, 0 0;
+}
+/* Its rewards each zoom in from a point in the middle of their place. */
+.zoomable { transition: scale 0.43s cubic-bezier(.2, .9, .3, 1.2), opacity 0.18s; }
+button.tap-row.zoomable { transition: transform 0.12s, border-color 0.2s, scale 0.43s cubic-bezier(.2, .9, .3, 1.2), opacity 0.18s; }
+.zoom-wait { scale: 0.02; opacity: 0; pointer-events: none; }
+.reward-chip.zoomable { animation: none; }
 .new-best { color: var(--foil); font-family: var(--serif); font-weight: 400; font-size: 1.15rem; letter-spacing: 0.04em; margin-top: -4px; animation: bump 1.2s 3; }
 .win-streak { margin-top: 10px; font-size: 0.9rem; color: var(--foil); }
 .chest-row {
@@ -763,6 +788,13 @@ h1, h2, h3, p { margin: 0; }
 .gs-main .quest-bar { display: block; margin-top: 3px; }
 .gs-main .quest-fill { display: block; }
 .gs-count { flex: none; font-size: 0.75rem; font-weight: 900; padding: 4px 9px; border-radius: 6px; background: var(--card2); color: var(--foil); }
+/* Stardust to claim: a near-square foil button, Claim (in the title face)
+   over the amount. */
+.grimoire-strip .halo { display: grid; flex: none; }
+.gs-claim { flex-direction: column; justify-content: center; gap: 0; align-self: stretch; min-width: 72px; padding: 5px 10px 7px; line-height: 1.05; }
+.gs-claim-word { font-family: var(--display); font-weight: 400; font-size: 1rem; letter-spacing: 0.03em; }
+.gs-claim-n { display: inline-flex; align-items: center; gap: 3px; font-size: 1.35rem; font-weight: 900; }
+.gs-claim-n .ic { width: 0.95em; height: 0.95em; }
 
 .grimoire { display: flex; flex-direction: column; gap: 10px; padding-bottom: 24px; }
 .tier-legend { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; }
@@ -776,6 +808,10 @@ h1, h2, h3, p { margin: 0; }
 .sigil-card .quest-bar { display: block; width: 80%; height: 6px; border-width: 1px; }
 .sigil-card .quest-fill { display: block; }
 .sc-done { font-size: 0.65rem; font-weight: 900; color: var(--foil); }
+/* A sigil with stardust to claim (see .claim below): its card glows. */
+.sigil-card .halo { display: grid; }
+.sigil-card .claim-pill { font-size: 0.66rem; padding: 3px 7px; gap: 2px; box-shadow: 0 2px 0 var(--jet); border-width: 1.5px; }
+.st-claim { flex: none; }
 
 .sigil-detail { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
 .sigil-lore { font-style: italic; color: var(--muted); font-weight: 700; }
@@ -811,6 +847,40 @@ button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; tr
 .tap-row:hover, .tap-row:focus-visible { border-color: var(--foil2); outline: none; }
 .tap-row:active { transform: scale(0.98); }
 .tap-go { flex: none; font-size: 1.6rem; line-height: 1; color: var(--foil); margin-left: -4px; }
+/* A row with something waiting (a Moon Task to claim, new sigils to see): a
+   foil edge with a glow, a halo round its icon and a foil button with a
+   shine. They pulse together three times once the row has zoomed in, then
+   keep a steady glow: motion catches the eye, endless motion gets tuned out.
+   Claimed or seen, the row is a plain one again. */
+.tap-row.claim, .sigil-card.claim, .grimoire-strip.claim {
+  --claim-at: 0.45s;
+  border-color: var(--foil);
+  background: color-mix(in srgb, var(--foil) 10%, var(--card2));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--foil) 30%, transparent), 0 0 14px color-mix(in srgb, var(--foil) 30%, transparent);
+}
+.tap-row.claim:not(.zoom-wait), .sigil-card.claim, .grimoire-strip.claim { animation: claimGlow 1.4s ease-in-out var(--claim-at) 3; }
+@keyframes claimGlow { 50% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--foil) 65%, transparent), 0 0 26px color-mix(in srgb, var(--foil) 60%, transparent); } }
+.claim .halo { position: relative; }
+.claim .halo::after {
+  content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 3px solid var(--foil);
+  box-shadow: 0 0 12px var(--foil), inset 0 0 8px color-mix(in srgb, var(--foil) 60%, transparent);
+  opacity: 0; pointer-events: none;
+}
+.claim:not(.zoom-wait) .halo::after { animation: claimHalo 1.4s ease-out var(--claim-at) 3; }
+@keyframes claimHalo { 0% { transform: scale(0.9); opacity: 1; } 100% { transform: scale(1.7); opacity: 0; } }
+.claim-pill {
+  position: relative; overflow: hidden; flex: none; display: inline-flex; align-items: center; gap: 4px;
+  padding: 6px 11px; border-radius: var(--radius); font-size: 0.85rem; font-weight: 900; white-space: nowrap;
+  background: var(--foil); color: var(--jet); border: 2px solid var(--jet);
+  box-shadow: inset 0 0 0 2px var(--foil), inset 0 0 0 3px var(--jet), 0 3px 0 var(--jet);
+}
+.claim-pill .ic { --ic-body: var(--jet); --ic-line: var(--jet); --ic-acc: var(--seal); --ic-ink: var(--foil); }
+.claim .claim-pill::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; transform: translateX(-120%);
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.75) 50%, transparent 70%);
+}
+.claim:not(.zoom-wait) .claim-pill::after { animation: claimShine 1.4s ease-in-out calc(var(--claim-at) + 0.15s) 3; }
+@keyframes claimShine { 55%, 100% { transform: translateX(120%); } }
 .toast.tappable { cursor: pointer; }
 /* Several sigils: swipe, or the arrows beside the sigil, and dots for where you are. */
 .sigil-carousel { position: relative; touch-action: pan-y; }
