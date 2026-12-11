@@ -5,10 +5,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { load, LOGIC } = require('../../tools/load');
 
-function game() {
+// Mid-July unless a test says otherwise, with no festival running to open festivals early.
+function game(date = '2026-07-10') {
   const mem = new Map();
   const localStorage = { getItem: k => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => { mem.set(k, String(v)); } };
-  return load([...LOGIC, 'storage.js', 'lessons.js'], { globals: { localStorage } });
+  const location = { search: `?date=${date}` };
+  return load([...LOGIC, 'seasons.js', 'storage.js', 'lessons.js'], { globals: { localStorage, location, URLSearchParams } });
 }
 
 // A player who wins every level from 1 to `last`: the level each lesson showed on.
@@ -77,8 +79,22 @@ test('every special orb is introduced on the first level of its constellation', 
   const shown = playThrough(g, p, 150);
   const ids = { lock: 'locks' };
   for (const o of g.OBSTACLES) assert.equal(shown[ids[o.id] || o.id], o.from, `${o.id} lesson`);
-  const missed = [...g.LESSONS.filter(l => !l.open && !shown[l.id]).map(l => l.id)];
+  // (Festival treasures come only while a festival runs: see below.)
+  const missed = [...g.LESSONS.filter(l => !l.open && l.id !== 'tokens' && !shown[l.id]).map(l => l.id)];
   assert.deepEqual(missed, [], 'every level lesson has been shown by level 150');
+});
+
+test('during a festival, a player who has not met its treasures meets them on their next level, once', () => {
+  const g = game('2026-12-10');
+  const p = g.Store.newPlayer('Ada', 'leo');
+  p.unlocked = 30;
+  g.Lessons.migrate(p); // past everything before level 30
+  assert.equal(p.tips.tokens, undefined, 'however far along, a player has not met the treasures');
+  for (const l of g.LESSONS) if (l.id !== 'tokens') p.tips[l.id] = true; // and has met everything else
+  const at = n => g.Lessons.due(p, n, g.Levels.generate(g.Levels.campaign(n), { calibrate: false }))?.id;
+  assert.equal(at(30), 'tokens');
+  g.Lessons.learn(p, g.Lessons.get('tokens'));
+  assert.notEqual(at(30), 'tokens');
 });
 
 test('every lesson has a picture', () => {

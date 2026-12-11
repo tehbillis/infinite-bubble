@@ -19,7 +19,7 @@ const POWERUP_IDS = Object.keys(POWERUPS);
 // reach. Each key is also its lesson's id: once met, it stays open.
 const OPENS = {
   meter: 21, // the Cosmic Meter (after two powerups, so it has something to load)
-  festivals: 64, // Wheel of the Year festivals and their themes
+  festivals: 24, // Wheel of the Year festivals and their themes; open sooner while one runs
   forge: 67, // the Star Forge, and with it the Weekly Sky
 };
 
@@ -85,6 +85,7 @@ const Store = {
     p.stats.lastMoon ??= null;
     p.stats.nightmare ??= 0;
     p.sigils ??= null;
+    p.sigilsOwed ??= []; // tiers whose stardust is still to claim (Grimoire.owe)
     return p;
   },
 
@@ -154,7 +155,9 @@ const Store = {
 
   // What a player can use yet (see POWERUPS' `from` and OPENS).
   openPowerups(p) { return POWERUP_IDS.filter(id => (p?.unlocked || 1) >= POWERUPS[id].from || !!p?.tips?.[POWERUPS[id].lesson]); },
-  opens(p, what) { return (p?.unlocked || 1) >= OPENS[what] || !!p?.tips?.[what]; },
+  // Festivals also open while one is running, so a player who arrives
+  // mid-festival meets it at once instead of missing it.
+  opens(p, what) { return (p?.unlocked || 1) >= OPENS[what] || !!p?.tips?.[what] || (what === 'festivals' && !!Seasons.current()); },
 
   // A reward's powerups, made fit for this player: one they can't use yet
   // becomes one they can, or stardust before any is open. Changes `r` itself,

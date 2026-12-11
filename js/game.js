@@ -50,7 +50,9 @@ class Game {
     this.tokenMult = opts.tokenMult || 1;
     this.tokenOrbs = 0;
     this.tokenGreat = false;
-    this.tokensTotal = this.token ? this.placeTokens(opts.tokenCount || 4, opts.tokenGreat) : 0;
+    // A practice sky brings its own (tokenCount 0): they count too.
+    const own = this.board.cells().reduce((sum, [, , o]) => sum + (o.token || 0), 0);
+    this.tokensTotal = this.token ? own + this.placeTokens(opts.tokenCount ?? 4, opts.tokenGreat) : 0;
     this.freed = 0;
     this.stardust = 0;
     this.popped = 0;
@@ -898,7 +900,7 @@ class Game {
     Sound.win();
     Haptics.buzz([20, 40, 20, 40, 60]);
     Sky.excitement = 1.5;
-    this.showBanner(this.level.objective === 'rescue' ? 'All familiars freed!' : 'Sky cleared!', 2, this.theme.ui.accent);
+    this.showBanner(this.level.cheer || (this.level.objective === 'rescue' ? 'All familiars freed!' : 'Sky cleared!'), 2, this.theme.ui.accent);
     // Rescue levels: whatever is left tumbles down for bonus points.
     if (!this.board.isEmpty()) {
       const rest = this.board.cells().map(([r, c]) => [r, c]);
@@ -912,7 +914,8 @@ class Game {
   updateFrenzy(dt) {
     this.frenzyT += dt;
     const interval = this.frenzyFast ? 0.02 : Math.max(0.05, 0.16 - this.frenzyT * 0.02);
-    if (this.frenzyT > 1.0 && this.shots > 0) {
+    const cashIn = !this.level.practice; // practice: no casts to cash in, on to level 1
+    if (cashIn && this.frenzyT > 1.0 && this.shots > 0) {
       this.frenzyAcc = (this.frenzyAcc || 0) + dt;
       while (this.frenzyAcc >= interval && this.shots > 0) {
         this.frenzyAcc -= interval;
@@ -924,7 +927,7 @@ class Game {
         this.emitHud();
       }
     }
-    if (this.shots <= 0 && this.frenzyT > 1.6 && this.falls.length === 0 && !this.parts.some(p => p.type === 'shoot')) {
+    if ((this.shots <= 0 || !cashIn) && this.frenzyT > 1.6 && this.falls.length === 0 && !this.parts.some(p => p.type === 'shoot')) {
       this.phase = 'over';
       const ss = this.level.starScores;
       const stars = this.score >= ss[2] ? 3 : this.score >= ss[1] ? 2 : 1;

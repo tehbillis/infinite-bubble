@@ -77,3 +77,21 @@ test('the nudge points at the sigil nearest its next tier', () => {
   assert.equal(near.s.id, 'popped');
   assert.equal(near.pr.goal, 500);
 });
+
+test('a new tier’s stardust is owed until claimed, once, on its own sigil', () => {
+  const { Grimoire, Store, SIGILS, SIGIL_TIERS } = game();
+  const p = Store.newPlayer('Ada', 'leo');
+  const [a, b] = SIGILS;
+  const list = [{ sigil: a, tier: 1 }, { sigil: a, tier: 2 }, { sigil: b, tier: 1 }];
+  Grimoire.owe(p, list);
+  Grimoire.owe(p, list.slice(0, 1)); // owed once, however often it is noted
+  assert.equal(Grimoire.owed(p), SIGIL_TIERS[0].reward * 2 + SIGIL_TIERS[1].reward);
+  assert.equal(Grimoire.owed(p, a.id), SIGIL_TIERS[0].reward + SIGIL_TIERS[1].reward);
+  assert.equal(Grimoire.owed(p, list.slice(2)), SIGIL_TIERS[0].reward);
+  assert.equal(Grimoire.claim(p, a.id, 2), SIGIL_TIERS[1].reward);
+  assert.equal(Grimoire.claim(p, a.id, 2), 0, 'a tier is claimed once');
+  assert.equal(Grimoire.owes(p, a.id, 1), true);
+  assert.equal(Grimoire.owed(p), SIGIL_TIERS[0].reward * 2);
+  // Kept with the save.
+  assert.deepEqual([...Store.migrate({ ...JSON.parse(JSON.stringify(p)) }).sigilsOwed], [`${a.id}:1`, `${b.id}:1`]);
+});

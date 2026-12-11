@@ -167,6 +167,128 @@ test('a new powerup: its own window first, the level waits, and the gift flies t
   }
 });
 
+test('a new player practises first: popping, then golden orbs and festival treasures, with no level card, then level 1', async () => {
+  const { page, context, errors } = await openGame({ width: 393, height: 851, phone: true, unlocked: 1 });
+  try {
+    // Whatever the date: no festival greeting in the way.
+    await page.evaluate(() => { const f = Seasons.current(); if (f) { Store.festival(App.player, f).greeted = true; App.player.tips.festivals = true; } });
+    await page.click('.btn-play', { force: true });
+    await toScreen(page, 'gameScreen');
+    await page.waitForSelector('#modal .lesson-modal', { state: 'visible' });
+    const during = await page.evaluate(() => ({
+      mode: App.current.mode,
+      title: document.getElementById('modalTitle').textContent,
+      ok: document.querySelector('#modalActions .btn-primary').textContent,
+      sky: App.game.board.cells().map(([r, c, o]) => `${r},${c},${o.color}`),
+    }));
+    assert.equal(during.mode, 'practice');
+    assert.match(during.title, /Cast your first orb/);
+    assert.match(during.ok, /Let’s try it out!/);
+    assert.deepEqual(during.sky, ['0,0,0', '0,1,0', '0,2,0', '0,9,0', '0,10,0'], 'three of one colour at one end of the top row, two at the other');
+    // Each practice sky: read its lessons, then cast where the game's own hint points until the sky is clear.
+    const practise = async step => {
+      await page.waitForFunction(s => App.current.mode === 'practice' && App.current.step === s && !document.getElementById('modal').hidden, step);
+      const titles = [];
+      while (await page.evaluate(() => !document.getElementById('modal').hidden)) {
+        titles.push(await page.textContent('#modalTitle'));
+        await page.click('#modalActions .btn-primary');
+      }
+      await page.waitForFunction(() => App.game.phase === 'aim');
+      assert.equal(await page.evaluate(() => document.getElementById('introCard').hidden), true, `no level card on practice sky ${step}`);
+      for (let i = 0; i < 8 && !await page.evaluate(() => App.game.won); i++) {
+        await page.evaluate(() => { const g = App.game; g.findHint(); g.aim.angle = g.hint.angle; g.fire(); });
+        await page.waitForFunction(() => App.game.won || App.game.phase === 'aim');
+      }
+      assert.equal(await page.evaluate(() => App.game.won), true, `practice sky ${step} cleared`);
+      return titles;
+    };
+    assert.deepEqual(await practise(1), ['Cast your first orb']);
+    // The second: golden orbs, and a festival's treasures while one runs.
+    const second = await page.waitForFunction(() => App.current.step === 2 && App.game.board.cells().map(([, c, o]) => `${c}:${o.kind}${o.token ? '+' + o.token : ''}`).join(' ')).then(h => h.jsonValue());
+    const festival = await page.evaluate(() => !!Seasons.current());
+    assert.equal(second, festival ? '0:n 1:star 2:n 8:n+1 9:n+5 10:n' : '0:n 1:star 2:n 8:n 9:star 10:n', 'three at each end: a golden orb, and treasures or another golden orb');
+    assert.deepEqual(await practise(2), festival ? ['Golden orbs', 'Festival treasures'] : ['Golden orbs']);
+    await page.waitForFunction(() => App.current.mode === 'campaign', null, { timeout: 8000 });
+    await page.waitForSelector('#introCard', { state: 'visible' });
+    const after = await page.evaluate(() => ({ n: App.current.n, practice: App.player.practice, livesKept: App.player.lives === CONFIG.MAX_LIVES, wins: App.player.stats.wins, tokens: Object.values(App.player.festivals).reduce((sum, f) => sum + f.tokens, 0), lesson: !document.getElementById('modal').hidden }));
+    assert.deepEqual(after, { n: 1, practice: 2, livesKept: true, wins: 0, tokens: 0, lesson: false }, 'level 1 next, with its card and nothing else, and practice kept nothing');
+    assert.deepEqual(errors, [], 'script errors on the page');
+  } finally {
+    await context.close();
+  }
+});
+
+test('the back button goes back inside the game: a window closes, a screen goes home, a level pauses, and home leaves', async () => {
+  const { page, context, errors } = await openGame({ width: 393, height: 851, phone: true, unlocked: 25 });
+  try {
+    const closeAll = () => page.evaluate(() => { while (!document.getElementById('modal').hidden) closeModal(); });
+    const kept = () => page.evaluate(() => history.state?.back === 1);
+    const settled = want => page.waitForFunction(w => (history.state?.back === 1) === w && !Back.queued && !Back.leaving, want);
+    // Back as Android sends it: a step back through history.
+    const back = async () => { await page.evaluate(() => history.back()); await page.waitForTimeout(120); await settle(page); };
+    await toScreen(page, 'homeScreen');
+    // Nothing waiting to greet the player at home (the Grimoire's awakening, a festival, a lesson).
+    await page.evaluate(() => {
+      const p = App.player, fest = Seasons.current();
+      Grimoire.check(p);
+      if (fest) Store.festival(p, fest).greeted = true;
+      for (const l of LESSONS) p.tips[l.id] = true;
+      Store.save();
+      closeModal();
+      goHome();
+    });
+    await page.waitForTimeout(1700);
+    await closeAll();
+    await settled(false);
+
+    // A screen: back is home, and at home nothing more is kept, so back again leaves.
+    await page.click('#grimoireStrip');
+    await toScreen(page, 'grimoireScreen');
+    await settled(true);
+    await back();
+    assert.equal(await page.evaluate(() => App.screen), 'homeScreen', 'back from the Grimoire is home');
+    await settled(false);
+
+    // A window: back closes it. A window over it: back closes just that one.
+    await page.evaluate(() => moonTasksModal());
+    await settled(true);
+    await page.evaluate(() => openModal({ title: 'On top', body: 'A window over the Moon Tasks', over: true }));
+    await back();
+    assert.match(await page.textContent('#modalTitle'), /Moon Tasks/, 'back closes the window on top, and the one under it comes back');
+    await back();
+    assert.equal(await page.evaluate(() => document.getElementById('modal').hidden), true, 'back closes the last window');
+    await settled(false);
+    // Closed by its own button, a window leaves nothing behind for back to take.
+    await page.evaluate(() => moonTasksModal());
+    await settled(true);
+    await page.click('#modalActions .btn-primary');
+    await settled(false);
+
+    // A level: back pauses it, and back again resumes.
+    await page.evaluate(() => startCampaign(25));
+    await toScreen(page, 'gameScreen');
+    await closeAll();
+    await page.evaluate(() => App.game.dismissIntro());
+    await page.waitForFunction(() => App.game.phase === 'aim');
+    await settled(true);
+    await back();
+    assert.equal(await page.textContent('#modalTitle'), 'Paused', 'back in a level pauses it');
+    await back();
+    assert.deepEqual(await page.evaluate(() => [document.getElementById('modal').hidden, App.game.paused]), [true, false], 'back again resumes');
+    assert.equal(await kept(), true, 'still in the level: back has somewhere to go');
+
+    // A window that must be answered stays: the win screen.
+    await page.evaluate(() => onLevelEnd({ won: true, score: 900, stars: 2, stardust: 10, popped: 20, dropped: 4, maxDrop: 4, freed: 0, bestCombo: 0 }));
+    await page.waitForSelector('#modal .stat-card');
+    await back();
+    assert.equal(await page.textContent('#modalTitle'), 'Victory!', 'back leaves the win screen up');
+    assert.equal(await kept(), true);
+    assert.deepEqual(errors, [], 'script errors on the page');
+  } finally {
+    await context.close();
+  }
+});
+
 test('banking a powerup brings up the orb pictured in the next slot', async () => {
   const { page, context, errors } = await openGame({ width: 393, height: 851, phone: true });
   try {
@@ -231,6 +353,30 @@ test('the win screen: a sigil row opens the sigils to swipe through, a Moon Task
     await page.waitForSelector('#modal .sigil-row', { state: 'visible' });
     assert.equal(await page.textContent('#modalTitle'), 'Victory!');
     assert.ok(await page.isVisible('#modal .moon-row'), 'the finished Moon Task shows on the win screen');
+    // It plays out in turn: the stats are dealt face down and the rewards wait to zoom in, until a tap shows the rest at once.
+    const played = () => page.evaluate(() => ({
+      down: document.querySelectorAll('#modal .stat-card:not(.flipped)').length,
+      waiting: document.querySelectorAll('#modal .zoom-wait').length,
+      stats: [...document.querySelectorAll('#modal .stat b')].map(b => b.textContent.trim()),
+    }));
+    const dealt = await played();
+    assert.ok(dealt.down >= 3 && dealt.waiting >= 4, `stats face down and rewards waiting at first: ${JSON.stringify(dealt)}`);
+    await page.click('#modal .result-score');
+    await page.waitForTimeout(700); // the cards finish turning over
+    const shown = await played();
+    assert.deepEqual({ down: shown.down, waiting: shown.waiting }, { down: 0, waiting: 0 }, 'a tap turns every stat over and brings in every reward');
+    assert.deepEqual(shown.stats.slice(0, 2), ['26', '61'], 'the stats show their numbers in full');
+    const sizes = await page.$eval('#modal .stat', s => [s.querySelector('b span'), s.querySelector(':scope > span')].map(n => parseFloat(getComputedStyle(n).fontSize)));
+    assert.ok(sizes[0] > sizes[1] * 1.3, `a stat's number stands bigger than its label: ${sizes}`);
+    assert.deepEqual(await page.$$eval('#modalActions button', bs => bs.map(b => b.textContent.trim())), ['Replay', 'Level 26 ▶', 'Home'], 'a campaign win can be replayed');
+    const waiting = () => page.evaluate(() => ({
+      sigil: document.querySelector('#modal .sigil-row').classList.contains('claim'),
+      moon: document.querySelector('#modal .moon-row').classList.contains('claim'),
+      moonSays: document.querySelector('#modal .moon-row').lastElementChild.textContent,
+    }));
+    const before = await waiting();
+    assert.deepEqual([before.sigil, before.moon], [true, true], 'both rows stand out while something waits in them');
+    assert.match(before.moonSays, /^Claim \d+/, 'the Moon Task row says how much there is to claim');
 
     // Sigils: the first one's page, then a swipe to the next.
     await page.click('#modal .sigil-row');
@@ -248,9 +394,25 @@ test('the win screen: a sigil row opens the sigils to swipe through, a Moon Task
     await page.keyboard.press('ArrowLeft');
     assert.equal(await page.textContent('#modalTitle'), sigils.title, 'the left arrow key turns back');
 
-    // Close: the win screen again, its score counted up in full.
+    // Their stardust waits to be claimed on their pages: a claim makes the tier's tick.
+    const owedAtFirst = await page.evaluate(() => Grimoire.owed(App.player));
+    assert.ok(owedAtFirst > 0, 'the new tiers owe their stardust until claimed');
+    const dustBefore = await page.evaluate(() => App.player.stardust);
+    for (let k = 0; k < sigils.dots; k++) {
+      while (await page.$('#modalBody .st-claim')) await page.click('#modalBody .st-claim');
+      if (k < sigils.dots - 1) await page.keyboard.press('ArrowRight');
+    }
+    assert.equal(await page.evaluate(() => Grimoire.owed(App.player)), 0, 'every page claimed');
+    assert.equal(await page.evaluate(() => App.player.stardust) - dustBefore, owedAtFirst, 'claiming paid what was owed');
+
+    // Close: the win screen again, its score counted up in full, its stars and stats as they were: nothing plays again.
     await page.click('#modalActions .btn-primary');
     assert.equal(await page.textContent('#modalTitle'), 'Victory!');
+    const replaying = await page.evaluate(() => [...document.querySelectorAll('#modal .big-star, #modal .stat-card')].filter(n => n.getAnimations().length).map(n => n.className));
+    assert.deepEqual(replaying, [], 'back on the win screen, no star or stat card plays its entrance again');
+    assert.deepEqual((await played()).stats.slice(0, 2), ['26', '61'], 'the stats still show their numbers');
+    assert.equal((await waiting()).sigil, false, 'all claimed: the sigil row is a plain one now');
+    assert.equal(await page.textContent('#modal .sigil-row > :last-child'), 'Claimed ✓');
     assert.equal(await page.textContent('#modal .result-score'), '8,893');
     assert.ok(await page.isVisible('#modalActions >> text=Level 26'), 'the win screen keeps its buttons');
 
@@ -263,6 +425,9 @@ test('the win screen: a sigil row opens the sigils to swipe through, a Moon Task
     assert.match(await page.textContent('#modalTitle'), /Moon Tasks/, 'the window stays up after a claim');
     await page.click('#modalActions .btn-primary');
     assert.equal(await page.textContent('#modalTitle'), 'Victory!');
+    const after = await waiting();
+    assert.notEqual(after.moonSays, before.moonSays, 'the Moon Task row counts the claim');
+    if (!after.moon) assert.equal(after.moonSays, 'Claimed ✓');
 
     // And on to the next level, with nothing left waiting underneath.
     await page.click('#modalActions >> text=Level 26');

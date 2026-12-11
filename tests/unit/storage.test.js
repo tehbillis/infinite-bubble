@@ -4,10 +4,13 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { load } = require('../../tools/load');
 
-function game() {
+// date: the day the game thinks it is (as the address's ?date= sets it).
+// Mid-July has no festival running.
+function game(date = '2026-07-10') {
   const mem = new Map();
   const localStorage = { getItem: k => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => { mem.set(k, String(v)); } };
-  const { Store, CONFIG } = load(['util.js', 'storage.js'], { globals: { localStorage } });
+  const location = { search: `?date=${date}` };
+  const { Store, CONFIG } = load(['util.js', 'seasons.js', 'storage.js'], { globals: { localStorage, location, URLSearchParams } });
   return { Store, CONFIG, mem };
 }
 
@@ -95,12 +98,20 @@ test('a new player starts with no powerups, and they open one at a time', () => 
   assert.equal(at(17), 'bomb comet');
   assert.equal(at(31), 'bomb comet prism');
   assert.equal(at(47), 'bomb comet crystal prism');
-  for (const [what, from] of [['meter', 21], ['festivals', 64], ['forge', 67]]) {
+  for (const [what, from] of [['meter', 21], ['festivals', 24], ['forge', 67]]) {
     p.unlocked = from - 1;
     assert.equal(Store.opens(p, what), false, `${what} before level ${from}`);
     p.unlocked = from;
     assert.equal(Store.opens(p, what), true, `${what} from level ${from}`);
   }
+});
+
+test('festivals open for a new player while one is running, and only then', () => {
+  const yule = game('2026-12-10').Store, july = game('2026-07-10').Store;
+  assert.equal(yule.opens(yule.newPlayer('Ada', 'leo'), 'festivals'), true, 'Yule is on: open from level 1');
+  assert.equal(yule.opens(yule.newPlayer('Ada', 'leo'), 'forge'), false, 'nothing else opens early');
+  assert.equal(july.opens(july.newPlayer('Ada', 'leo'), 'festivals'), false, 'no festival: wait for level 24');
+  assert.equal(july.opens({ ...july.newPlayer('Ada', 'leo'), tips: { festivals: true } }, 'festivals'), true, 'met at Yule: stays open after it');
 });
 
 test('a powerup or feature already met stays open, even when its level has moved later', () => {

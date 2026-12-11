@@ -98,6 +98,30 @@ const Grimoire = {
 
   // Stardust for a list of new tiers.
   reward(list) { return list.reduce((n, x) => n + SIGIL_TIERS[x.tier - 1].reward, 0); },
+
+  // A tier's stardust waits to be claimed on its sigil's page: p.sigilsOwed
+  // holds the tiers not yet claimed, as "id:tier".
+  owe(p, list) {
+    p.sigilsOwed = [...new Set([...(p.sigilsOwed || []), ...list.map(x => `${x.sigil.id}:${x.tier}`)])];
+    Store.save();
+  },
+  owes(p, id, tier) { return (p.sigilsOwed || []).includes(`${id}:${tier}`); },
+  // The tiers still owed, as [{ sigil, tier }].
+  owing(p) {
+    return (p.sigilsOwed || []).map(k => { const [id, t] = k.split(':'); return { sigil: SIGILS.find(s => s.id === id), tier: Number(t) }; }).filter(x => x.sigil);
+  },
+  // Stardust still owed: on a list of new tiers, on one sigil (id), or on them all.
+  owed(p, of = null) {
+    const keys = (p.sigilsOwed || []).filter(k => !of || (Array.isArray(of) ? of.some(x => k === `${x.sigil.id}:${x.tier}`) : k.startsWith(`${of}:`)));
+    return keys.reduce((n, k) => n + SIGIL_TIERS[Number(k.split(':')[1]) - 1].reward, 0);
+  },
+  // Claim one tier's stardust: how much (0 if it was not owed). The caller pays it.
+  claim(p, id, tier) {
+    if (!this.owes(p, id, tier)) return 0;
+    p.sigilsOwed = p.sigilsOwed.filter(k => k !== `${id}:${tier}`);
+    Store.save();
+    return SIGIL_TIERS[tier - 1].reward;
+  },
 };
 
 if (typeof module !== 'undefined') module.exports = { Grimoire, SIGILS, SIGIL_TIERS, SIGIL_GROUPS };
