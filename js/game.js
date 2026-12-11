@@ -324,7 +324,7 @@ class Game {
     for (let i = 1; i < res.points.length; i++) total += Math.hypot(res.points[i].x - res.points[i - 1].x, res.points[i].y - res.points[i - 1].y);
     this.proj = {
       points: res.points, total, dist: 0, seg: 1,
-      x: this.shooterX, y: this.shooterY, kind, color: this.current.color,
+      x: this.shooterX, y: this.shooterY, kind, color: this.current.color, cursed: !this.loaded && !!this.current.cursed,
       cell: res.cell, hits: res.hits || [], trail: [], slips: res.slips || [], mirrors: res.mirrors || [], burnout: !!res.burnout,
     };
     if (this.loaded) {
@@ -430,7 +430,8 @@ class Game {
       poppedCount = this.popCells(popped, 0, true, originX, originY);
     } else {
       const [r, c] = p.cell;
-      const orb = this.prepOrb({ color: p.color, kind: p.kind === 'prism' ? 'prism' : 'n' });
+      // A cursed orb lands as a hex orb (unless it pops).
+      const orb = this.prepOrb({ color: p.color, kind: p.kind === 'prism' ? 'prism' : 'n', ...(p.cursed ? { hex: true } : {}) });
       orb.s = 1.25;
       board.set(r, c, orb);
       originX = board.x(r, c); originY = board.y(r) + off;
@@ -514,6 +515,11 @@ class Game {
     const droppedCount = this.dropCells(floating, poppedCount ? 0.12 + Math.min(poppedCount, 12) * POP_STAGGER : 0.05);
     board.trim();
 
+    // A cursed orb that stayed: a new hex orb in the sky.
+    if (p.cursed && p.cell && board.get(...p.cell)?.hex) {
+      this.burst(originX, originY, '#b45cff', 14, 160);
+      this.floatText(originX, originY - 30, 'A new hex orb!', '#d38cff', 15);
+    }
     // Touched a hex orb without popping anything: the next orb is cursed.
     if (contact && contact.hexed && !poppedCount) this.curse();
 
@@ -732,7 +738,8 @@ class Game {
   }
 
   // A hex orb was touched without a pop: the orb now in the launcher turns
-  // into a random colour (often not the one you wanted).
+  // into a random colour (often not the one you wanted), and it is cursed: it
+  // keeps its eye as it flies and lands as a new hex orb, unless it pops.
   curse() {
     const colors = [...this.presentColors()];
     const pool = colors.length ? colors : this.level.palette;
@@ -1944,6 +1951,7 @@ class Game {
       const ang = prev ? Math.atan2(p.y - prev.y, p.x - prev.x) : -Math.PI / 2;
       const key = Sprites.orbKey(p.kind === 'n' ? { kind: 'n', color: p.color } : { kind: p.kind });
       if (p.kind === 'comet') this.drawComet(p.x, p.y, ang, 1.15);
+      else if (p.cursed) this.drawEye({ kind: 'n', color: p.color, cursed: true }, p.x, p.y, 1, 1, ang + Math.PI / 2); // glaring where it flies
       else this.drawStretched(key, p.x, p.y, 1, ang, 1.2, 0.86);
     }
 
@@ -2056,7 +2064,7 @@ class Game {
     if (this.foresight > 0 && tr.cell) {
       const [r, c] = tr.cell;
       g.globalAlpha = 0.35 + 0.15 * Math.sin(this.t * 6);
-      this.drawOrb(kind === 'n' ? { kind: 'n', color: this.current.color } : { kind }, this.board.x(r, c), this.board.y(r) + off);
+      this.drawOrb(kind === 'n' ? { kind: 'n', color: this.current.color, hex: !!this.current.cursed } : { kind }, this.board.x(r, c), this.board.y(r) + off);
       g.globalAlpha = 1;
     }
   }

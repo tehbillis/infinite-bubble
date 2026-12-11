@@ -45,7 +45,7 @@ const LESSONS = [
   { id: 'veil', group: 'orbs', title: 'Veiled orbs', text: 'Smoke hides these orbs’ colours. Pop something right beside one to lift its veil.', at: (n, l) => skyHas(l, o => o.veil) },
   { id: 'shift', group: 'orbs', title: 'Shifting orbs', text: 'A shifting orb changes colour after every cast, to the one waiting in its little bubble. Catch it on the right one!', at: (n, l) => skyHas(l, o => o.shift) },
   { id: 'timer', group: 'orbs', title: 'Hourglass orbs', text: 'Stone spreads over an hourglass orb with every cast. Pop or drop it before its count runs out for +3 casts, or it turns to stone.', at: (n, l) => skyHas(l, o => o.timer) },
-  { id: 'hex', group: 'orbs', title: 'Hex orbs', text: 'An orb with a watching eye is cursed. Land beside it without popping anything and your next orb changes colour.', at: (n, l) => skyHas(l, o => o.hex) },
+  { id: 'hex', group: 'orbs', title: 'Hex orbs', text: 'An orb with a watching eye is a hex orb. Land beside it without popping anything and your next orb is cursed: it changes colour, and unless it pops, it lands as a new hex orb.', at: (n, l) => skyHas(l, o => o.hex) },
   { id: 'cauldron', group: 'orbs', kicker: 'New in the sky', title: 'Cauldrons', text: 'Every pop beside a cauldron fills it. After three it boils over and gives you a free Prism Orb.', at: (n, l) => skyHas(l, o => o.kind === 'cauldron') },
   { id: 'mirror', group: 'orbs', kicker: 'New in the sky', title: 'Lunar mirrors', text: 'Casts glance off silver mirrors. Use them to reach orbs you can’t hit straight on; the aim guide shows the bounce.', at: (n, l) => skyHas(l, o => o.kind === 'mirror') },
   { id: 'shade', group: 'orbs', kicker: 'New in the sky', title: 'Nightshade', text: 'Nightshade creeps into an orb beside it after every cast. Pop orbs right beside it to make it wither, before it takes over. Walled in, it flowers, and then blooms, seeding itself anywhere in the sky.', at: (n, l) => skyHas(l, o => o.kind === 'shade') },
@@ -778,23 +778,30 @@ const SCENES = {
     s.text('+3 casts', hx0, 40, span(t, P, P + 1.3), '#ffe9a0', 17);
   } },
 
-  hex: { len: 5.2, still: 2.1, draw(s, t) {
-    const land = hx(2, 1), [ex, ey] = hx(2, 0), B = 4.2, side = SIDE;
+  hex: { len: 7.6, still: 4.4, draw(s, t) {
+    // A cast lands beside the hex orb without a pop: the next orb is cursed.
+    // Cast, it keeps its eye, and where it lands it stays, a new hex orb.
+    const land = hx(2, 1), [ex, ey] = hx(2, 0), land2 = hx(4, 1), C = 3.1, B = 6.6, side = SIDE;
     s.grid([[orb(0), 0, 0], [orb(2), 1, 0], [orb(1, { hex: true }), 2, 0], [orb(3), 3, 0], [orb(0), 4, 0], [orb(2), 5, 0]], t);
     s.ring(ex, ey, span(t, 1.0, 1.6), '#d38cff', 16, 36, 3);
     s.launcher();
+    const gone = 1 - span(t, B - 0.3, B), out = 1 - span(t, B + 0.2, B + 0.6);
     s.cast(orb(0), [L0, land], t, 0.5, 0.9);
-    if (t >= 0.9 && t < B) s.put(orb(0), ...land, 1 - span(t, 3.9, 4.2));
-    const out = 1 - span(t, 4.4, 4.8);
+    if (t >= 0.9) s.put(orb(0), ...land, gone);
+    s.cast(orb(3, { cursed: true }), [L0, land2], t, C, C + 0.4);
+    if (t >= C + 0.4) s.put(orb(3, { hex: true }), ...land2, gone);
+    const toLauncher = (o, k) => s.put(o, U.lerp(side[0], STAGE.LX, k), U.lerp(side[1], STAGE.LY, k), U.lerp(0.62, 1, k));
     if (t < 0.5) s.hold(orb(0), grow(span(t, 0, 0.3)));
     if (t < 1.2) s.next(orb(2), grow(span(t, 0, 0.3)));
-    else if (t < 1.7) {
-      const k = smooth(span(t, 1.2, 1.5));
-      s.put(orb(2), U.lerp(side[0], STAGE.LX, k), U.lerp(side[1], STAGE.LY, k), U.lerp(0.62, 1, k));
-    } else s.hold(orb(3, { cursed: true }), 1, out);
-    if (t >= 1.5) s.next(orb(1), grow(span(t, 1.5, 1.8)), out);
+    else if (t < 1.7) toLauncher(orb(2), smooth(span(t, 1.2, 1.5)));
+    else if (t < C) s.hold(orb(3, { cursed: true }));
+    if (t >= 1.5 && t < C + 0.1) s.next(orb(1), grow(span(t, 1.5, 1.8)));
+    else if (t >= C + 0.1 && t < C + 0.5) toLauncher(orb(1), smooth(span(t, C + 0.1, C + 0.4)));
+    else if (t >= C + 0.5) s.hold(orb(1), 1, out);
     s.burst(STAGE.LX, STAGE.LY, span(t, 1.7, 2.2), '#d38cff');
     s.text('Cursed!', STAGE.LX, STAGE.LY - 42, span(t, 1.75, 2.95), '#d38cff', 16);
+    s.burst(...land2, span(t, C + 0.4, C + 0.9), '#d38cff');
+    s.text('A new hex orb!', Math.min(land2[0], STAGE.W - 74), land2[1] + 36, span(t, C + 0.5, C + 2.3), '#d38cff', 15);
   } },
 
   cauldron: { len: 6, still: 3.5, draw(s, t) {
