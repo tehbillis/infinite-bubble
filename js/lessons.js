@@ -26,16 +26,20 @@ const skyHas = (level, test) => !!level?.board?.count(test);
 // campaign level it belongs to, for players who were past it before lessons
 // came (they are counted as knowing it). power and gift: powerups given with
 // it. with: the id of the lesson it follows on the same level. ok: its
-// button, if not 'Lovely ✦'. Order matters: the first lesson due is the one
+// button, if not 'Lovely ✦'. sky: it is played on a little sky of its own
+// (Levels.lessonSky) just before the level it is due on, instead of in a
+// window on that level's card. Order matters: the first lesson due is the one
 // shown (a `with` lesson comes after its partner, and shows alone only if the
 // partner was met before it).
 const LESSONS = [
   { id: 'aim', group: 'basics', level: 1, title: 'Cast your first orb', text: 'Drag to aim, then let go to cast. When three or more orbs of a kind touch, they pop!', ok: 'Let’s try it out! ✦', at: n => n === 1 },
+  { id: 'combo', group: 'basics', with: 'aim', level: 1, title: 'Combos', text: `Pop or drop something with cast after cast and the combo climbs: ×2, ×3, up to ×${Scoring.COMBO_MAX}, on every point the cast scores. Miss once and it slips a step; miss twice in a row and it’s gone.`, at: n => n >= 1 },
   { id: 'swap', group: 'basics', level: 4, title: 'Change your mind?', text: 'Tap the little orb beside the launcher (or press Space) to swap it with the one you hold.', at: n => n >= 4 },
+  { id: 'stars', group: 'basics', with: 'swap', level: 4, title: 'Casts to spare', text: `Clear the sky before your casts run out. Every cast still in hand when you win pays ${Scoring.CAST_LEFT}, so the fewer you need, the more you score. Pass the marks on the score bar for ★★ and ★★★.`, at: n => n >= 4 },
 
   // Each powerup arrives with a couple to try, on the first level it is open.
   { id: 'bomb', group: 'powerups', power: 'bomb', gift: 2, title: 'A gift from the moon: the Moon Bomb', text: 'Tap it in the bar below to load it, then cast. It bursts every orb around where it lands, tombstones too. A powerup never uses up a cast.' },
-  { id: 'comet', group: 'powerups', power: 'comet', gift: 2, title: 'A shooting star: the Comet', text: 'It blazes through every orb in its path. It bounces off one wall, then burns out at the next.' },
+  { id: 'comet', group: 'powerups', power: 'comet', gift: 2, title: 'A shooting star: the Comet', text: 'It blazes through every orb in its path. It bounces off one wall, then burns out at the next. Every orb it takes scores as a drop, at ×2 or more.' },
   { id: 'prism', group: 'powerups', power: 'prism', gift: 2, title: 'A rainbow: the Prism Orb', text: 'It matches any colour it touches, even two colours at once.' },
   { id: 'ball', group: 'powerups', power: 'crystal', gift: 2, title: 'A seer’s gift: the Crystal Ball', text: 'For five casts you foresee your orb’s whole path, bounces and all, and the very spot where it lands.' },
 
@@ -53,28 +57,33 @@ const LESSONS = [
   { id: 'eclipse', group: 'orbs', kicker: 'New in the sky', title: 'Eclipse', text: 'Every few casts the sky goes dark and your aim guide shrinks. Pop or drop the glowing sun orb to bring back the light.', at: (n, l) => l.eclipseEvery > 0 },
 
   // The skies themselves, on the first level that has each.
-  { id: 'rescue', group: 'sky', title: 'Free the familiars', text: 'Familiars are trapped in the sky. Pop the orbs holding them up and they float free, home at last.', at: (n, l) => l.objective === 'rescue' },
+  { id: 'rescue', group: 'sky', sky: true, level: 14, title: 'Free the familiars', text: 'Familiars are trapped in the sky. Pop the orbs holding them up and they float free, home at last.', at: (n, l) => l.objective === 'rescue' },
   { id: 'reveal', group: 'sky', title: 'The sky goes on…', text: 'This sky is taller than it looks. Clear the lower orbs and what hides above drifts down.', at: (n, l) => l.layout === 'reveal' },
   { id: 'stones', group: 'sky', title: 'Tombstones', text: 'Tombstones can’t be matched. Pop the orbs holding them up and down they drop.', at: (n, l) => skyHas(l, o => o.kind === 'stone') },
   { id: 'descend', group: 'sky', title: 'The sky descends', text: 'Every few casts the whole sky creeps closer. Don’t let it reach the dotted line!', at: (n, l) => l.descendEvery > 0 },
 
   // The rest, at least three levels after the last new thing, with a few
-  // close pairs together: 1 aim, 4 swap, 8 Moon Bomb, 11 drop and golden
-  // orbs, 14 familiars, 17 Comet, 21 meter and Lucky Streak, 24 festivals
-  // (or the first visit home while one runs: its greeting stands in for this
-  // lesson), 27 tombstones, 31 Prism, 34 tall skies, 37 combos and skill
-  // shots, 41 crystal orbs, 47 Crystal Ball, 51 thorns, 58 descending sky,
-  // 61 veils, 67 Star Forge, then a special orb every ten levels.
+  // close pairs together: 1 aim and combos (a base of the game: the badge
+  // shows from the second cast), 4 swap and casts to spare, 8 Moon Bomb,
+  // 11 skill shots (a lesson sky after level 10, where the more advanced
+  // lessons begin) and drop and golden orbs, 14 familiars (a lesson sky),
+  // 17 Comet, 21 meter and Lucky Streak, 24 festivals (or the first visit
+  // home while one runs: its greeting stands in for this lesson), 27
+  // tombstones, 31 Prism, 34 tall skies, 41 crystal orbs, 47
+  // Crystal Ball, 51 thorns, 58 descending sky, 61 veils, then a special orb
+  // every ten levels. The Star Forge is open all along: its lesson, at home
+  // after level 15, shows the way there. The tutorial before level 1 teaches
+  // swap, casts to spare, drops, golden orbs and combos early.
   { id: 'meter', group: 'meter', level: OPENS.meter, title: 'The Cosmic Meter', text: 'Every orb you clear fills the glowing arc around the launcher. Fill it up and a powerup loads for free!', at: (n, l, p) => Store.opens(p, 'meter') },
   { id: 'drop', group: 'basics', level: 11, title: 'Let them fall', text: 'Orbs left hanging fall, and a fall is worth more than a pop: 30 points each, 40 when five or more fall together.', at: n => n >= 11 },
   { id: 'golden', group: 'basics', with: 'drop', level: 11, title: 'Golden orbs', text: 'An orb with a gold star is a lucky find: pop or drop it for 3 stardust.', at: n => n >= 11 },
-  { id: 'combo', group: 'basics', level: 37, title: 'Combos', text: 'Pop something with cast after cast and the combo climbs: each cast in a row scores a quarter more.', at: n => n >= 37 },
-  { id: 'skill', group: 'basics', with: 'combo', level: 37, title: 'Skill shots', text: 'Slip a cast through a gap narrower than an orb, into the space behind, for +150 points.', at: n => n >= 37 },
+  { id: 'skill', group: 'basics', sky: true, level: 11, title: 'Skill shots', text: `Slip a cast through a gap narrower than an orb, into the space behind: the cast scores double, +${Scoring.SKILL_BONUS}, and your combo holds even if nothing pops.`, at: n => n >= 11 },
   { id: 'streak', group: 'meter', with: 'meter', level: OPENS.meter, title: 'Lucky Streak', text: 'Win levels in a row and the next one starts with the Cosmic Meter charged: a quarter, then half, then nearly full. Lose one and the streak starts again.', at: (n, l, p) => Store.opens(p, 'meter') },
 
   // On the home screen, as each opens.
   { id: 'festivals', group: 'world', level: OPENS.festivals, open: p => Store.opens(p, 'festivals'), title: 'The Wheel of the Year', text: 'Through the year, festivals come to the sky. Their orbs carry little treasures: collect them to climb the festival track for stardust, powerups and a theme to keep.' },
-  { id: 'forge', group: 'world', level: OPENS.forge, open: p => Store.opens(p, 'forge'), title: 'The Star Forge is open', text: 'Forge skies of your own: pick the difficulty, the sky and the goal, then share its cosmic code with a friend. And every week the Weekly Sky is the same level for everyone: best score by Sunday wins.' },
+  // The Star Forge is open from the start; after level 15 this shows the way.
+  { id: 'forge', group: 'world', kicker: 'Something to find', level: 15, open: p => (p.unlocked || 1) > 15, title: 'Have you found the Star Forge?', text: 'Scroll down the home screen and tap the Star Forge. Cast a sky of your own and share its cosmic code with a friend, or play the Weekly Sky, the same for everyone.' },
   // A festival's treasures on orbs: in practice before level 1 while one runs,
   // or else on the first level played during a festival. No level: however
   // far along a player is, they haven't met these until they see them.
@@ -100,8 +109,13 @@ const Lessons = {
     Store.save();
   },
 
-  // The lesson for this level's intro card, if one is due.
-  due(p, n, level) { return LESSONS.find(l => !l.open && !p.tips[l.id] && l.at(n, level, p)) || null; },
+  // The lesson for this level's intro card, if one is due. In the campaign
+  // (n > 0) a lesson with a sky of its own was played there first; elsewhere
+  // (a Forge or Weekly Sky full of familiars, say) it shows in a window too.
+  due(p, n, level) { return LESSONS.find(l => !l.open && !(l.sky && n) && !p.tips[l.id] && l.at(n, level, p)) || null; },
+
+  // A lesson with a sky of its own, due before campaign level n is played.
+  skyDue(p, n, level) { return LESSONS.find(l => l.sky && !p.tips[l.id] && l.at(n, level, p)) || null; },
 
   // Every lesson for this level's intro card, in order: the one due, then any
   // that go with it.
@@ -347,6 +361,41 @@ const KIT = {
   // A tap: a ring opening where a finger touched.
   tap(x, y, k) { this.ring(x, y, k, '#ffffff', 6, 24, 2.5); },
 
+  // The engraved pointer (js/icons.js, as in the game's how-to-cast) with its
+  // tip at (x, y), pressing down as `down` goes to 1.
+  hand(x, y, down = 0, a = 1) {
+    if (a <= 0.01) return;
+    const g = this.ctx, ui = this.theme.ui, S = 30 / 24, lift = (1 - down) * 6;
+    const paths = this.handPaths ??= { body: new Path2D(Icons.HAND.body), lines: new Path2D(Icons.HAND.lines) };
+    g.save();
+    if (down > 0.01) { g.globalAlpha = a * down * 0.5; g.fillStyle = ui.foil; g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill(); }
+    g.globalAlpha = a;
+    g.translate(x + lift * 0.5, y + lift);
+    g.scale(S * (1 + (1 - down) * 0.06), S * (1 + (1 - down) * 0.06));
+    g.translate(-Icons.HAND.tip[0], -Icons.HAND.tip[1]);
+    g.lineJoin = 'round';
+    g.fillStyle = ui.card2; g.strokeStyle = ui.foil; g.lineWidth = 1.5;
+    g.fill(paths.body); g.stroke(paths.body);
+    g.lineWidth = 1; g.stroke(paths.lines);
+    g.restore();
+  },
+
+  // A caption in a dark pill, so it reads over anything.
+  pill(str, x, y, a = 1) {
+    if (a <= 0.01) return;
+    const g = this.ctx, ui = this.theme.ui;
+    g.save();
+    g.globalAlpha = a;
+    g.font = '800 10px Nunito, system-ui, sans-serif';
+    const w = g.measureText(str).width + 18;
+    rrect(g, x - w / 2, y - 9, w, 18, 9);
+    g.fillStyle = 'rgba(12,6,28,0.88)'; g.fill();
+    g.strokeStyle = ui.foil; g.lineWidth = 1.2; g.stroke();
+    g.fillStyle = ui.text; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(str, x, y + 0.5);
+    g.restore();
+  },
+
   // An orb squeezed as it slips through a gap: wider one way, narrower the other.
   squish(o, x, y, sx, sy) {
     const g = this.ctx;
@@ -412,6 +461,97 @@ const BOMB_SKY = [[0, 0, 3], [1, 0, 1], [2, 0, 0], [3, 0, 2], [4, 0, 1], [5, 0, 
     const [x, y] = hx(c, r), d = Math.hypot(x - BOMB_AT[0], y - BOMB_AT[1]);
     return { o: color === 'stone' ? { kind: 'stone', color: -1 } : orb(color), c, r, delay: d < 84 ? d / 320 : null };
   });
+
+// The Star Forge's lesson draws a little home screen (scrolled `scroll`
+// down) and the Star Forge's own, in the player's theme.
+const FORGE_SCROLL = 163, FORGE_TILE_Y = 259 - FORGE_SCROLL; // the tile's middle, once scrolled to
+function rrect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+const SERIF = '"IM Fell English SC", Georgia, serif', SANS = 'Nunito, system-ui, sans-serif';
+function panel(s, x, y, w, h, edge, fill = s.theme.ui.card) {
+  const g = s.ctx;
+  rrect(g, x, y, w, h, 6);
+  g.fillStyle = fill; g.fill();
+  g.strokeStyle = edge; g.lineWidth = 1.2; g.stroke();
+}
+function bars(s, x, y, widths) {
+  const g = s.ctx;
+  g.fillStyle = 'rgba(255,255,255,0.16)';
+  widths.forEach((w, i) => { rrect(g, x, y + i * 7, w, 3.5, 1.75); g.fill(); });
+}
+function words(s, str, x, y, size, color, font = SANS, weight = 800) {
+  const g = s.ctx;
+  g.font = `${weight} ${size}px ${font}`;
+  g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(str, x, y);
+}
+function forgeHome(s, scroll, lit, pressed) {
+  const g = s.ctx, ui = s.theme.ui, dim = 'rgba(255,255,255,0.22)';
+  g.save();
+  g.translate(0, -scroll);
+  words(s, 'Infinite Bubble', 130, 13, 14, ui.foil, SERIF, 400);
+  rrect(g, 12, 25, 236, 42, 6); g.fillStyle = ui.foil; g.fill();
+  rrect(g, 15.5, 28.5, 229, 35, 4); g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 1.2; g.stroke();
+  words(s, 'Play', 130, 41, 17, '#1b1208', SERIF, 400);
+  words(s, 'Level 16', 130, 56, 8, '#1b1208');
+  panel(s, 12, 74, 236, 36, ui.foil); bars(s, 22, 83, [110, 190, 150]);
+  panel(s, 12, 116, 114, 32, ui.accent); bars(s, 20, 125, [60, 80]);
+  panel(s, 134, 116, 114, 32, ui.seal); bars(s, 142, 125, [50, 70]);
+  panel(s, 12, 154, 236, 44, '#5d7fc4'); bars(s, 22, 163, [70, 150, 150, 150]);
+  panel(s, 12, 204, 236, 24, ui.accent2); bars(s, 22, 212, [90, 130]);
+  const tiles = [[['Star Map', '#5fb8c9'], ['Star Forge', ui.foil], ['Fortune', ui.accent2]], [['Apothecary', '#6fbf73'], ['Themes', '#d36fa0'], ['Settings', dim]]];
+  tiles.forEach((row, r) => row.forEach(([name, edge], c) => {
+    const x = 12 + c * 81, y = 234 + r * 56, cx = x + 37, forge = r === 0 && c === 1;
+    g.save();
+    if (forge && pressed > 0) { g.translate(cx, y + 25); g.scale(1 - 0.06 * pressed, 1 - 0.06 * pressed); g.translate(-cx, -y - 25); }
+    if (forge && lit) {
+      const k = 0.5 + 0.5 * Math.sin(s.t * 5);
+      g.save(); g.shadowColor = ui.foil; g.shadowBlur = 8 + 8 * k;
+      rrect(g, x, y, 74, 50, 6); g.strokeStyle = ui.foil; g.lineWidth = 2.5; g.stroke(); g.restore();
+    }
+    panel(s, x, y, 74, 50, edge, ui.card2);
+    g.beginPath(); g.arc(cx, y + 19, 10, 0, Math.PI * 2); g.strokeStyle = edge; g.lineWidth = 1.2; g.stroke();
+    if (forge) s.put(orb(3), cx, y + 19, 0.38);
+    words(s, name, cx, y + 41, 8, ui.text);
+    g.restore();
+  }));
+  g.restore();
+}
+function forgeScreen(s, pressed) {
+  const g = s.ctx, ui = s.theme.ui;
+  g.fillStyle = ui.bg; g.fillRect(0, 0, STAGE.W, STAGE.H);
+  panel(s, 6, 3, 248, 21, 'rgba(255,255,255,0.08)', ui.panel);
+  rrect(g, 11, 7, 38, 13, 4); g.strokeStyle = ui.foil; g.lineWidth = 1; g.stroke();
+  words(s, '← Home', 30, 13.5, 7, ui.foil);
+  words(s, 'Star Forge', 130, 14, 12, ui.foil, SERIF, 400);
+  ['Gentle', 'Mystic', 'Wicked', 'Nightmare'].forEach((name, i) => {
+    const x = 12 + (i % 2) * 122, y = 30 + Math.floor(i / 2) * 20;
+    panel(s, x, y, 114, 16, i === 1 ? ui.foil : 'rgba(255,255,255,0.08)', ui.card2);
+    words(s, name, x + 57, y + 8.5, 8, ui.text);
+  });
+  panel(s, 12, 74, 62, 46, 'rgba(255,255,255,0.25)', '#07051a');
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 7 - (r & 1); c++) {
+    g.beginPath(); g.arc(19 + c * 8 + (r & 1) * 4, 81 + r * 7, 3.3, 0, Math.PI * 2);
+    g.fillStyle = s.theme.orbs[(c * 3 + r * 5) % 4].fill; g.fill();
+  }
+  g.textAlign = 'left';
+  g.font = `800 8.5px ${SANS}`; g.fillStyle = ui.text; g.fillText('Free 5 familiars', 84, 82);
+  g.font = `700 7.5px ${SANS}`; g.fillStyle = ui.muted;
+  g.fillText('18 casts · 4 colours', 84, 95); g.fillText('Still sky', 84, 106);
+  g.save();
+  g.translate(130, 139); g.scale(1 - 0.05 * pressed, 1 - 0.05 * pressed); g.translate(-130, -139);
+  rrect(g, 12, 128, 236, 22, 6); g.fillStyle = ui.foil; g.fill();
+  rrect(g, 14.5, 130.5, 231, 17, 4); g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 1; g.stroke();
+  words(s, 'Cast the sky ✦', 130, 139.5, 10, '#1b1208');
+  g.restore();
+}
 
 const SCENES = {
   aim: { len: 4.2, still: 1.95, draw(s, t) {
@@ -561,6 +701,37 @@ const SCENES = {
     s.hold(orb(1));
   } },
 
+  // A won sky: the casts still in hand fire off for 100 each, and the score
+  // bar fills past its two star marks.
+  stars: { len: 5.2, still: 2.9, draw(s, t) {
+    const g = s.ctx, N = 5, at = i => 0.9 + i * 0.42, fired = Array.from({ length: N }, (_, i) => t >= at(i)).filter(Boolean).length;
+    const spots = [[66, 76], [196, 82], [114, 62], [162, 100], [84, 104]];
+    const x0 = 46, x1 = 214, y = 24, fill = 0.4 + 0.12 * fired - (t > 4.6 ? 0.12 * N * smooth(span(t, 4.6, 5.1)) : 0);
+    g.save();
+    g.fillStyle = 'rgba(255,255,255,0.14)';
+    g.fillRect(x0, y - 4, x1 - x0, 8);
+    g.fillStyle = s.theme.ui.foil;
+    g.fillRect(x0, y - 4, (x1 - x0) * Math.min(1, fill), 8);
+    for (const [k, mark] of [[0.75, 2], [1, 3]]) s.label('★'.repeat(mark), x0 + (x1 - x0) * k, y + 14, fill >= k - 0.001 ? '#ffd34d' : 'rgba(255,255,255,0.4)', 11);
+    g.restore();
+    s.launcher();
+    s.hold(orb(2), 1, 1 - span(t, 0.8, 0.9) + span(t, 4.8, 5.1));
+    // The casts left, in their badge.
+    const bx = STAGE.LX + 64, by = STAGE.LY + 4;
+    g.save();
+    g.fillStyle = 'rgba(10,4,30,0.6)'; g.strokeStyle = 'rgba(255,255,255,0.28)'; g.lineWidth = 1.5;
+    g.beginPath(); g.arc(bx, by, 15, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.restore();
+    s.label(String(t > 4.8 ? N : N - fired), bx, by + 1, '#ffffff', 15);
+    s.label('Casts to spare', 130, 120, s.theme.ui.foil, 13, span(t, 0.5, 0.8) * (1 - span(t, 4.4, 4.8)));
+    spots.forEach(([x, yy], i) => {
+      const k = span(t, at(i), at(i) + 0.3);
+      if (k > 0 && k < 1) s.put(orb(i % 4), U.lerp(STAGE.LX, x, k), U.lerp(STAGE.LY, yy, k), 0.5);
+      s.burst(x, yy, span(t, at(i) + 0.3, at(i) + 0.75), '#ffd34d');
+      s.text(`+${Scoring.CAST_LEFT}`, x, yy, span(t, at(i) + 0.3, at(i) + 1.4), s.theme.ui.foil, 13);
+    });
+  } },
+
   combo: { len: 4.6, still: 1.75, draw(s, t) {
     const casts = [[0.3, 0.6], [1.2, 1.5], [2.1, 2.4]], pops = casts.map(([, b]) => b + 0.05), B = 3.6;
     s.grid(trioSky(pops, B), t);
@@ -571,8 +742,8 @@ const SCENES = {
       if (t >= b && t < pops[i]) s.put(o, ...land);
       if (t >= pops[i] && t < B) s.burst(...land, (t - pops[i]) / 0.45, s.orbColor(o));
       if (t >= (i ? casts[i - 1][1] : 0) && t < a) s.hold(o, i ? grow(span(t, casts[i - 1][1], casts[i - 1][1] + 0.3)) : 1);
-      s.text(['+30', '+38', '+45'][i], land[0], land[1] - 30, span(t, pops[i], pops[i] + 1.1), '#ffffff', 14);
-      if (i) s.text(`Combo ×${i + 1}`, 130, 96, span(t, pops[i], pops[i] + 1.0), s.theme.ui.accent, 17);
+      s.text(['+30', '+60', '+90'][i], land[0], land[1] - 30, span(t, pops[i], pops[i] + 1.1), '#ffffff', 14);
+      if (i) s.text(`×${i + 1} combo`, 130, 96, span(t, pops[i], pops[i] + 1.0), s.theme.ui.accent, 17);
     });
     if (t >= B) s.hold(orb(0), grow(span(t, B, B + 0.4)));
   } },
@@ -594,8 +765,8 @@ const SCENES = {
     }
     if (t >= 1.05 && t < P) s.put(orb(1), ...land);
     if (t >= P) s.burst(...land, (t - P) / 0.45, s.orbColor(orb(1)));
-    s.text('Skill shot!', 130, 54, span(t, P, P + 1.3), '#9ff3ff', 18);
-    s.text('+150', 130, 118, span(t, P + 0.25, P + 1.4), '#9ff3ff', 14);
+    s.text('Skill shot! ×2', 130, 54, span(t, P, P + 1.3), '#9ff3ff', 18);
+    s.text('+210', 130, 118, span(t, P + 0.25, P + 1.4), '#9ff3ff', 14);
   } },
 
   bomb: { len: 4.4, still: 1.0, draw(s, t) {
@@ -941,27 +1112,59 @@ const SCENES = {
     s.text(`+6 ${s.token.glyph}`, STAGE.W - 30, 54, span(t, P + 1.1, P + 2.2), s.token.color, 15);
   } },
 
-  forge: { len: 5.4, still: 3.0, draw(s, t) {
-    const cells = [[2, 0], [3, 0], [1, 1], [2, 1], [3, 1], [1, 2], [2, 2], [3, 2], [4, 2], [1, 3], [2, 3], [3, 3]];
-    const out = span(t, 4.4, 4.9), g = s.ctx;
-    cells.forEach(([c, r], i) => {
-      const [x, y] = hx(c, r), at = 0.2 + i * 0.12, o = orb((i * 7 + r) % 4);
-      s.put(o, x, y - 8, grow(span(t, at, at + 0.35)) * (1 - out), 1 - out);
-      g.save(); g.fillStyle = s.theme.ui.foil; g.globalAlpha = 1 - span(t, at, at + 0.5);
-      if (t >= at) s.sparkle(x + 12, y - 20, 5);
-      g.restore();
-    });
-    // Once it is whole, a twinkle runs across it.
+  // The way to the Star Forge, played out on a little phone screen: home
+  // scrolls down to its tile, a tap opens it, a tap on "Cast the sky", and a
+  // sky of the player's own builds itself. The still: the tap on the tile.
+  forge: { len: 8.6, still: 2.3, draw(s, t) {
+    const g = s.ctx;
+    const scroll = smooth(span(t, 0.7, 1.75)) * FORGE_SCROLL;
+    const slide = smooth(span(t, 2.55, 2.95)), into = smooth(span(t, 3.75, 4.2));
+    const shown = span(t, 0, 0.35) * (1 - span(t, 8.0, 8.5));
+    const press = (a, b) => span(t, a, a + 0.08) - span(t, b, b + 0.08);
     g.save();
-    g.fillStyle = '#fff3c4';
-    cells.forEach(([c, r], i) => {
-      const [x, y] = hx(c, r), k = span(t, 2.0 + (c + r) * 0.09, 2.5 + (c + r) * 0.09);
-      if (k <= 0 || k >= 1) return;
-      g.globalAlpha = Math.sin(k * Math.PI) * (1 - out);
-      s.sparkle(x - 7 + (i % 3) * 4, y - 15, 3 + 4 * Math.sin(k * Math.PI));
-    });
+    g.globalAlpha = shown;
+    if (slide < 1) {
+      g.save();
+      g.translate(-70 * slide, 0);
+      forgeHome(s, scroll, t >= 1.75 ? 1 : 0, press(2.12, 2.38));
+      g.restore();
+    }
+    if (slide > 0 && into < 1) {
+      g.save();
+      g.globalAlpha = shown * (1 - into);
+      g.translate(STAGE.W * (1 - slide), 0);
+      g.translate(130, 139); g.scale(1 + into * 0.35, 1 + into * 0.35); g.translate(-130, -139);
+      forgeScreen(s, press(3.42, 3.66));
+      g.restore();
+    }
+    // The sky it casts.
+    if (into > 0) {
+      const t0 = 3.95, cells = [[1, 0], [2, 0], [3, 0], [4, 0], [0, 1], [1, 1], [2, 1], [3, 1], [4, 1]];
+      cells.forEach(([c, r], i) => {
+        const [x, y] = hx(c, r), at = t0 + 0.15 + i * 0.1;
+        s.put(orb((i * 7 + r) % 4), x, y, grow(span(t, at, at + 0.35)));
+        if (t >= at && t < at + 0.5) { g.save(); g.fillStyle = s.theme.ui.foil; g.globalAlpha = shown * (1 - span(t, at, at + 0.5)); s.sparkle(x + 12, y - 16, 5); g.restore(); }
+      });
+      g.save(); g.globalAlpha = shown * into; s.launcher(); g.restore();
+      s.hold(orb(2), grow(span(t, t0 + 1.2, t0 + 1.6)), shown);
+      s.label('✦ a sky of your own ✦', 130, 96, s.theme.ui.foil, 13, span(t, t0 + 1.3, t0 + 1.7) * shown);
+    }
+    // The finger: a drag up the page, then a tap on the tile and one on the button.
+    const at = U.clamp(t, 0, 3.9);
+    const TX = 154, TY = FORGE_TILE_Y - 8, BX = 196, BY = 139; // the taps: the tile's right, clear of its name; the button's end
+    const path = [[0.3, 232, 140, 0], [0.62, 232, 140, 1], [1.7, 232, 58, 1], [1.82, 232, 58, 0], [2.08, TX, TY, 0],
+      [2.14, TX, TY, 1], [2.4, TX, TY, 0], [2.95, TX, TY + 12, 0], [3.36, BX, BY, 0], [3.44, BX, BY, 1], [3.7, BX, BY, 0]];
+    let i = path.findIndex(k => k[0] > at);
+    if (i < 0) i = path.length - 1;
+    const a = path[Math.max(0, i - 1)], b = path[i], k = b[0] > a[0] ? smooth(U.clamp((at - a[0]) / (b[0] - a[0]), 0, 1)) : 1;
+    // What to do, in a word or two, under the finger.
+    s.pill('Scroll down the home screen', 118, 160, span(t, 0.4, 0.6) * (1 - span(t, 1.8, 1.95)) * shown);
+    s.pill('Tap the Star Forge', 130, 160, span(t, 1.95, 2.1) * (1 - span(t, 2.6, 2.75)) * shown);
+    s.pill('Cast your sky', 130, 161, span(t, 2.95, 3.1) * (1 - span(t, 3.75, 3.9)) * shown);
+    s.tap(TX, TY, span(t, 2.16, 2.6));
+    s.tap(BX, BY, span(t, 3.46, 3.9));
+    s.hand(U.lerp(a[1], b[1], k), U.lerp(a[2], b[2], k), U.lerp(a[3], b[3], k), span(t, 0.25, 0.45) * (1 - span(t, 3.75, 4.0)) * shown);
     g.restore();
-    s.label('✦ a sky of your own ✦', 130, 156, s.theme.ui.foil, 13, span(t, 2.2, 2.6) * (1 - out));
   } },
 };
 

@@ -140,6 +140,16 @@ const Levels = {
     const pass = n < 10 ? 0.95
       : boss ? U.lerp(0.5, 0.25, settle)
       : U.lerp(U.lerp(0.9, 0.65, settle), U.lerp(0.75, 0.4, settle), (pos - 1) / 8);
+    // People need far fewer casts than the bot. In the tuning data to
+    // 2026-12-11 (800 first tries, 24 players) 96% of first tries were won
+    // outright, and players used about half their casts on levels 1-20 and
+    // a third from level 60, where the bot plays special orbs badly. So the
+    // bot's casts are scaled down: not at all in the first constellation,
+    // which was on target (92% won against 92%), then to half by level 60.
+    // That stops short of the cut the data points to (about 0.45 from level
+    // 50): past level 50 the data comes from a few strong players, and with
+    // casts to spare nobody used their powerups.
+    const castScale = n <= CONSTELLATION ? 1 : U.lerp(0.9, 0.5, U.clamp((n - 11) / 49, 0, 1));
     // Special orbs: a new kind is in every level of the constellation it
     // arrives with. Its first level has it alone, not even tombstones (its
     // lesson shows there); the other nine may have one older kind with it.
@@ -158,7 +168,7 @@ const Levels = {
     const signLabel = cycle > 1 ? `${sign.name} ${U.roman(cycle)}` : sign.name;
     return {
       seed: U.hash('campaign-' + n),
-      heat, layout, objective, descend, boss, pass,
+      heat, layout, objective, descend, boss, pass, castScale,
       stones: n >= INTRO.stones && !first, obstacles,
       pattern: boss && layout === 'static' ? U.pick(rng, BOSS_PATTERNS) : null,
       title: boss ? `Full Moon in ${sign.name}` : `${signLabel} · ${pos}`,
@@ -198,28 +208,81 @@ const Levels = {
     return s;
   },
 
-  // The practice skies before a new player's first level (see startPractice
-  // in js/ui.js), with casts to spare. 1: three orbs of one colour at one end
-  // of the top row and two at the other. A cast beside the two makes three
-  // and pops them; beside the three, four. 2: three at each end, a golden orb
-  // in the middle of one; the other three carry a festival's treasures while
-  // one runs (great: what a great one is worth), or another golden orb.
-  // n: 1, so the game shows how to cast, as it does on level 1.
+  // The tutorial: tiny skies before a new player's first level, one idea
+  // each, with casts to spare (see startPractice in js/ui.js, which puts each
+  // one's lessons up first). `queue` deals the first orbs, so each plays out
+  // as planned; after it, orbs come as in any level.
+  // 1 First casts: three orbs of one colour at one end of the top row and two
+  //   at the other. A cast beside the two makes three and pops them.
+  // 2 Swap: a pair of each of two colours. The orb held matches one pair and
+  //   the one waiting the other, which glows until it's tapped.
+  // 3 Let them fall: two orbs hang from the top and hold up a cluster, a
+  //   golden orb in it; a festival's treasures too while one runs (great:
+  //   what a great one is worth). Popping the two drops the lot.
+  // 4 Combos: four pairs, and an orb for each in turn: ×1, ×2, ×3, ×4.
+  // 5 Casts to spare: two pairs and eight casts. Those left pay at the win.
+  // n: 1 on the first, so the game shows how to cast, as it does on level 1;
+  // 3 after it, for quick hints.
+  TUTORIAL: [
+    { title: 'First casts', cheer: 'You’ve got it!', shots: 10 },
+    { title: 'Change your mind', cheer: 'Nicely done!', shots: 6, queue: [1, 0], teachSwap: true },
+    { title: 'Let them fall', cheer: 'What a drop!', shots: 6, queue: [0, 0, 0] },
+    { title: 'Combos', cheer: 'Combo ×4!', shots: 10, queue: [0, 1, 2, 3] },
+    { title: 'Casts to spare', cheer: 'Ready for the stars!', shots: 8, queue: [0, 1], cashIn: true, starScores: [0, 500, 650] },
+  ],
+
+  // Lesson skies: a lesson with a sky of its own (`sky` in js/lessons.js) is
+  // played there just before the campaign level it is due on (see
+  // startLessonSky in js/ui.js). After level 10 come the more advanced ones.
+  // skill: two orbs at the top hold everything up, and a staircase of orbs
+  //   seals them off but for one gap narrower than an orb. Threading it (a
+  //   bank off the right wall) pops the two and brings the whole sky down.
+  //   skillAssist: the aim snaps onto the line through the gap (js/game.js).
+  // rescue: two familiars, one hanging under an orb from a pair, one right
+  //   under a pair; an orb for each pair in turn.
+  LESSON_SKIES: {
+    skill: { title: 'Through the gap', cheer: 'Threaded!', shots: 6, queue: [0, 0, 0, 0, 0, 0], skillAssist: true,
+      cells: [[0, 1, 0], [0, 2, 0], [1, 0, 1], [2, 0, 1], [1, 2, 1], [3, 0, 2], [3, 1, 3], ...[3, 4, 5, 6, 7, 8, 9, 10].map((c, i) => [2, c, i % 2 ? 2 : 3])] },
+    rescue: { title: 'Free the familiars', cheer: 'Home at last!', shots: 6, queue: [0, 1], objective: 'rescue',
+      cells: [[0, 1, 0], [0, 2, 0], [1, 1, 2], [2, 1, -1, { kind: 'spirit' }], [0, 8, 1], [0, 9, 1], [1, 8, -1, { kind: 'spirit' }]] },
+  },
+
+  lessonSky(id) {
+    const sky = this.LESSON_SKIES[id], board = new Board(0);
+    for (const [r, c, color, more] of sky.cells) board.set(r, c, { color, kind: 'n', ...more });
+    return this.practiceLevel(board, { ...sky, n: 3 });
+  },
+
+  // A practice sky's level: no calibration, casts to spare, nothing kept.
+  practiceLevel(board, sky) {
+    const palette = [...new Set(board.cells().map(([, , o]) => o.color).filter(k => k >= 0))].sort((a, b) => a - b);
+    return {
+      practice: true, n: sky.n, title: sky.title, cheer: sky.cheer,
+      layout: 'static', objective: sky.objective || 'clear', board, palette, spirits: board.count(o => o.kind === 'spirit'), count: board.count(),
+      shots: sky.shots, starScores: sky.starScores || [0, 35, 70], descendEvery: 0, eclipseEvery: 0, helpfulness: 1,
+      queue: sky.queue || [], teachSwap: !!sky.teachSwap, cashIn: !!sky.cashIn, skillAssist: !!sky.skillAssist,
+    };
+  },
+
   practice(step = 1, { great = 0 } = {}) {
     const board = new Board(0);
-    const put = (c, more) => board.set(0, c, { color: 0, kind: 'n', ...more });
+    const put = (r, c, color, more) => board.set(r, c, { color, kind: 'n', ...more });
     const R = GRID.COLS - 1;
+    const sky = this.TUTORIAL[step - 1];
     if (step === 1) {
-      for (const c of [0, 1, 2, R - 1, R]) put(c);
+      for (const c of [0, 1, 2, R - 1, R]) put(0, c, 0);
+    } else if (step === 2 || step === 5) {
+      put(0, 0, 0); put(0, 1, 0); put(0, R - 1, 1); put(0, R, 1);
+    } else if (step === 3) {
+      put(0, 3, 0); put(1, 3, 0); // the two it all hangs from
+      // (Not colour 1: in the default theme it's the gold one, and the golden orb wouldn't stand out.)
+      const cluster = [[1, 4, 3], [1, 5, 2], [1, 6, 3], [2, 5, 2], [2, 6, 3, { kind: 'star' }], [2, 7, 2], [3, 5, 3], [3, 6, 2]];
+      for (const [r, c, color, more] of cluster) put(r, c, color, more);
+      if (great) { board.get(1, 6).token = 1; board.get(3, 6).token = great; }
     } else {
-      put(0); put(1, { kind: 'star' }); put(2);
-      put(R - 2, great ? { token: 1 } : {}); put(R - 1, great ? { token: great } : { kind: 'star' }); put(R);
+      [[0, 1], [3, 4], [6, 7], [9, 10]].forEach(([a, b], k) => { put(0, a, k); put(0, b, k); });
     }
-    return {
-      practice: true, n: 1, title: step === 1 ? 'First casts' : 'Lucky finds', cheer: step === 1 ? 'You’ve got it!' : 'Lucky you!',
-      layout: 'static', objective: 'clear', board, palette: [0], spirits: 0, count: board.count(),
-      shots: 10, starScores: [0, 35, 70], descendEvery: 0, eclipseEvery: 0, helpfulness: 1,
-    };
+    return this.practiceLevel(board, { ...sky, n: step === 1 ? 1 : 3 });
   },
 
   // Build the actual board from parameters.
@@ -359,7 +422,7 @@ const Levels = {
   // Let a "typical player" bot play the level, then set the casts allowed and
   // the star thresholds from its result. Keeps difficulty consistent across
   // every random layout instead of guessing from the orb count.
-  key(level) { return `${level.seed}|${level.layout}|${level.objective}|${level.descend ? 1 : 0}|${level.count}${level.pass ? '|p' + Math.round(level.pass * 100) : ''}${level.obstacles && Object.keys(level.obstacles).length ? '|' + Object.entries(level.obstacles).map(([k, v]) => k + v).join('') : ''}`; },
+  key(level) { return `${level.seed}|${level.layout}|${level.objective}|${level.descend ? 1 : 0}|${level.count}${level.pass ? '|p' + Math.round(level.pass * 100) : ''}${level.castScale && level.castScale !== 1 ? '|c' + Math.round(level.castScale * 100) : ''}${level.obstacles && Object.keys(level.obstacles).length ? '|' + Object.entries(level.obstacles).map(([k, v]) => k + v).join('') : ''}`; },
 
   // Quick guess used for previews before the bot has played the level.
   estimate(level, h) {
@@ -373,8 +436,9 @@ const Levels = {
   // Casts are set to hit the level's target pass rate (level.pass): a
   // typical-player bot plays it RUNS times with no cast limit, and the casts
   // allowed are where that share of its games would have been won. Bots rank
-  // levels well but don't predict people exactly, so the targets are the
-  // dial; real pass rates (tuning data) can move them. A level is re-rolled
+  // levels well but don't predict people exactly: on campaign levels the
+  // casts are then scaled (level.castScale) to what people really used in
+  // the tuning data, and the targets stay the dial. A level is re-rolled
   // if a strong player can't win it at all, or can win it in a cast or two.
   // Stars come from the typical player's median game.
   calibrate(level, h) {
@@ -426,13 +490,22 @@ const Levels = {
     }
     // A safety net only: the targets set the difficulty, not the board's size.
     const lo = level.layout === 'reveal' ? 8 : level.objective === 'rescue' ? 7 : 5;
-    const bound = v => U.clamp(v, Math.max(3, level.count / lo), cap);
+    const bound = (v, scale = 1) => U.clamp(v * scale, Math.max(3, (level.count * scale) / lo), cap);
     used = bound(used);
-    level.shots = Math.min(99, Math.max(8, Math.ceil(bound(budget))));
+    // People need fewer casts than the bot (castScale, from the tuning data):
+    // the casts allowed and their safety net are scaled to people, and so are
+    // the casts the star scores expect to be used.
+    const scale = level.castScale || 1;
+    level.shots = Math.min(99, Math.max(8, Math.ceil(bound(budget, scale))));
     level.botUsed = Math.round(used);
+    const expected = used * scale;
     // Score = play points + 100 per unused cast + 10 per orb left on rescue levels.
-    const s2 = base * 0.9 + left * 8 + 100 * Math.max(0, level.shots - used * 1.15);
-    const s3 = base * 1.1 + left * 10 + 100 * Math.max(0, level.shots - used * 0.85);
+    // ★★★ asks for 1.3× the median game's play points: whole-number combos
+    // (×2 to ×5) spread good players' scores further from the median than the
+    // old quarter steps did, and 1.3 keeps a strong player's share of ★★★
+    // where it was (24% in tools' bot games on levels 12 to 200).
+    const s2 = base * 0.9 + left * 8 + Scoring.CAST_LEFT * Math.max(0, level.shots - expected * 1.15);
+    const s3 = base * 1.3 + left * 10 + Scoring.CAST_LEFT * Math.max(0, level.shots - expected * 0.85);
     level.starScores = [0, Math.round(s2 / 10) * 10, Math.round(Math.max(s3, s2 * 1.2) / 10) * 10];
     const { shots, botUsed, starScores, descendEvery, botWon, quick } = level;
     this.calibrated.set(key, { shots, botUsed, starScores, descendEvery, botWon, quick });

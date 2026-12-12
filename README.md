@@ -115,26 +115,26 @@ Installed copies update themselves: when a new version is live, a "New version r
 
 ## <img src=".github/media/icons/great.svg" height="26" alt=""> Everything in it
 
-- **A gentle pace.** Things arrive one at a time, each in a window of its own before the level card, with a ribbon saying what kind of thing is new and a little looping picture drawn by the game's own orb code (js/lessons.js). How to Play shows only what a player has met so far:
+- **The tutorial.** Before level 1, a new player plays five tiny skies, one idea each, with its lesson first: casting and popping; swapping the next orb (it glows until tapped); a cluster that falls when the two orbs holding it up pop, a golden orb in it (and a festival's treasures while one runs); a combo climbing ×1 to ×4; and casts to spare, which pay at the win. Each sky deals its own orbs, so it plays out as planned. No lives, nothing kept. Any lesson window, or the pause menu, can skip the rest, and How to Play can run it again.
+- **A gentle pace.** Things arrive one at a time, each in a window of its own before the level card, with a ribbon saying what kind of thing is new and a little looping picture drawn by the game's own orb code (js/lessons.js). How to Play shows only what a player has met so far, and a card of what everything scores. Lessons the tutorial taught don't come again; for a player who skipped it, they come on these levels. Two things are played rather than read: **lesson skies**, small skies of their own like the tutorial's, played just before the level they belong to (skill shots after level 10, where the more advanced lessons begin, and familiars just before the first level that has them). Win one, or skip it from its window or the pause menu, and the level follows; leave partway and it comes again next time. Outside the campaign (a Star Forge or Weekly Sky with familiars) the familiar lesson shows in a window instead.
 
   | Level | What arrives |
   | --- | --- |
-  | 1 | Casting |
-  | 4 | Swapping the next orb |
+  | 1 | Casting, and combos |
+  | 4 | Swapping the next orb, and casts to spare |
   | 8 | <img src=".github/media/icons/bomb.svg" height="20" alt=""> Moon Bomb |
-  | 11 | Falling orbs, and golden orbs |
-  | 14 | Familiars to free |
+  | 11 | Skill shots (a lesson sky before the level), then falling orbs and golden orbs |
+  | 14 | Familiars to free (a lesson sky before the level) |
+  | 16 | The Star Forge and the Weekly Sky, open from the start: once level 15 is won, a lesson on the home screen shows the way there (scroll down, tap the Star Forge, cast the sky) |
   | 17 | <img src=".github/media/icons/comet.svg" height="20" alt=""> Comet |
   | 21 | The Cosmic Meter, and the Lucky Streak that charges it |
   | 27 | Tombstones |
   | 31 | <img src=".github/media/icons/prism.svg" height="20" alt=""> Prism Orb |
   | 34 | Tall skies |
-  | 37 | Combos, and skill shots |
   | 41 | <img src=".github/media/icons/crystal.svg" height="20" alt=""> Crystal orbs, the first special orb (one more with each constellation, below) |
   | 47 | <img src=".github/media/icons/ball.svg" height="20" alt=""> Crystal Ball |
   | 58 | The sky descends |
   | 64 | Festivals and their themes (a welcome on the home screen) |
-  | 67 | The Star Forge and the Weekly Sky (a welcome on the home screen) |
 
   New things arrive at least three levels apart, so each has a couple of levels to sink in. A few close pairs come together, each in its own window, one after the other. The special orbs keep to the first level of each constellation (41, 51, 61…).
 
@@ -159,9 +159,9 @@ Installed copies update themselves: when a new version is live, a "New version r
   | 141 | <img src=".github/media/icons/eclipse.svg" height="20" alt=""> Eclipse | Every 7 casts the sky goes dark and the aim guide shrinks until you free the sun orb. |
 
   Star Forge uses them too: Mystic gets one gentle kind, Wicked thorns plus two others, Nightmare thorns, shifting orbs and three others.
-- **Skill shots.** A shot can slip through a gap narrower than an orb (two orbs a space apart) into the pocket behind, for +150. Two orbs that touch never let one through.
-- **Points.** A popped orb is worth 10, a fallen one 30 (40 each when five or more fall together). Each fall shows its points as it bounces off the floor of the sky. Combos multiply both: each popping cast in a row scores a quarter more.
-- **Star Forge.** A level builder that makes random levels at Gentle, Mystic, Wicked or Nightmare difficulty. Wicked and Nightmare also trim the casts the bot would allow. Every *cosmic code* (e.g. `K7Q2M`) builds the same level each time, so codes can be shared.
+- **Skill shots.** A shot can slip through a gap narrower than an orb (two orbs a space apart) into the pocket behind: the cast scores double, +150 a gap, and a combo holds even if nothing pops. Two orbs that touch never let one through. Their lesson sky has one such gap sealing off the two orbs that hold the whole sky up; there alone the aim snaps onto the line through it when close, and the guide shows the whole path, turning cyan where it slips through.
+- **Points** (`Scoring` in js/solver.js, shared with the bot that sets each level's stars). A popped orb is worth 10, a fallen one 30 (40 each when five or more fall together). A cast's total shows where it lands, with what multiplied it, and each fall shows its points as it bounces off the floor of the sky. The combo is a whole-number multiplier on everything a cast scores: ×2 for the second cast in a row that pops or drops something, up to ×5. A miss costs a step (the badge cracks and says *Slipping*); a second miss in a row ends it. A Comet or Moon Bomb counts every orb it clears as dropped, at ×2 or the combo if that's more. A familiar freed is 100. Each cast still in hand at the win pays 100 (*Casts to spare*), except casts bought to keep going; beside the casts counter, "+800 if you win" shows what they're worth. The level card shows the ★★ and ★★★ scores.
+- **Star Forge.** Open from the start. A level builder that makes random levels at Gentle, Mystic, Wicked or Nightmare difficulty. Wicked and Nightmare also trim the casts the bot would allow. Every *cosmic code* (e.g. `K7Q2M`) builds the same level each time, so codes can be shared.
 - **Earned powerups.** Comet (it bounces off one wall and burns out at the next), Moon Bomb, Prism Orb and Crystal Ball are brewed in the Apothecary with stardust <img src=".github/media/icons/dust.svg" height="20" alt="">. Stardust is earned by winning levels, popping golden orbs and drawing the Daily Fortune. Using a powerup doesn't spend a cast. Tap the little orb beside the launcher to *bank* a loaded powerup (including a Cosmic Charge) and keep casting orbs; tap again to bring it back.
 - **Cosmic Meter.** Every orb cleared fills the arc around the launcher. When it's full you get a free powerup.
 - **Lucky Streak.** Wins in a row light up to three flames on the home screen. One, two and three wins start the next level with the Cosmic Meter a quarter, half and all but full. Losing (or giving up) puts the flames out, and the lose screen says so.
@@ -170,7 +170,7 @@ Installed copies update themselves: when a new version is live, a "New version r
 - **Lives.** Each player has 10 lives, and one regenerates every 5 minutes. A life is lost only when a level is lost (or abandoned after the first cast).
 - **Daily Moon Tasks.** Three small goals each day (pop 180 orbs, free 8 familiars, reach a ×4 combo…). Each pays stardust, and finishing all three earns a bonus gift.
 - **Helpful hints.** Pause for a few seconds and a suggested shot glows. On the first levels a hand shows how to drag. The lose screen shows how close you came ("Only 2 familiars left!", and a progress bar once you're 40% of the way), and the win screen hints at what's ahead (a new kind of orb, the Full Moon, a gift level).
-- **Game feel.** Big clears hold for a beat (hit-stop), cast orbs stretch in flight, pops flash, and the score counts up. A combo badge by the launcher heats up with the streak. When the sky is a row from the danger line, a heartbeat sounds and the edges throb red.
+- **Game feel.** Big clears hold for a beat (hit-stop), cast orbs stretch in flight, pops flash, and the score counts up. A combo badge by the launcher heats up as it climbs and turns gold at ×5. When the sky is a row from the danger line, a heartbeat sounds and the edges throb red.
 - **Wheel of the Year.** The eight pagan sabbats each run as a festival for about three weeks around the day itself (Northern Hemisphere dates): Yule (Dec 21), Imbolc (Feb 1), Ostara (Mar 20), Beltane (May 1), Litha (Jun 21), Lughnasadh (Aug 1), Mabon (Sep 22) and Samhain (Oct 31). During a festival:
   - snow, petals, leaves or fireflies drift over the sky (Settings → Festival effects turns them off);
   - a greeting tells its story, a banner on the home screen shows its track, and the horoscope adds a festival reading;
@@ -179,7 +179,7 @@ Installed copies update themselves: when a new version is live, a "New version r
   - collectibles fill a ten-step track of stardust and powerups. Its last step, at 500, keeps the festival's theme for good; after it, every 50 more pays a gift. Anyone can try the theme while the festival runs; afterwards it locks until the festival comes round again. The numbers live in `FESTIVAL_TRACK` and `FESTIVAL_RULES` (js/seasons.js); they were tuned so that about 5 wins on most days earns the theme in under two weeks.
 
   The real sky counts too. The moon in the background is drawn at tonight's phase. On the day either side of a full moon (an *esbat*, named Wolf Moon, Snow Moon…), and all month while the sun is in your own sign, wins pay +50% stardust each. To preview another day, add `?date=YYYY-MM-DD` to the address (e.g. `?date=2026-10-31` for Samhain).
-- **Grimoire.** A book of 16 sigils for long-term goals: totals (familiars freed, orbs popped, levels won, Full Moons conquered…), feats (best combo, biggest drop, longest streak, Nightmare Star Forge wins) and the sky's calendar (wins under different full moons, days in a row, festival themes kept). Each sigil is transmuted through the stages of the alchemists' Great Work: Lead (♄ nigredo), Silver (☽ albedo), Gold (☉ citrinitas) and the Philosopher's Stone (rubedo). Every tier pays stardust and shows on the win screen. A strip on the home screen points at the sigil nearest its next tier. Goals were tuned with the level bot and a model of a regular player: Lead in a first session, Silver in about three weeks, Gold in about three months and the Stone in about a year. Totals already kept before the Grimoire count, and the first visit shows them.
+- **Grimoire.** A book of 16 sigils for long-term goals: totals (familiars freed, orbs popped, levels won, Full Moons conquered…), feats (longest combo, biggest drop, longest streak, Nightmare Star Forge wins) and the sky's calendar (wins under different full moons, days in a row, festival themes kept). Each sigil is transmuted through the stages of the alchemists' Great Work: Lead (♄ nigredo), Silver (☽ albedo), Gold (☉ citrinitas) and the Philosopher's Stone (rubedo). Every tier pays stardust and shows on the win screen. A strip on the home screen points at the sigil nearest its next tier. Goals were tuned with the level bot and a model of a regular player: Lead in a first session, Silver in about three weeks, Gold in about three months and the Stone in about a year. Totals already kept before the Grimoire count, and the first visit shows them.
 - **Daily Fortune & horoscope.** Draw one tarot card a day for rewards that grow with your streak. A daily horoscope for your sign appears on the home screen.
 - **Constellations.** Each chapter's zodiac constellation is drawn into the sky while you play, sits behind that chapter on the Star Map, and draws itself in when you beat the Full Moon.
 - **Big screens.** On desktops and landscape tablets, side panels beside the game show the level goal, the constellation, today's reading and your Moon Tasks.
@@ -219,7 +219,8 @@ To balance and fix the game, phones also send how it really plays (`js/tuning.js
   - the level: its campaign number, or the Star Forge code, difficulty and kind;
   - casts allowed, used (powerups launch free) and left (a win's leftovers are counted before the celebration spends them);
   - stars and score, or on a loss how many orbs and familiars were left;
-  - continues bought, powerups used, seconds of play, whether it was a replay of a level already beaten, and the release.
+  - continues bought, powerups used, seconds of play, whether it was a replay of a level already beaten, and the release;
+  - from v14, the best combo (×1 to ×5) and skill shots.
 
   A lost level that's continued updates its record rather than adding one.
 - **Stardust:** each day's total earned from each source (wins, first wins, sky bonuses, chests, festivals, the Grimoire, Moon Tasks, fortunes) and spent on each thing (lives, continues, each powerup in the shop or mid-level).
@@ -259,6 +260,8 @@ Levels are generated from a seed (`js/levels.js`). Difficulty is set the way mob
 - Star Forge: Gentle 85%, Mystic 60%, Wicked 40%, Nightmare 25%.
 
 A bot playing like a typical player (`js/solver.js`) plays each new level six times with no limit on casts, and the casts allowed are set where the target share of its games would have been won. Star thresholds come from its median game. A layout is re-rolled if a strong player bot can't win it either, or if it can win it in one or two casts: one shot that drops the whole sky or frees every familiar makes no puzzle, and the typical bot, missing it, would allow far more casts than needed. Bots rank levels well but don't predict people exactly, so the targets in `Levels.campaign` are the dial to turn, ideally against real pass rates from the tuning data.
+
+People turned out to need far fewer casts than the bot: in the first tuning data (to December 11, 2026), 98% of first attempts were won, with half the casts or more left over. So on campaign levels the bot's casts are scaled down to what people used: not at all in the first constellation, then down to half by level 60 (`castScale` in `Levels.campaign`). Star thresholds expect the casts people use, too. Star Forge levels aren't scaled yet.
 
 Calibration for the first 500 campaign levels is pre-computed in `js/calibration.js`, so phones don't need to run it. Later levels and Star Forge levels are calibrated when they're generated.
 

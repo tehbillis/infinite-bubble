@@ -130,6 +130,8 @@ CREATE TABLE IF NOT EXISTS attempts (
   continues TINYINT UNSIGNED NOT NULL, -- times the player paid stardust to keep going
   powerups SMALLINT UNSIGNED NOT NULL, -- powerups used
   seconds MEDIUMINT UNSIGNED NOT NULL, -- time spent playing (not paused or watching)
+  best_combo TINYINT UNSIGNED NOT NULL DEFAULT 0, -- the highest combo multiplier reached, x1 to x5 (from v14; 0 before)
+  skill_shots TINYINT UNSIGNED NOT NULL DEFAULT 0, -- casts threaded through a gap (from v14; 0 before)
   received_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY attempt (anon, attempt_key),
@@ -137,6 +139,12 @@ CREATE TABLE IF NOT EXISTS attempts (
   KEY played (played_at),
   CONSTRAINT attempts_player FOREIGN KEY (anon) REFERENCES players (anon) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- best_combo and skill_shots came in v14. A table from before needs them added
+-- once (importing this file again doesn't change a table that exists), before
+-- the v14 server/race/index.php goes up:
+--   ALTER TABLE attempts
+--     ADD COLUMN best_combo TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER seconds,
+--     ADD COLUMN skill_shots TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER best_combo;
 
 -- Per player and day (their own calendar):
 --   kind 'earn' / 'spend': stardust, what = where from or what for

@@ -98,7 +98,7 @@ test('a new player starts with no powerups, and they open one at a time', () => 
   assert.equal(at(17), 'bomb comet');
   assert.equal(at(31), 'bomb comet prism');
   assert.equal(at(47), 'bomb comet crystal prism');
-  for (const [what, from] of [['meter', 21], ['festivals', 24], ['forge', 67]]) {
+  for (const [what, from] of [['meter', 21], ['festivals', 24]]) {
     p.unlocked = from - 1;
     assert.equal(Store.opens(p, what), false, `${what} before level ${from}`);
     p.unlocked = from;
@@ -109,7 +109,7 @@ test('a new player starts with no powerups, and they open one at a time', () => 
 test('festivals open for a new player while one is running, and only then', () => {
   const yule = game('2026-12-10').Store, july = game('2026-07-10').Store;
   assert.equal(yule.opens(yule.newPlayer('Ada', 'leo'), 'festivals'), true, 'Yule is on: open from level 1');
-  assert.equal(yule.opens(yule.newPlayer('Ada', 'leo'), 'forge'), false, 'nothing else opens early');
+  assert.equal(yule.opens(yule.newPlayer('Ada', 'leo'), 'meter'), false, 'nothing else opens early');
   assert.equal(july.opens(july.newPlayer('Ada', 'leo'), 'festivals'), false, 'no festival: wait for level 24');
   assert.equal(july.opens({ ...july.newPlayer('Ada', 'leo'), tips: { festivals: true } }, 'festivals'), true, 'met at Yule: stays open after it');
 });
@@ -121,7 +121,7 @@ test('a powerup or feature already met stays open, even when its level has moved
   Object.assign(p, { unlocked: 13, tips: { bomb: true, comet: true, meter: true } });
   assert.equal(Store.openPowerups(p).sort().join(' '), 'bomb comet');
   assert.equal(Store.opens(p, 'meter'), true);
-  assert.equal(Store.opens(p, 'forge'), false, 'not what they have yet to meet');
+  assert.equal(Store.opens(p, 'festivals'), false, 'not what they have yet to meet');
 });
 
 test('a reward never gives a powerup the player cannot use yet', () => {

@@ -40,17 +40,96 @@ test('a preview (no bot) shows the very sky that is played, re-rolls and all', (
   assert.deepEqual(differ, [], `levels ${differ.join(' ')}`);
 });
 
-test('the practice skies: one colour, at the two ends of the top row', () => {
+test('the first tutorial sky: one colour, at the two ends of the top row', () => {
   const lv = baked.Levels.practice();
   const cells = lv.board.cells();
   assert.equal(JSON.stringify(cells.map(([r, c]) => [r, c])), '[[0,0],[0,1],[0,2],[0,9],[0,10]]');
   assert.deepEqual([...new Set(cells.map(([, , o]) => o.color))], [0], 'one colour, and casts come in it');
   assert.deepEqual([lv.board.group(0, 0).length, lv.board.group(0, 10).length], [3, 2]);
-  assert.ok(lv.shots >= 5, 'casts to spare');
-  // The second: three at each end, one holding a golden orb, the other a festival's treasures (or another golden orb).
-  const sky2 = o => JSON.stringify(baked.Levels.practice(2, o).board.cells().map(([r, c, x]) => [r, c, x.color, x.kind, x.token || 0]));
-  assert.equal(sky2(), '[[0,0,0,"n",0],[0,1,0,"star",0],[0,2,0,"n",0],[0,8,0,"n",0],[0,9,0,"star",0],[0,10,0,"n",0]]');
-  assert.equal(sky2({ great: 5 }), '[[0,0,0,"n",0],[0,1,0,"star",0],[0,2,0,"n",0],[0,8,0,"n",1],[0,9,0,"n",5],[0,10,0,"n",0]]');
+  assert.equal(lv.n, 1, 'the game shows how to cast');
+});
+
+// Each tutorial sky, played with its own orbs (queue) and the best aim: what
+// it teaches happens, and there are casts to spare.
+test('the tutorial skies play out as planned', () => {
+  const { Levels, Solver, Scoring, GRID, U } = baked;
+  const play = (step, great = 0) => {
+    const lv = Levels.practice(step, { great }), board = lv.board, queue = [...lv.queue];
+    const casts = [];
+    let combo = {}, score = 0;
+    while (!board.isEmpty() && casts.length < lv.shots) {
+      const color = queue.length ? queue.shift() : Solver.pickColor(board, lv, U.rng(casts.length + 1), 0);
+      let best = null;
+      for (let i = 0; i < 120; i++) {
+        const tr = board.trace(GRID.W / 2, Solver.shooterY, 0.14 + (Math.PI - 0.28) * (i / 119), 0);
+        if (!tr.cell) continue;
+        const v = Solver.evaluate(board, tr.cell, color);
+        if (!best || Solver.moveValue(v) > Solver.moveValue(best.v)) best = { cell: tr.cell, v };
+      }
+      const res = Solver.resolve(board, best.cell, color);
+      combo = Scoring.step(combo, res.popped + res.dropped > 0);
+      score += Scoring.pay({ popped: res.popped, dropped: res.dropped, combo: combo.combo }).total;
+      casts.push({ popped: res.popped, dropped: res.dropped, combo: combo.combo });
+    }
+    return { lv, casts, score, won: board.isEmpty() };
+  };
+  const sky = [1, 2, 3, 4, 5].map(step => play(step));
+  assert.deepEqual(sky.map(x => x.won), [true, true, true, true, true]);
+  assert.deepEqual(sky.map(x => x.casts.length), [2, 2, 1, 4, 2], 'the fewest casts each takes');
+  for (const x of sky) assert.ok(x.lv.shots >= x.casts.length + 4, `${x.lv.title}: casts to spare`);
+  // 2: the orb held and the one waiting are the two colours in the sky.
+  assert.deepEqual([...sky[1].lv.queue].sort(), [0, 1]);
+  assert.equal(sky[1].lv.teachSwap, true);
+  // 3: one cast pops the two holding it all up, and the rest falls, golden orb and all.
+  assert.deepEqual(sky[2].casts[0], { popped: 3, dropped: 8, combo: 1 });
+  assert.equal(Levels.practice(3).board.count(o => o.kind === 'star'), 1);
+  assert.deepEqual([...Levels.practice(3, { great: 5 }).board.cells().map(([, , o]) => o.token || 0).filter(Boolean)], [1, 5]);
+  // 4: the combo climbs with each cast.
+  assert.deepEqual(sky[3].casts.map(c => c.combo), [1, 2, 3, 4]);
+  // 5: no misses is three stars, casts to spare and all; one miss is two.
+  const lv5 = sky[4].lv, [, s2, s3] = lv5.starScores, left = n => (lv5.shots - n) * Scoring.CAST_LEFT;
+  assert.equal(lv5.cashIn, true);
+  assert.ok(sky[4].score + left(2) >= s3, 'no misses: three stars');
+  const oneMiss = 2 * Scoring.pay({ popped: 3, combo: 1 }).total + left(3);
+  assert.ok(oneMiss >= s2 && oneMiss < s3, 'one miss: two stars');
+});
+
+test('the lesson skies play out as planned: threading the gap, and freeing two familiars', () => {
+  const { Levels, Solver, GRID } = baked;
+  // Skill shots: on any screen, some line slips through the gap, pops the two
+  // at the top and brings the whole sky down; nothing else pops at all.
+  for (const y of [640, Solver.shooterY, 760, 840]) {
+    const lv = Levels.lessonSky('skill');
+    assert.equal(lv.skillAssist, true);
+    let threads = 0;
+    for (let i = 0; i <= 3000; i++) {
+      const a = 0.13 + (Math.PI - 0.26) * (i / 3000), b = lv.board.clone();
+      const tr = b.trace(GRID.W / 2, y, a, 0);
+      if (!tr.cell) continue;
+      const res = Solver.resolve(b, tr.cell, lv.queue[0]);
+      if (!res.popped) continue;
+      assert.ok(tr.slips.length, `shooter at ${y}: a pop at ${a.toFixed(3)} without a skill shot`);
+      assert.ok(b.isEmpty(), `shooter at ${y}: the sky comes down`);
+      threads++;
+    }
+    assert.ok(threads > 0, `shooter at ${y}: a line through the gap`);
+  }
+  // Familiars: one cast for each pair, and both go home.
+  const lv = Levels.lessonSky('rescue'), board = lv.board;
+  assert.deepEqual([lv.objective, lv.spirits, ...lv.queue], ['rescue', 2, 0, 1]);
+  let freed = 0;
+  for (const color of lv.queue) {
+    let best = null;
+    for (let i = 0; i < 120; i++) {
+      const tr = board.trace(GRID.W / 2, Solver.shooterY, 0.14 + (Math.PI - 0.28) * (i / 119), 0);
+      if (!tr.cell) continue;
+      const v = Solver.evaluate(board, tr.cell, color);
+      if (!best || Solver.moveValue(v) > Solver.moveValue(best.v)) best = { cell: tr.cell, v };
+    }
+    freed += Solver.resolve(board, best.cell, color).spirits;
+  }
+  assert.equal(freed, 2);
+  assert.equal(board.count(o => o.kind === 'spirit'), 0);
 });
 
 test('a campaign level builds the same sky every time', () => {

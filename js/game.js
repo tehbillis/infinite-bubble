@@ -32,8 +32,11 @@ class Game {
     this.pendingPts = 0; // dropped orbs' points, shown as each one lands on the floor
     this.shots = level.shots;
     this.shotsTotal = level.shots;
-    this.combo = 0;
+    this.combo = 0; // the combo's multiplier (Scoring.step)
+    this.comboSlip = false; // the last cast missed: one more miss ends the combo
+    this.chain = 0; // casts that cleared something in this combo
     this.bestCombo = 0;
+    this.bestChain = 0;
     // The powerups this player has opened (js/storage.js POWERUPS `from`), and
     // whether the Cosmic Meter has opened for them yet.
     this.open = opts.powerups || POWERUP_IDS;
@@ -92,6 +95,7 @@ class Game {
     this.descendAnim = 0;
     this.usedShot = false;
     this.continues = 0;
+    this.bought = 0; // casts bought to keep going: they don't pay at the win
     this.active = true;
     this.paused = false;
     this.resize();
@@ -102,6 +106,8 @@ class Game {
     this.introWait = false; // a lesson is up first: the intro's clock waits for it
     this.hints = opts.hints !== false; // a suggested cast after a pause (a setting)
     this.introLen = level.layout === 'reveal' ? 2.6 : 1.4;
+    this.queue = [...(level.queue || [])]; // a tutorial sky deals its first orbs in order
+    this.swapped = false;
     this.current = this.makeShot();
     this.next = this.makeShot();
     this.emitHud();
@@ -184,7 +190,7 @@ class Game {
   // Same rule as the bot that calibrated the level, so its cast counts hold.
   pickColor() { return Solver.pickColor(this.board, this.level, Math.random, this.offsetY()); }
 
-  makeShot() { return { kind: 'n', color: this.pickColor() }; }
+  makeShot() { return { kind: 'n', color: this.queue?.length ? this.queue.shift() : this.pickColor() }; }
 
   refreshShotColors() {
     const present = this.presentColors();
@@ -243,8 +249,30 @@ class Game {
   updateAim(p) {
     const dy = this.shooterY - p.y, dx = p.x - this.shooterX;
     if (dy < 24) { this.aim.valid = false; return; }
-    this.aim.angle = U.clamp(Math.atan2(dy, dx), 0.13, Math.PI - 0.13);
+    this.aim.angle = this.threadAim(U.clamp(Math.atan2(dy, dx), 0.13, Math.PI - 0.13));
     this.aim.valid = true;
+  }
+
+  // The skill-shot lesson sky (level.skillAssist) helps the aim: within a
+  // couple of degrees of a line that slips through a gap into a pop, it snaps
+  // onto that line. Real levels never do: there the window is a fraction of a
+  // degree. The lines are found again whenever the sky or the orb changes.
+  threadAim(angle) {
+    if (!this.level.skillAssist || this.loaded) return angle;
+    const key = `${this.shotsFired}|${this.current.color}|${this.shooterY}|${this.offsetY()}`;
+    if (this.threadKey !== key) {
+      this.threadKey = key;
+      this.threads = [];
+      const off = this.offsetY(), N = 2400;
+      let run = null;
+      for (let i = 0; i <= N; i++) {
+        const a = 0.13 + (Math.PI - 0.26) * (i / N);
+        const tr = i < N ? this.board.trace(this.shooterX, this.shooterY, a, off) : {};
+        if (tr.cell && tr.slips.length && Solver.evaluate(this.board, tr.cell, this.current.color).popped) run = run ? [run[0], a] : [a, a];
+        else if (run) { this.threads.push((run[0] + run[1]) / 2); run = null; }
+      }
+    }
+    return this.threads.find(t => Math.abs(t - angle) < 0.045) ?? angle;
   }
 
   // Tap the "next" slot. With a powerup loaded, park it there (bank it) and
@@ -265,6 +293,7 @@ class Game {
     } else {
       [this.current, this.next] = [this.next, this.current];
     }
+    this.swapped = true;
     this.swapAnim = 1;
     Sound.swap();
     Haptics.buzz(8);
@@ -402,7 +431,7 @@ class Game {
     const board = this.board, off = this.offsetY();
     let popped = [];
     let originX = p.x, originY = p.y;
-    const before = { freed: this.freed, stardust: this.stardust };
+    const before = { freed: this.freed };
     let contact = null;
     let poppedCount = 0;
 
@@ -524,35 +553,53 @@ class Game {
     if (contact && contact.hexed && !poppedCount) this.curse();
 
     const cleared = poppedCount + droppedCount;
-    const success = poppedCount > 0;
-    if (!success && this.combo >= 3) {
+    // The combo (Scoring.step): up a step for a cast that clears something, down
+    // one for a miss, gone after a second miss in a row; a skill shot holds it.
+    // A Comet or Moon Bomb clears its orbs as drops, at ×2 or the combo.
+    const power = p.kind === 'comet' || p.kind === 'bomb';
+    const skill = p.slipped && !power ? p.slipped : 0;
+    const comboWas = this.combo;
+    const next = Scoring.step({ combo: this.combo, slipped: this.comboSlip }, cleared > 0, skill > 0);
+    this.combo = next.combo;
+    this.comboSlip = next.slipped;
+    if (cleared > 0) { this.chain = comboWas ? this.chain + 1 : 1; if (this.combo >= 2) this.comboAnim = 1; }
+    if (!this.combo) this.chain = 0;
+    if (comboWas >= 2 && !this.combo) {
       this.floatText(this.shooterX + 102, this.H - 96, 'Combo lost', '#bdb6cf', 14);
       Sound.tone({ freq: 520, slide: 0.5, dur: 0.25, vol: 0.08, type: 'triangle' });
+    } else if (comboWas >= 2 && this.comboSlip) {
+      this.floatText(this.shooterX + 102, this.H - 96, 'Slipping! Miss again and it’s gone', '#ffb38a', 13);
+      Sound.tone({ freq: 620, slide: 0.8, dur: 0.18, vol: 0.06, type: 'triangle' });
     }
-    if (success) { this.combo++; if (this.combo >= 2) this.comboAnim = 1; } else this.combo = 0;
     this.bestCombo = Math.max(this.bestCombo, this.combo);
-    const mult = Scoring.combo(this.combo);
+    this.bestChain = Math.max(this.bestChain, this.chain);
     const freedNow = this.freed - before.freed;
-    const skill = p.slipped && p.kind !== 'comet' ? p.slipped : 0;
-    const boost = mult * (skill ? 1.5 : 1);
-    // Popped orbs score here; each dropped orb shows its points as it lands on the floor.
-    const popPts = Math.round(poppedCount * Scoring.POP * boost + freedNow * Scoring.SPIRIT + (this.stardust - before.stardust) * 15 + skill * 150);
-    const dropEach = droppedCount ? Math.round(Scoring.drop(droppedCount) * boost) : 0;
+    const pay = Scoring.pay({ popped: poppedCount, dropped: droppedCount, combo: this.combo, power, skill, spirits: freedNow });
+    // The whole cast's points show where it landed; each dropped orb shows its
+    // own as it lands on the floor, and reaches the score then.
+    const dropEach = droppedCount ? pay.dropEach : 0;
     for (const f of droppedCount ? this.falls.slice(-droppedCount) : []) f.pts = dropEach;
     this.pendingPts += dropEach * droppedCount;
-    const pts = popPts + dropEach * droppedCount;
+    const pts = pay.total;
     this.popped += poppedCount;
     this.dropped += droppedCount;
     this.maxDrop = Math.max(this.maxDrop, droppedCount);
-    if (pts > 0) this.score += pts;
-    if (popPts > 0) this.floatText(originX, originY - 10, `+${popPts}`, '#ffffff', 18 + Math.min(16, poppedCount));
-    if (this.combo >= 2 && success) this.floatText(originX, originY - 38, `Combo ×${this.combo}`, this.theme.ui.accent, 16);
+    // The cast's floats stack upwards from where it landed: one at the
+    // ceiling stands them lower, so the top line clears the edge.
+    const floatY = Math.max(originY, skill ? 104 : 72);
+    if (pts > 0) {
+      this.score += pts;
+      this.floatText(originX, floatY - 10, `+${U.fmtNum(pts)}`, '#ffffff', 18 + Math.min(16, cleared));
+      const why = power ? [`×${pay.mult} ${POWERUPS[p.kind].name}`]
+        : [this.combo >= 2 ? `×${this.combo} combo` : '', skill ? `×${Scoring.SKILL} skill shot` : ''].filter(Boolean);
+      if (why.length && cleared) this.floatText(originX, floatY - 38, why.join(' · '), this.theme.ui.accent, 16);
+    }
 
     const tier = cleared >= 25 ? 3 : cleared >= 16 ? 2 : cleared >= 10 ? 1 : cleared >= 6 ? 0 : -1;
     if (skill) {
       this.skillShots++;
-      this.showBanner(skill > 1 ? `Skill shot ×${skill}!` : 'Skill shot!', Math.max(1, tier), '#9ff3ff');
-      this.floatText(originX, originY - 62, `+${skill * 150} threaded!`, '#9ff3ff', 16);
+      this.showBanner(skill > 2 ? 'Triple skill shot!' : skill > 1 ? 'Double skill shot!' : 'Skill shot!', Math.max(1, tier), '#9ff3ff');
+      this.floatText(originX, floatY - 62, `+${skill * Scoring.SKILL_BONUS} threaded!`, '#9ff3ff', 16);
       Sound.praise();
       Haptics.buzz([15, 30, 15]);
     } else if (tier >= 0) {
@@ -904,6 +951,12 @@ class Game {
     this.frenzyT = 0;
     this.frenzyFast = false;
     this.frenzyShots = this.shots;
+    this.frenzyCounted = false;
+    this.frenzyFired = 0;
+    // The casts to spare fire off as orbs: the two in hand first, then the
+    // sky's colours. The launcher holds the next one until it goes.
+    this.frenzyColors = [this.current.color, this.next.color].filter(k => k >= 0);
+    this.frenzyHeld = this.cashesIn() && this.castsToSpare() > 0 ? this.frenzyOrb() : null;
     Sound.win();
     Haptics.buzz([20, 40, 20, 40, 60]);
     Sky.excitement = 1.5;
@@ -918,19 +971,44 @@ class Game {
     this.emitHud();
   }
 
+  // Casts that pay at the win: the ones in hand, less any bought to keep going.
+  castsToSpare() { return Math.max(0, this.shots - this.bought); }
+
+  // Practice skies cash in nothing (a tutorial sky may: cashIn).
+  cashesIn() { return !this.level.practice || !!this.level.cashIn; }
+
+  // The next cast to spare, as a plain orb.
+  frenzyOrb() {
+    const pal = this.level.palette?.length ? this.level.palette : [0];
+    return { kind: 'n', color: this.frenzyColors.length ? this.frenzyColors.shift() : U.pick(Math.random, pal), at: this.t };
+  }
+
   updateFrenzy(dt) {
     this.frenzyT += dt;
-    const interval = this.frenzyFast ? 0.02 : Math.max(0.05, 0.16 - this.frenzyT * 0.02);
-    const cashIn = !this.level.practice; // practice: no casts to cash in, on to level 1
+    // Unhurried for the first few, so each one reads as a cast; a tap hurries them.
+    const interval = () => (this.frenzyFast ? 0.02 : Math.max(0.07, 0.26 - this.frenzyFired * 0.03));
+    const cashIn = this.cashesIn();
     if (cashIn && this.frenzyT > 1.0 && this.shots > 0) {
+      if (!this.frenzyCounted) {
+        // Casts to spare: each one fires off for its points. Bought ones go quietly.
+        this.frenzyCounted = true;
+        this.shots = this.castsToSpare();
+        this.frenzyPaid = this.shots;
+        if (!this.shots) this.frenzyHeld = null;
+        this.emitHud();
+      }
       this.frenzyAcc = (this.frenzyAcc || 0) + dt;
-      while (this.frenzyAcc >= interval && this.shots > 0) {
-        this.frenzyAcc -= interval;
+      while (this.frenzyAcc >= interval() && this.shots > 0) {
+        this.frenzyAcc -= interval();
         this.shots--;
-        this.score += 100;
+        this.frenzyFired++;
+        this.score += Scoring.CAST_LEFT;
+        // It flies from the launcher into the empty sky and bursts there for its points.
         const tx = 40 + Math.random() * (this.W - 80), ty = 60 + Math.random() * (this.H * 0.5);
-        this.parts.push({ type: 'shoot', x: this.shooterX, y: this.shooterY, tx, ty, t: 0, life: 0.5 });
-        Sound.chime(this.frenzyShots - this.shots);
+        const o = this.frenzyHeld || this.frenzyOrb();
+        this.parts.push({ type: 'shoot', o, x: this.shooterX, y: this.shooterY, tx, ty, t: 0, life: 0.5 });
+        this.frenzyHeld = this.shots > 0 ? this.frenzyOrb() : null;
+        Sound.chime(this.frenzyPaid - this.shots);
         this.emitHud();
       }
     }
@@ -955,7 +1033,7 @@ class Game {
 
   statsSnapshot() {
     return {
-      popped: this.popped, dropped: this.dropped, freed: this.freed, bestCombo: this.bestCombo,
+      popped: this.popped, dropped: this.dropped, freed: this.freed, bestCombo: this.bestCombo, bestChain: this.bestChain, skillShots: this.skillShots,
       maxDrop: this.maxDrop, goldens: this.goldens, powerupsUsed: this.powerupsUsed,
       spiritsLeft: this.spiritsTotal - this.freed, spiritsTotal: this.spiritsTotal,
       orbsLeft: this.board.count(), orbsTotal: this.orbsTotal, tokens: this.tokens,
@@ -980,8 +1058,10 @@ class Game {
       this.dropCells(this.board.floating(), 0.1);
       this.board.trim();
       this.shots += 3;
+      this.bought += 3;
     } else {
       this.shots += CONFIG.EXTRA_SHOTS;
+      this.bought += CONFIG.EXTRA_SHOTS;
     }
     this.showBanner(`+${reason === 'danger' ? 3 : CONFIG.EXTRA_SHOTS} casts`, 1, this.theme.ui.accent);
     Sound.powerup();
@@ -994,6 +1074,15 @@ class Game {
   // After a pause, suggest a good shot (using the same evaluation as the bot).
   findHint() {
     const off = this.offsetY();
+    // The skill-shot lesson: the hint is the line through the gap.
+    if (this.level.skillAssist && !this.loaded) {
+      this.threadAim(0);
+      if (this.threads.length) {
+        const angle = this.threads[0];
+        this.hint = { value: 1, angle, trace: this.board.trace(this.shooterX, this.shooterY, angle, off), t0: this.t };
+        return;
+      }
+    }
     let best = null;
     const color = this.loaded ? null : this.current.color;
     for (let i = 0; i < 48; i++) {
@@ -1311,8 +1400,13 @@ class Game {
         p.t += dt * (p.type === 'shoot' ? 2.2 : 1.6);
         if (p.t >= 1) {
           p.life = 0;
-          // A frenzy star lands: its burst and +100 (in update, so no frame skip can lose it).
-          if (p.type === 'shoot') { this.burst(p.tx, p.ty, this.theme.ui.accent, 10, 200); this.floatText(p.tx, p.ty, '+100', '#fff', 16); }
+          // A cast to spare lands: its burst and its points (in update, so no frame skip can lose it).
+          if (p.type === 'shoot') {
+            const col = this.orbColor(p.o);
+            this.burst(p.tx, p.ty, col, 12, 200);
+            this.parts.push({ type: 'ring', x: p.tx, y: p.ty, r0: 4, r1: GRID.R * 1.8, life: 0.35, max: 0.35, color: col, width: 3 });
+            this.floatText(p.tx, p.ty, `+${Scoring.CAST_LEFT}`, this.theme.ui.foil || '#ffd98a', 16);
+          }
         }
         continue;
       }
@@ -2026,9 +2120,10 @@ class Game {
       this.aim.traceOff = this.offsetY();
     }
     const tr = this.aim.trace;
-    const full = this.foresight > 0 || this.loaded === 'comet';
+    // The skill-shot lesson shows the whole path, in the skill shot's colour once it slips through.
+    const full = this.foresight > 0 || this.loaded === 'comet' || this.level.skillAssist;
     const kind = this.loaded || 'n';
-    const col = kind === 'n' ? this.theme.orbs[this.current.color].fill : kind === 'comet' ? '#ffb347' : '#ffffff';
+    const col = this.level.skillAssist && tr.slips?.length ? '#9ff3ff' : kind === 'n' ? this.theme.orbs[this.current.color].fill : kind === 'comet' ? '#ffb347' : '#ffffff';
     // Length limit: up to the first bounce plus a bit, unless foreseeing.
     let limit = Infinity;
     if (!full) {
@@ -2156,6 +2251,8 @@ class Game {
       }
     } else if (this.phase === 'fly' && !this.loaded) {
       this.drawOrb(this.current, x, y, 0.6);
+    } else if (this.phase === 'frenzy' && this.frenzyHeld) {
+      this.drawOrb(this.frenzyHeld, x, y, 1.1 * U.easeOutBack(Math.min(1, (this.t - this.frenzyHeld.at) / 0.12)));
     }
     // Next orb.
     if (this.phase !== 'over' && this.phase !== 'frenzy') {
@@ -2170,6 +2267,16 @@ class Game {
         this.drawOrb({ kind: this.banked.id }, this.nextX, this.nextY, 0.85 + swapK * 0.2);
         label = 'banked · tap';
       } else {
+        if (this.level.teachSwap && !this.swapped && this.phase === 'aim') {
+          // The swap tutorial: the waiting orb glows until it is tapped.
+          const k = 0.5 + 0.5 * Math.sin(this.t * 5);
+          g.save();
+          g.strokeStyle = this.theme.ui.foil || '#ffd98a';
+          g.globalAlpha = 0.5 + 0.5 * k;
+          g.lineWidth = 3;
+          g.beginPath(); g.arc(this.nextX, this.nextY, R * (1.2 + 0.25 * k), 0, Math.PI * 2); g.stroke();
+          g.restore();
+        }
         this.drawOrb(this.next, this.nextX, this.nextY, 0.78 + swapK * 0.2);
         if (this.loaded) label = 'tap to bank';
       }
@@ -2194,21 +2301,49 @@ class Game {
     g.font = '700 10px Nunito, system-ui, sans-serif';
     g.fillStyle = 'rgba(255,255,255,0.6)';
     g.fillText('casts left', bx, this.nextY + R * 1.25);
-    // The combo streak sits above it while it lasts, hotter as it grows.
-    if (this.combo >= 2 && this.phase !== 'over' && this.phase !== 'frenzy') {
-      const heat = this.combo >= 6 ? '#ff5f7e' : this.combo >= 4 ? '#ff9a4d' : th.ui.accent;
+    // What the casts in hand pay if the sky is won (not ones bought to keep going).
+    const spare = this.castsToSpare();
+    if (spare > 0 && this.cashesIn() && ['aim', 'fly', 'settle'].includes(this.phase)) {
+      const sx = bx + 58;
+      g.font = '900 15px Nunito, system-ui, sans-serif';
+      g.lineWidth = 3;
+      g.strokeStyle = 'rgba(20,0,40,0.75)';
+      g.strokeText(`+${U.fmtNum(spare * Scoring.CAST_LEFT)}`, sx, by - 4);
+      g.fillStyle = th.ui.foil || th.ui.accent;
+      g.fillText(`+${U.fmtNum(spare * Scoring.CAST_LEFT)}`, sx, by - 4);
+      g.font = '700 10px Nunito, system-ui, sans-serif';
+      g.fillStyle = 'rgba(255,255,255,0.6)';
+      g.fillText('if you win', sx, by + 11);
+    }
+    // The combo sits above it while it lasts: the multiplier its casts pay,
+    // hotter as it grows, gold at its peak, cracked after a miss.
+    if ((this.combo >= 2 || (this.comboSlip && this.combo >= 1)) && this.phase !== 'over' && this.phase !== 'frenzy') {
+      const max = this.combo >= Scoring.COMBO_MAX, slip = this.comboSlip;
+      const heat = slip ? '#c9bfdc' : max ? '#ffd34d' : this.combo >= 4 ? '#ff5f7e' : this.combo >= 3 ? '#ff9a4d' : th.ui.accent;
       const k = 1 + this.comboAnim * 0.45;
       g.translate(bx, by - 44);
       g.scale(k, k);
+      if (max && !slip) {
+        g.globalAlpha = 0.35 + 0.2 * Math.sin(this.t * 5);
+        g.fillStyle = '#ffd34d';
+        g.beginPath(); g.arc(0, 2, 22, 0, Math.PI * 2); g.fill();
+        g.globalAlpha = 1;
+      }
       g.font = '900 19px Nunito, system-ui, sans-serif';
       g.lineWidth = 4;
       g.strokeStyle = 'rgba(20,0,40,0.75)';
       g.strokeText(`×${this.combo}`, 0, 0);
       g.fillStyle = heat;
       g.fillText(`×${this.combo}`, 0, 0);
+      if (slip) {
+        // A crack across it: one more miss and it breaks.
+        g.strokeStyle = 'rgba(20,0,40,0.9)';
+        g.lineWidth = 1.6;
+        g.beginPath(); g.moveTo(-13, -9); g.lineTo(-4, -1); g.lineTo(1, -6); g.lineTo(12, 7); g.stroke();
+      }
       g.font = '800 9px Nunito, system-ui, sans-serif';
-      g.fillStyle = 'rgba(255,255,255,0.75)';
-      g.fillText('COMBO', 0, 15);
+      g.fillStyle = slip ? '#ffb38a' : 'rgba(255,255,255,0.75)';
+      g.fillText(slip ? 'SLIPPING' : max ? 'MAX COMBO' : 'COMBO', 0, 15);
     }
     g.restore();
   }
@@ -2257,16 +2392,25 @@ class Game {
         g.fillStyle = p.color;
         this.sparkle(x, y, 6);
       } else if (p.type === 'shoot') {
-        const k = U.easeOutCubic(Math.min(1, p.t));
-        const x = U.lerp(p.x, p.tx, k), y = U.lerp(p.y, p.ty, k);
-        g.globalAlpha = 1;
-        g.fillStyle = this.theme.ui.accent;
-        this.sparkle(x, y, 9);
+        // The trail behind a cast to spare (the orb is drawn below).
+        const col = this.orbColor(p.o);
+        for (let i = 1; i <= 3; i++) {
+          const k = U.easeOutCubic(Math.max(0, Math.min(1, p.t - i * 0.05)));
+          g.globalAlpha = 0.45 - i * 0.12;
+          g.fillStyle = col;
+          this.sparkle(U.lerp(p.x, p.tx, k), U.lerp(p.y, p.ty, k), 7 - i);
+        }
       }
     }
     g.restore();
     // Shells and thorns breaking (drawn normally: they are solid pieces, not light).
     for (const p of this.parts) if (p.type === 'fx' && !(p.delay > 0)) this[p.fx](p.x, p.y, 1 - p.life / p.max, p);
+    // Casts to spare in flight, as the orbs they are.
+    for (const p of this.parts) {
+      if (p.type !== 'shoot') continue;
+      const k = U.easeOutCubic(Math.min(1, p.t));
+      this.drawOrb(p.o, U.lerp(p.x, p.tx, k), U.lerp(p.y, p.ty, k), 1.1 - 0.2 * k);
+    }
     // Freed spirits float up (drawn normally so emoji keep their colour).
     for (const p of this.parts) {
       if (p.type !== 'ghost' || p.delay > 0) continue;

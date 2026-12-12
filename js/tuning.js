@@ -17,7 +17,7 @@
 // the game: with no server, records wait on the phone, up to a limit.
 
 const TUNING = {
-  VERSION: 'v12', // this release: keep in step with CACHE in sw.js (a test checks)
+  VERSION: 'v14', // this release: keep in step with CACHE in sw.js (a test checks)
   KEY: 'infinite-bubble-tuning',
   KEPT: { attempts: 300, counts: 1500, errors: 30 }, // waiting on the phone; past this the oldest go
   BATCH: { attempts: 40, counts: 150, errors: 10, snapshots: 8 }, // sent in one call
@@ -98,6 +98,7 @@ const Tuning = {
       allowed: result.castsAllowed || 0, used: result.castsSpent || 0, left: result.castsLeft || 0,
       orbsLeft: won ? 0 : result.orbsLeft || 0, familiarsLeft: won ? 0 : result.spiritsLeft || 0,
       continues: result.continues || 0, powerups: result.powerupsUsed || 0, secs: result.playSecs || 0,
+      bestCombo: result.bestCombo || 0, skillShots: result.skillShots || 0, // from v14
     };
   },
   recordAttempt(p, record) {

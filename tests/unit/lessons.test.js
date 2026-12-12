@@ -13,13 +13,17 @@ function game(date = '2026-07-10') {
   return load([...LOGIC, 'seasons.js', 'storage.js', 'lessons.js'], { globals: { localStorage, location, URLSearchParams } });
 }
 
-// A player who wins every level from 1 to `last`: the level each lesson showed on.
+// A player who wins every level from 1 to `last`: the level each lesson showed
+// on (a lesson sky's, the level it came before).
 function playThrough(g, p, last) {
   const shown = {};
   for (let n = 1; n <= last; n++) {
     p.unlocked = n;
     p.winStreak = n - 1;
-    for (const l of g.Lessons.dueAll(p, n, g.Levels.generate(g.Levels.campaign(n), { calibrate: false }))) { g.Lessons.learn(p, l); shown[l.id] = n; }
+    const level = g.Levels.generate(g.Levels.campaign(n), { calibrate: false });
+    const sky = g.Lessons.skyDue(p, n, level);
+    if (sky) { g.Lessons.learn(p, sky); shown[sky.id] = n; }
+    for (const l of g.Lessons.dueAll(p, n, level)) { g.Lessons.learn(p, l); shown[l.id] = n; }
   }
   return shown;
 }
@@ -38,16 +42,23 @@ test('new things arrive at least three levels apart', () => {
   const p = g.Store.newPlayer('Ada', 'leo');
   g.Lessons.migrate(p);
   const at = [];
+  let forge = 0;
   for (let n = 1; n <= 160; n++) {
     p.unlocked = n;
     p.winStreak = n - 1;
-    const ls = g.Lessons.dueAll(p, n, g.Levels.generate(g.Levels.campaign(n), { calibrate: false }));
+    const level = g.Levels.generate(g.Levels.campaign(n), { calibrate: false });
+    const sky = g.Lessons.skyDue(p, n, level);
+    if (sky) g.Lessons.learn(p, sky);
+    const ls = [...(sky ? [sky] : []), ...g.Lessons.dueAll(p, n, level)];
     const h = g.Lessons.dueHome(p);
     for (const l of ls) g.Lessons.learn(p, l);
     if (h) g.Lessons.learn(p, h);
-    if (ls.length || h) at.push(n);
+    if (h?.id === 'forge') forge = n;
+    // The Star Forge's lesson only points the way home: nothing new in the sky.
+    if (ls.length || (h && h.id !== 'forge')) at.push(n);
   }
   for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= 3, `levels ${at[i - 1]} and ${at[i]}`);
+  assert.equal(forge, 16, 'the Star Forge is shown at home once level 15 is won');
 });
 
 test('close pairs are met together, on one level', () => {
@@ -57,10 +68,32 @@ test('close pairs are met together, on one level', () => {
   const shown = playThrough(g, p, 60);
   assert.deepEqual([shown.drop, shown.golden], [11, 11]);
   assert.deepEqual([shown.meter, shown.streak], [21, 21]);
-  assert.deepEqual([shown.combo, shown.skill], [37, 37]);
+  assert.deepEqual([shown.aim, shown.combo], [1, 1], 'combos are a base of the game: met on level 1 by a player who skipped the tutorial');
   for (const l of g.LESSONS.filter(x => x.with)) {
     assert.ok(g.LESSONS.indexOf(l) > g.LESSONS.findIndex(x => x.id === l.with), `${l.id} comes after ${l.with}`);
   }
+});
+
+test('skill shots and familiars have lesson skies of their own, just before levels 11 and 14, and never a window', () => {
+  const g = game();
+  const p = g.Store.newPlayer('Ada', 'leo');
+  g.Lessons.migrate(p);
+  const shown = playThrough(g, p, 20);
+  assert.deepEqual([shown.skill, shown.rescue], [11, 14]);
+  assert.equal(g.Levels.campaign(14).objective, 'rescue', 'level 14 is the first with familiars');
+  for (let n = 1; n < 14; n++) assert.notEqual(g.Levels.campaign(n).objective, 'rescue', `level ${n}`);
+  // Not met yet (skipped or quit partway): the sky is due again, still not a window.
+  const q = g.Store.newPlayer('Bo', 'leo');
+  Object.assign(q, { unlocked: 21, tips: {}, lessons: 1 });
+  const level = g.Levels.generate(g.Levels.campaign(21), { calibrate: false }); // no familiars on 21
+  assert.equal(g.Lessons.skyDue(q, 21, level).id, 'skill');
+  assert.ok(g.Lessons.dueAll(q, 21, level).every(l => !l.sky));
+  const fam = g.Levels.generate(g.Levels.campaign(23), { calibrate: false });
+  assert.equal(g.Lessons.skyDue(q, 23, fam).id, 'rescue', 'familiars first on a familiar level');
+  for (const l of g.LESSONS.filter(x => x.sky)) assert.ok(g.Levels.LESSON_SKIES[l.id], `${l.id} has a sky`);
+  // A Forge sky with familiars, never played before them in the campaign: the window instead.
+  for (const l of g.LESSONS) if (l.id !== 'rescue') q.tips[l.id] = true;
+  assert.equal(g.Lessons.due(q, 0, fam).id, 'rescue');
 });
 
 test('a lesson whose partner was met before it shows on its own', () => {

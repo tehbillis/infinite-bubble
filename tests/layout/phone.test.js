@@ -98,9 +98,8 @@ async function readLesson(page, step) {
 async function playThrough(size) {
   const { page, context, errors } = await openGame(size);
   try {
-    // Home -> Play. Level 37 for this player brings a lesson (its sky has
-    // familiars and is tall, both still new to this save, and combos arrive
-    // here), and so does the next start.
+    // Home -> Play. Level 37 for this player brings a lesson (its sky is
+    // tall, still new to this save), and so does the next start.
     await page.click('.btn-play', { force: true }); // force: its glow pulses, so it is never "stable"
     await toScreen(page, 'gameScreen');
     await readLesson(page, 'level started from Home');
@@ -167,7 +166,7 @@ test('a new powerup: its own window first, the level waits, and the gift flies t
   }
 });
 
-test('a new player practises first: popping, then golden orbs and festival treasures, with no level card, then level 1', async () => {
+test('a new player plays the tutorial first: five skies, each with its lessons and no level card, then level 1', async () => {
   const { page, context, errors } = await openGame({ width: 393, height: 851, phone: true, unlocked: 1 });
   try {
     // Whatever the date: no festival greeting in the way.
@@ -178,14 +177,16 @@ test('a new player practises first: popping, then golden orbs and festival treas
     const during = await page.evaluate(() => ({
       mode: App.current.mode,
       title: document.getElementById('modalTitle').textContent,
-      ok: document.querySelector('#modalActions .btn-primary').textContent,
+      buttons: [...document.querySelectorAll('#modalActions button')].map(b => b.textContent),
       sky: App.game.board.cells().map(([r, c, o]) => `${r},${c},${o.color}`),
     }));
     assert.equal(during.mode, 'practice');
     assert.match(during.title, /Cast your first orb/);
-    assert.match(during.ok, /Let’s try it out!/);
+    assert.equal(during.buttons.length, 2);
+    assert.match(during.buttons[0], /^Skip tutorial/);
+    assert.match(during.buttons[1], /^Let’s try it out!/);
     assert.deepEqual(during.sky, ['0,0,0', '0,1,0', '0,2,0', '0,9,0', '0,10,0'], 'three of one colour at one end of the top row, two at the other');
-    // Each practice sky: read its lessons, then cast where the game's own hint points until the sky is clear.
+    // Each sky: read its lessons, then cast where the game's own hint points until the sky is clear.
     const practise = async step => {
       await page.waitForFunction(s => App.current.mode === 'practice' && App.current.step === s && !document.getElementById('modal').hidden, step);
       const titles = [];
@@ -194,24 +195,140 @@ test('a new player practises first: popping, then golden orbs and festival treas
         await page.click('#modalActions .btn-primary');
       }
       await page.waitForFunction(() => App.game.phase === 'aim');
-      assert.equal(await page.evaluate(() => document.getElementById('introCard').hidden), true, `no level card on practice sky ${step}`);
+      assert.equal(await page.evaluate(() => document.getElementById('introCard').hidden), true, `no level card on tutorial sky ${step}`);
       for (let i = 0; i < 8 && !await page.evaluate(() => App.game.won); i++) {
         await page.evaluate(() => { const g = App.game; g.findHint(); g.aim.angle = g.hint.angle; g.fire(); });
         await page.waitForFunction(() => App.game.won || App.game.phase === 'aim');
       }
-      assert.equal(await page.evaluate(() => App.game.won), true, `practice sky ${step} cleared`);
+      assert.equal(await page.evaluate(() => App.game.won), true, `tutorial sky ${step} cleared`);
       return titles;
     };
     assert.deepEqual(await practise(1), ['Cast your first orb']);
-    // The second: golden orbs, and a festival's treasures while one runs.
-    const second = await page.waitForFunction(() => App.current.step === 2 && App.game.board.cells().map(([, c, o]) => `${c}:${o.kind}${o.token ? '+' + o.token : ''}`).join(' ')).then(h => h.jsonValue());
+    assert.deepEqual(await practise(2), ['Change your mind?']);
+    // The third: a cluster hanging from two orbs, a golden orb in it, and a festival's treasures while one runs.
+    const third = await page.waitForFunction(() => App.current.step === 3 && App.game.board.cells().filter(([, , o]) => o.kind === 'star' || o.token).map(([r, c, o]) => `${r},${c}:${o.kind}${o.token ? '+' + o.token : ''}`).join(' ')).then(h => h.jsonValue());
     const festival = await page.evaluate(() => !!Seasons.current());
-    assert.equal(second, festival ? '0:n 1:star 2:n 8:n+1 9:n+5 10:n' : '0:n 1:star 2:n 8:n 9:star 10:n', 'three at each end: a golden orb, and treasures or another golden orb');
-    assert.deepEqual(await practise(2), festival ? ['Golden orbs', 'Festival treasures'] : ['Golden orbs']);
+    assert.equal(third, festival ? '1,6:n+1 2,6:star 3,6:n+5' : '2,6:star');
+    assert.deepEqual(await practise(3), festival ? ['Let them fall', 'Golden orbs', 'Festival treasures'] : ['Let them fall', 'Golden orbs']);
+    assert.equal(await page.evaluate(() => App.game.maxDrop), 8, 'one cast dropped the lot');
+    assert.deepEqual(await practise(4), ['Combos']);
+    assert.equal(await page.evaluate(() => App.game.bestCombo), 4, 'a pair a cast: ×1, ×2, ×3, ×4');
+    assert.deepEqual(await practise(5), ['Casts to spare']);
+    // Its casts to spare pay at the win, then the tutorial is done.
+    await page.waitForFunction(() => document.getElementById('modalTitle').textContent.includes('ready'), null, { timeout: 10000 });
+    assert.equal(await page.evaluate(() => App.game.score >= App.game.level.starScores[2]), true, 'no misses: three stars');
+    await page.click('#modalActions .btn-primary');
     await page.waitForFunction(() => App.current.mode === 'campaign', null, { timeout: 8000 });
     await page.waitForSelector('#introCard', { state: 'visible' });
-    const after = await page.evaluate(() => ({ n: App.current.n, practice: App.player.practice, livesKept: App.player.lives === CONFIG.MAX_LIVES, wins: App.player.stats.wins, tokens: Object.values(App.player.festivals).reduce((sum, f) => sum + f.tokens, 0), lesson: !document.getElementById('modal').hidden }));
-    assert.deepEqual(after, { n: 1, practice: 2, livesKept: true, wins: 0, tokens: 0, lesson: false }, 'level 1 next, with its card and nothing else, and practice kept nothing');
+    const after = await page.evaluate(() => ({ n: App.current.n, practice: App.player.practice, livesKept: App.player.lives === CONFIG.MAX_LIVES, wins: App.player.stats.wins, tokens: Object.values(App.player.festivals).reduce((sum, f) => sum + f.tokens, 0), lesson: !document.getElementById('modal').hidden, targets: !!document.querySelector('#introCard .intro-stars') }));
+    assert.deepEqual(after, { n: 1, practice: 5, livesKept: true, wins: 0, tokens: 0, lesson: false, targets: true }, 'level 1 next, with its card (star targets on it) and nothing else, and the tutorial kept nothing');
+    assert.deepEqual(errors, [], 'script errors on the page');
+  } finally {
+    await context.close();
+  }
+});
+
+test('the tutorial can be skipped from any of its lessons: straight to level 1', async () => {
+  const { page, context, errors } = await openGame({ width: 393, height: 851, phone: true, unlocked: 1 });
+  try {
+    await page.evaluate(() => { const f = Seasons.current(); if (f) { Store.festival(App.player, f).greeted = true; App.player.tips.festivals = true; } });
+    await page.click('.btn-play', { force: true });
+    await toScreen(page, 'gameScreen');
+    await page.waitForSelector('#modal .lesson-modal', { state: 'visible' });
+    await page.click('#modalActions button:has-text("Skip tutorial")');
+    await page.waitForFunction(() => App.current.mode === 'campaign', null, { timeout: 8000 });
+    // Combos are a base of the game: level 1 brings them (the badge shows from the second cast).
+    await page.waitForSelector('#modal .lesson-modal', { state: 'visible' });
+    assert.equal(await page.textContent('#modalTitle'), 'Combos');
+    await readLesson(page, 'level 1 after skipping the tutorial');
+    const after = await page.evaluate(() => ({ n: App.current.n, practice: App.player.practice, swap: !!App.player.tips.swap, combo: !!App.player.tips.combo }));
+    assert.deepEqual(after, { n: 1, practice: 5, swap: false, combo: true }, 'the rest not met come later, on their levels');
+    assert.deepEqual(errors, [], 'script errors on the page');
+  } finally {
+    await context.close();
+  }
+});
+
+test('skill shots come on a lesson sky before level 11: thread the gap and level 11 follows; skipped, it counts as met', async () => {
+  const { page, context, errors } = await openGame({ width: 360, height: 640, phone: true, unlocked: 11 });
+  try {
+    await page.evaluate(() => { const f = Seasons.current(); if (f) { Store.festival(App.player, f).greeted = true; App.player.tips.festivals = true; } });
+    await page.click('.btn-play', { force: true });
+    await toScreen(page, 'gameScreen');
+    await page.waitForSelector('#modal .lesson-modal', { state: 'visible' });
+    const at = await page.evaluate(() => {
+      const box = s => document.querySelector(s).getBoundingClientRect();
+      return { title: document.getElementById('modalTitle').textContent, hud: document.getElementById('hudTitle').textContent, sky: App.current.sky,
+        modal: box('#modal .modal'), ok: box('#modalActions .btn-primary'), card: !document.getElementById('introCard').hidden, height: innerHeight };
+    });
+    assert.deepEqual([at.title, at.hud, at.sky, at.card], ['Skill shots', 'Lesson · Skill shots', 'skill', false]);
+    assert.ok(at.modal.top >= 0 && at.modal.bottom <= at.height + 0.5 && at.ok.bottom <= at.modal.bottom, 'the lesson window and its button fit the screen');
+    assert.match(await page.textContent('#modalActions'), /Skip lesson/);
+    await page.click('#modalActions .btn-primary');
+    await page.waitForFunction(() => App.game.phase === 'aim');
+    await assertOnScreen(page, 'the skill-shot sky');
+    // Aim near the line through the gap: it snaps on, threads, and the sky comes down.
+    const aim = await page.evaluate(() => {
+      const g = App.game; g.threadAim(0); const a = g.threads[0] - 0.03;
+      g.updateAim({ x: g.shooterX + Math.cos(a) * 200, y: g.shooterY - Math.sin(a) * 200 });
+      const snapped = g.aim.angle === g.threads[0];
+      g.fire();
+      return snapped;
+    });
+    assert.ok(aim, 'the aim snaps onto the line through the gap');
+    await page.waitForFunction(() => App.current.mode === 'campaign', null, { timeout: 15000 });
+    const after = await page.evaluate(() => ({ n: App.current.n, skill: !!App.player.tips.skill, skillShots: App.game.skillShots }));
+    assert.deepEqual([after.n, after.skill], [11, true]);
+    await readLesson(page, 'level 11 after its lesson sky'); // drops and golden orbs, then the card
+    // Another player skips it: straight to level 11, and it does not come again.
+    await page.evaluate(() => { App.game.stop(); App.player.tips.skill = false; startCampaign(11); });
+    await page.waitForSelector('#modal .lesson-modal', { state: 'visible' });
+    await page.click('#modalActions button:has-text("Skip lesson")');
+    await page.waitForFunction(() => App.current.mode === 'campaign');
+    const next = await page.evaluate(() => !document.getElementById('modal').hidden && document.getElementById('modalTitle').textContent);
+    if (next) await readLesson(page, `level 11's own lesson (${next}) after skipping`);
+    else await page.waitForSelector('#introCard', { state: 'visible' });
+    assert.deepEqual(await page.evaluate(() => [App.current.mode, App.current.n, App.player.tips.skill]), ['campaign', 11, true]);
+    assert.deepEqual(errors, [], 'script errors on the page');
+  } finally {
+    await context.close();
+  }
+});
+
+test('the Star Forge is open from the start, and after level 15 a lesson at home shows the way there', async () => {
+  const { page, context, errors } = await openGame({ width: 360, height: 640, phone: true, unlocked: 2 });
+  try {
+    await toScreen(page, 'homeScreen');
+    await page.evaluate(() => { while (!document.getElementById('modal').hidden) closeModal(); });
+    assert.equal(await page.evaluate(() => document.getElementById('forgeButton').classList.contains('locked') || !!document.querySelector('#forgeButton .tile-lock')), false, 'no lock on the tile');
+    await page.click('#forgeButton', { force: true }); // the home screen's tiles settle in
+    await toScreen(page, 'forgeScreen');
+    assert.equal(await page.evaluate(() => App.player.tips.forge), undefined, 'a visit before level 16 is not the lesson');
+    // Level 15 won: home brings the lesson, with its picture, and its button goes there.
+    await page.evaluate(() => {
+      const p = App.player;
+      p.unlocked = 16;
+      for (const l of LESSONS) if (l.id !== 'forge') p.tips[l.id] = true;
+      const f = Seasons.current(); if (f) Store.festival(p, f).greeted = true;
+      Grimoire.check(p);
+      Store.save();
+      goHome();
+    });
+    await page.waitForSelector('#modal .lesson-modal', { state: 'visible', timeout: 8000 });
+    const at = await page.evaluate(() => {
+      const box = s => document.querySelector(s).getBoundingClientRect();
+      return { title: document.getElementById('modalTitle').textContent, demo: !!document.querySelector('#modal canvas.lesson-demo'),
+        modal: box('#modal .modal'), ok: box('#modalActions .btn-primary'), ok2: document.querySelector('#modalActions .btn-primary').textContent, height: innerHeight,
+        buttons: [...document.querySelectorAll('#modalActions button')].map(b => ({ text: b.textContent.trim(), bottom: b.getBoundingClientRect().bottom })) };
+    });
+    assert.deepEqual([at.title, at.demo], ['Have you found the Star Forge?', true]);
+    assert.ok(at.modal.top >= 0 && at.modal.bottom <= at.height + 0.5 && at.buttons.every(b => b.bottom <= at.modal.bottom), 'the lesson window and its buttons fit the screen');
+    assert.match(at.ok2, /Show me/);
+    assert.deepEqual(at.buttons.map(b => b.text), ['Another time', 'Show me'], 'it can wait for another time');
+    assert.equal(new Set(at.buttons.map(b => Math.round(b.bottom))).size, 1, 'side by side, each on one line');
+    await page.click('#modalActions .btn-primary');
+    await toScreen(page, 'forgeScreen');
+    assert.equal(await page.evaluate(() => App.player.tips.forge), true);
     assert.deepEqual(errors, [], 'script errors on the page');
   } finally {
     await context.close();
@@ -383,7 +500,9 @@ test('the win screen: a sigil row opens the sigils to swipe through, a Moon Task
       startCampaign(25);
     });
     await toScreen(page, 'gameScreen');
-    await page.evaluate(() => { closeModal(); onLevelEnd({ won: true, score: 8893, stars: 3, stardust: 20, popped: 26, dropped: 61, maxDrop: 60, freed: 5, bestCombo: 2 }); });
+    // Enough of everything that whichever tasks the day dealt, they finish (a
+    // golden orb and a powerup too: the three tasks can be combo, golden and powerup).
+    await page.evaluate(() => { closeModal(); onLevelEnd({ won: true, score: 8893, stars: 3, stardust: 20, popped: 26, dropped: 61, maxDrop: 60, freed: 5, bestCombo: 5, goldens: 1, powerupsUsed: 1 }); });
     await page.waitForSelector('#modal .sigil-row', { state: 'visible' });
     assert.equal(await page.textContent('#modalTitle'), 'Victory!');
     assert.ok(await page.isVisible('#modal .moon-row'), 'the finished Moon Task shows on the win screen');
@@ -395,6 +514,14 @@ test('the win screen: a sigil row opens the sigils to swipe through, a Moon Task
     }));
     const dealt = await played();
     assert.ok(dealt.down >= 3 && dealt.waiting >= 4, `stats face down and rewards waiting at first: ${JSON.stringify(dealt)}`);
+    // The way on looks like the other buttons while the rewards come in (it has the focus all along).
+    const onward = () => page.evaluate(() => {
+      const b = [...document.querySelectorAll('#modalActions button')].find(x => /Level 26/.test(x.textContent));
+      return { cls: b.className, focused: document.activeElement === b };
+    });
+    const early = await onward();
+    assert.ok(/btn-ghost/.test(early.cls) && !/btn-primary/.test(early.cls), `Level 26 is plain while the rewards come in: ${early.cls}`);
+    assert.equal(early.focused, true, 'and has the focus, for Enter');
     await page.click('#modal .result-score');
     await page.waitForTimeout(700); // the cards finish turning over
     const shown = await played();
@@ -404,6 +531,8 @@ test('the win screen: a sigil row opens the sigils to swipe through, a Moon Task
     const sizes = await page.$eval('#modal .stat', s => [s.querySelector('b span'), s.querySelector(':scope > span')].map(n => parseFloat(getComputedStyle(n).fontSize)));
     assert.ok(sizes[0] > sizes[1] * 1.3, `a stat's number stands bigger than its label: ${sizes}`);
     assert.deepEqual(await page.$$eval('#modalActions button', bs => bs.map(b => b.textContent.trim())), ['Replay', 'Level 26 ▶', 'Home'], 'a campaign win can be replayed');
+    const lit = await onward();
+    assert.ok(/btn-primary/.test(lit.cls) && /btn-ripe/.test(lit.cls) && !/btn-ghost/.test(lit.cls), `with every reward in, Level 26 lights up: ${lit.cls}`);
     const waiting = () => page.evaluate(() => ({
       sigil: document.querySelector('#modal .sigil-row').classList.contains('claim'),
       moon: document.querySelector('#modal .moon-row').classList.contains('claim'),

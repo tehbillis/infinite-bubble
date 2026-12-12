@@ -13,11 +13,37 @@ test('a cast scores 10 per pop and 30 per drop, 40 per drop from 5 drops up', ()
   assert.equal(Scoring.cast(0, 5), 200);
 });
 
-test('the combo multiplier grows by a quarter from the second popping cast', () => {
-  assert.equal(Scoring.combo(0), 1);
-  assert.equal(Scoring.combo(1), 1);
-  assert.equal(Scoring.combo(2), 1.25);
-  assert.equal(Scoring.combo(5), 2);
+test('the combo is its own multiplier, in whole steps up to ×5', () => {
+  assert.equal(Scoring.mult(0), 1);
+  assert.equal(Scoring.mult(1), 1);
+  assert.equal(Scoring.mult(2), 2);
+  assert.equal(Scoring.mult(5), 5);
+  let c = {};
+  for (let i = 0; i < 7; i++) c = Scoring.step(c, true);
+  assert.deepEqual({ ...c }, { combo: 5, slipped: false }, 'it stops at ×5');
+});
+
+test('a miss costs a step, a second in a row ends the combo, and a skill shot holds it', () => {
+  const after = (start, ...casts) => casts.reduce((c, [hit, skill]) => Scoring.step(c, hit, skill), start);
+  const x4 = { combo: 4, slipped: false };
+  assert.deepEqual({ ...after(x4, [false]) }, { combo: 3, slipped: true });
+  assert.deepEqual({ ...after(x4, [false], [false]) }, { combo: 0, slipped: false });
+  assert.deepEqual({ ...after(x4, [false], [true]) }, { combo: 4, slipped: false }, 'a hit after a miss climbs again');
+  assert.deepEqual({ ...after(x4, [false], [true], [false]) }, { combo: 3, slipped: true }, 'misses apart cost a step each');
+  assert.deepEqual({ ...after(x4, [false, true]) }, { combo: 4, slipped: false }, 'a skill shot that clears nothing holds it');
+  assert.deepEqual({ ...after(x4, [false], [false, true], [false]) }, { combo: 0, slipped: false }, 'held, still one miss from the end');
+  assert.deepEqual({ ...after({ combo: 1, slipped: false }, [false]) }, { combo: 0, slipped: false });
+});
+
+test('what a cast pays: the combo on every point, a skill shot doubles it, a powerup counts its orbs as drops', () => {
+  assert.equal(Scoring.pay({ popped: 3, dropped: 4, combo: 3 }).total, (30 + 120) * 3);
+  assert.equal(Scoring.pay({ popped: 3, combo: 2, skill: 1 }).total, 30 * 2 * 2 + 150);
+  assert.equal(Scoring.pay({ popped: 3, combo: 1, spirits: 2 }).total, 30 + 200, 'familiars are not multiplied');
+  // A Comet: 6 orbs hit and 2 dropped are 8 drops, 40 each (5 or more), at ×2 with no combo…
+  assert.deepEqual({ ...Scoring.pay({ popped: 6, dropped: 2, combo: 1, power: true }) }, { mult: 2, popEach: 80, dropEach: 80, total: 640 });
+  // …or at the combo, if it is more.
+  assert.equal(Scoring.pay({ popped: 6, dropped: 2, combo: 4, power: true }).total, 8 * 40 * 4);
+  assert.equal(Scoring.pay({ popped: 3, combo: 1, power: true }).total, 3 * 30 * 2, 'under 5 orbs, 30 each');
 });
 
 test('the bot values a freed familiar over drops, and a drop over a pop', () => {
