@@ -201,6 +201,16 @@ h1, h2, h3, p { margin: 0; }
 .btn-primary:active, .btn-play:active { transform: translateY(4px); box-shadow: inset 0 0 0 4px var(--foil), inset 0 0 0 5.5px var(--jet), 0 1px 0 var(--jet); }
 .btn-ghost { background: var(--card); color: var(--foil); border: 2.5px solid var(--foil); box-shadow: 0 5px 0 var(--jet); }
 .btn-ghost:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--jet); }
+/* The win screen's way on (ripen() in js/ui.js): plain while the rewards come
+   in, then foil with a pop, a shine and three glows, like a row to claim. */
+.btn-ripe { position: relative; overflow: hidden; animation: btnRipe 0.45s ease-out, btnGlow 1.4s ease-in-out 0.45s 3; }
+.btn-ripe::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; transform: translateX(-120%);
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.6) 50%, transparent 70%);
+  animation: claimShine 1.4s ease-in-out 0.55s 3;
+}
+@keyframes btnRipe { 0% { transform: scale(0.94); } 55% { transform: scale(1.07); } 100% { transform: none; } }
+@keyframes btnGlow { 50% { box-shadow: inset 0 0 0 4px var(--foil), inset 0 0 0 5.5px var(--jet), 0 5px 0 var(--jet), 0 0 22px 4px color-mix(in srgb, var(--foil) 65%, transparent); } }
 .btn-small { padding: 9px 14px; font-size: 0.9rem; }
 .btn-wide { width: 100%; margin-top: 18px; }
 .btn[disabled] { opacity: 0.45; pointer-events: none; }
@@ -449,6 +459,9 @@ h1, h2, h3, p { margin: 0; }
 .intro-card h3 { font-family: var(--display); font-weight: 400; color: var(--foil); font-size: 1.6rem; margin-bottom: 6px; }
 .intro-card p { color: var(--text); line-height: 1.4; }
 .intro-card .intro-goal { margin-top: 10px; font-size: 1.05rem; }
+.intro-card .intro-stars { margin-top: 6px; font-size: 0.95rem; color: var(--text); }
+.intro-card .intro-stars b { color: var(--foil); font-weight: 400; letter-spacing: -1px; }
+.intro-card .intro-best { color: var(--muted); }
 .intro-card .intro-ok { pointer-events: auto; margin-top: 16px; min-width: 140px; }
 .button-row .btn.btn-quiet { flex: 1 1 100px; padding-top: 8px; padding-bottom: 8px; font-size: 0.9rem; opacity: 0.85; }
 @keyframes introIn { from { opacity: 0; transform: translate(-50%, -30%) scale(0.8); } }
@@ -504,8 +517,52 @@ h1, h2, h3, p { margin: 0; }
 .result-lines { display: flex; flex-direction: column; gap: 6px; margin: 12px 0 4px; }
 .result-line { display: flex; justify-content: space-between; padding: 8px 14px; border-radius: 6px; background: var(--card2); font-size: 0.95rem; }
 .result-line b { color: var(--foil); }
-.reward-chip { display: inline-flex; gap: 6px; align-items: center; padding: 8px 14px; border-radius: 6px; background: var(--card2); margin: 4px; font-weight: 900; animation: modalIn 0.5s backwards; }
+/* Chips in a row line up by their middles, so a powerup's big icon can't lift its chip off the line. */
+.reward-chip { display: inline-flex; gap: 6px; align-items: center; padding: 8px 14px; border-radius: 6px; background: var(--card2); margin: 4px; font-weight: 900; vertical-align: middle; animation: modalIn 0.5s backwards; }
 .reward-chip.bonus { box-shadow: inset 0 0 0 2px var(--seal); }
+/* A powerup won: its icon drawn big, spilling out of the chip, and alive.
+   The comet sails, shedding sparks, a glow round its head; the Moon Bomb's corona
+   turns slowly and its star twinkles; the Prism's ring of colours turns; the
+   Crystal Ball floats, a star twinkling in it. (Reduced motion stills them all.) Parts are
+   picked by their order in the icon's drawing (js/icons.js), and turn about
+   points in its 24-unit grid. */
+.reward-chip.power-chip { margin: 8px 6px; padding-left: 10px; }
+.power-chip .ic { width: 2.5em; height: 2.5em; margin: -0.75em -0.1em -0.75em -0.45em; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45)); }
+.power-chip .ic * { transform-box: view-box; }
+.ic .cfx { display: none; }
+/* The comet: its three trails flicker, each from the head to its own beat,
+   and shed sparks that drift off behind it and fade, while a red glow
+   breathes round the head. */
+.power-chip .ic-comet { animation: cometSail 2.6s ease-in-out infinite; }
+.power-chip .ic-comet .cfx { display: inline; }
+.power-chip .ic-comet .tl { transform-origin: 11.6px 11.6px; animation: trailFlick 0.4s ease-in-out infinite alternate; }
+.power-chip .ic-comet .ts1 { transform-origin: 14px 10.2px; animation: trailFlick 0.4s ease-in-out -0.15s infinite alternate; }
+.power-chip .ic-comet .ts2 { transform-origin: 10.2px 14px; animation: trailFlick 0.4s ease-in-out -0.28s infinite alternate; }
+.power-chip .ic-comet .halo { fill: none; stroke: var(--ic-acc); stroke-width: 2.4; filter: blur(1px); transform-origin: 15.5px 15.5px; animation: cometHalo 1.4s ease-in-out infinite; }
+.power-chip .ic-comet .em { fill: var(--ic-line); stroke: none; transform-box: fill-box; transform-origin: 50% 50%; animation: ember 1s ease-out infinite; }
+.power-chip .ic-comet .em2 { animation-duration: 0.85s; animation-delay: -0.2s; }
+.power-chip .ic-comet .em3 { animation-duration: 0.9s; animation-delay: -0.5s; }
+.power-chip .ic-comet .em4 { animation-duration: 1.15s; animation-delay: -0.7s; }
+.power-chip .ic-comet .em5 { animation-duration: 1.05s; animation-delay: -0.35s; }
+@keyframes cometSail { 0%, 100% { transform: translate(-1px, -1px) rotate(-3deg); } 50% { transform: translate(1.5px, 1.5px) rotate(3deg); } }
+@keyframes trailFlick { from { transform: scale(0.9); } to { transform: scale(1.05); } }
+@keyframes cometHalo { 0%, 100% { opacity: 0.25; transform: scale(0.95); } 50% { opacity: 0.8; transform: scale(1.18); } }
+@keyframes ember { from { transform: translate(0, 0) scale(1); opacity: 1; } to { transform: translate(-5px, -4.4px) scale(0.3); opacity: 0; } }
+.power-chip .ic-bomb path:nth-of-type(1) { transform-origin: 12px 12px; animation: powerSpin 14s linear infinite; }
+.power-chip .ic-bomb path:nth-of-type(2) { transform-origin: 7.4px 7.4px; animation: bombTwinkle 1.7s ease-in-out infinite; }
+@keyframes bombTwinkle {
+  0%, 100% { transform: scale(0.55) rotate(0deg); opacity: 0.55; }
+  45% { transform: scale(1.35) rotate(45deg); opacity: 1; }
+  60% { transform: scale(1) rotate(60deg); opacity: 0.9; }
+}
+.power-chip .ic-prism .rb { transform-origin: 12px 12px; animation: powerSpin 7s linear infinite; }
+.power-chip .ic-prism path.a { animation: glint 1.8s ease-in-out infinite; }
+.power-chip .ic-ball { animation: ballFloat 2.4s ease-in-out infinite; }
+.power-chip .ic-ball path:nth-of-type(2) { animation: glint 1.6s ease-in-out infinite; }
+.power-chip .ic-ball path:nth-of-type(3) { transform-origin: 13.8px 12px; animation: bombTwinkle 2s ease-in-out infinite; }
+@keyframes ballFloat { 0%, 100% { transform: translateY(1.5px); } 50% { transform: translateY(-2px); } }
+@keyframes glint { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+@keyframes powerSpin { to { transform: rotate(360deg); } }
 
 .settings-list { display: flex; flex-direction: column; gap: 10px; text-align: left; }
 .toggle { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-radius: 6px; background: var(--card2); }
@@ -656,6 +713,12 @@ h1, h2, h3, p { margin: 0; }
   100% { transform: perspective(420px) rotateY(0deg); }
 }
 .stat-card > * { grid-area: 1 / 1; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+/* Its face is framed like a turned fortune card (.tarot-face): a foil edge and
+   a finer line set in from it. */
+.stat-card .stat {
+  padding: 12px 8px; background: var(--card); border: 2px solid var(--foil);
+  box-shadow: inset 0 0 0 3px var(--card), inset 0 0 0 4.5px var(--foil2), 0 5px 0 var(--jet);
+}
 .stat-card .tarot-back {
   position: relative; inset: auto; transform: rotateY(180deg); border-radius: 6px; padding: 0; font-size: 1.3rem;
   background-size: 6px, 6px, 6px, 6px, auto;
@@ -1088,6 +1151,9 @@ button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; tr
 .lesson-stage::after { bottom: -10px; left: -10px; width: 15px; height: 15px; animation-delay: -1.2s; }
 @keyframes lessonTwinkle { 50% { opacity: 0.3; transform: scale(0.55) rotate(45deg); } }
 .lesson-modal .lesson .lesson-text { margin-top: 0; font-size: 1.05rem; }
+/* Its buttons keep their words on one line: side by side where they fit, one
+   above the other where they don't. */
+.lesson-modal .button-row .btn { white-space: nowrap; padding-left: 16px; padding-right: 16px; }
 .reward-chip.lesson-gift { margin-top: 14px; color: var(--foil); box-shadow: inset 0 0 0 2px var(--foil2); animation-delay: 0.45s; }
 .power.bump { animation: bump 0.5s; }
 
@@ -1100,6 +1166,11 @@ button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; tr
 .howto-item b { color: var(--text); }
 .howto-item p { color: var(--muted); font-size: 0.92rem; margin-top: 2px; }
 .howto-more { text-align: center; color: var(--muted); font-style: italic; }
+.tutorial-stars { text-align: center; font-size: 1.15rem; margin-bottom: 8px; }
+.tutorial-stars b { color: var(--foil); font-size: 1.6rem; letter-spacing: 2px; }
+.howto-rules { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin: 0; }
+.howto-rules dt { color: var(--text); font-weight: 800; }
+.howto-rules dd { margin: 0; color: var(--muted); font-size: 0.92rem; }
 @media (min-width: 560px) {
   .howto-item { flex-direction: row; align-items: center; gap: 14px; }
   .howto-item .lesson-demo { flex: 0 0 180px; margin: 0; }

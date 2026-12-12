@@ -98,6 +98,8 @@ function toast(msg, onTap) {
 const ModalState = { opener: null, dismiss: null, stack: [] };
 
 // kicker: a line above the title. cls: a class for this one dialog's frame.
+// An action that is primary and `later` looks like the rest (but has the
+// focus) until ripen() lights it: the win screen's way on, once its rewards are in.
 // over: open on top of the dialog that is up, which comes back, as it was,
 // when this one closes (a sigil's page from the win screen).
 function openModal({ title, body, actions = [], dismissable = true, onClose, kicker, cls, over }) {
@@ -113,7 +115,7 @@ function openModal({ title, body, actions = [], dismissable = true, onClose, kic
   if (typeof body === 'string') b.append(el('p', { text: body }));
   else if (body) b.append(body);
   $('modalActions').replaceChildren(...actions.map(a => el('button', {
-    type: 'button', class: `btn ${a.primary ? 'btn-primary' : 'btn-ghost'}${a.small ? ' btn-quiet' : ''}${a.cant ? ' btn-cant' : ''}`, disabled: a.disabled || a.cant,
+    type: 'button', class: `btn ${a.primary && !a.later ? 'btn-primary' : 'btn-ghost'}${a.primary && a.later ? ' btn-later' : ''}${a.small ? ' btn-quiet' : ''}${a.cant ? ' btn-cant' : ''}`, disabled: a.disabled || a.cant,
     onclick: () => { Sound.click(); if (!a.keepOpen) closeModal(); a.onClick?.(); },
   }, a.label)));
   const m = $('modal');
@@ -121,9 +123,16 @@ function openModal({ title, body, actions = [], dismissable = true, onClose, kic
   $('modalScroll').scrollTop = 0;
   ModalState.dismiss = dismissable ? () => { closeModal(); onClose?.(); } : null;
   m.onclick = e => { if (e.target === m) ModalState.dismiss?.(); };
-  const first = $('modalActions').querySelector('.btn-primary') || $('modalActions').querySelector('button');
+  const first = $('modalActions').querySelector('.btn-primary, .btn-later') || $('modalActions').querySelector('button');
   first?.focus({ preventScroll: true });
   Back.later();
+}
+
+// A `later` action, lit up now: it turns to foil with a pop and a few glows.
+function ripen(btn) {
+  if (!btn?.classList.contains('btn-later')) return;
+  btn.classList.remove('btn-later', 'btn-ghost');
+  btn.classList.add('btn-primary', 'btn-ripe');
 }
 
 // Everything a dialog is made of, kept as it is (its buttons keep their actions).
@@ -235,7 +244,7 @@ function livesRow(p) {
 // Play the current level again (campaign, Star Forge or practice).
 function replayCurrent() {
   const cur = App.current;
-  if (cur.mode === 'practice') startPractice(cur.step);
+  if (cur.mode === 'practice') { if (cur.sky) startLessonSky(cur.sky, cur.then); else startPractice(cur.step, { replay: cur.replay }); }
   else if (cur.mode === 'campaign') startCampaign(cur.n); else startForge(cur.opts);
 }
 
@@ -263,7 +272,7 @@ function rewardChips(r) {
   if (r.firstWin) out.push(el('span', { class: 'reward-chip bonus', text: `🌅 First win today +${r.firstWin} ✨` }));
   for (const b of r.bonuses || []) out.push(el('span', { class: 'reward-chip bonus', text: `${b.icon} ${b.label} +${b.stardust} ✨` }));
   if (r.theme) out.push(el('span', { class: 'reward-chip bonus', text: `🎨 ${THEMES[r.theme].name} theme, yours to keep` }));
-  for (const [id, n] of Object.entries(r.powerups || {})) if (n) out.push(el('span', { class: 'reward-chip', text: `${POWERUPS[id].icon} ${POWERUPS[id].name} ×${n}` }));
+  for (const [id, n] of Object.entries(r.powerups || {})) if (n) out.push(el('span', { class: 'reward-chip power-chip', text: `${POWERUPS[id].icon} ${POWERUPS[id].name} ×${n}` }));
   if (r.lives) out.push(el('span', { class: 'reward-chip', text: `💜 +${r.lives} ${r.lives === 1 ? 'life' : 'lives'}` }));
   out.forEach((c, i) => { c.style.animationDelay = `${0.3 + i * 0.15}s`; });
   return el('div', {}, out);
@@ -457,7 +466,6 @@ function renderHome() {
   bonus.hidden = !Store.firstWinAvailable(p);
   Icons.setText(bonus, `🌅 First win +${CONFIG.FIRST_WIN_BONUS} ✨`);
   renderFestivalBanner();
-  renderForgeTile(p);
   renderProgressRow();
   renderRaceCard();
   renderQuests();
@@ -483,7 +491,7 @@ function lessonDemo(lesson) {
 // it is, its picture in a gilded frame, and any powerups that come with it,
 // which fly down to the power bar when the player is ready. onOk runs after
 // the button; onClose after Escape or a tap outside.
-function lessonWindow(lesson, { label = lesson.ok || 'Lovely ✦', onOk, onClose = onOk } = {}) {
+function lessonWindow(lesson, { label = lesson.ok || 'Lovely ✦', onOk, onClose = onOk, more = [] } = {}) {
   const gift = lesson.gift ? el('span', { class: 'reward-chip lesson-gift', text: Lessons.giftText(lesson) }) : null;
   Sound.powerup();
   openModal({
@@ -495,7 +503,7 @@ function lessonWindow(lesson, { label = lesson.ok || 'Lovely ✦', onOk, onClose
       el('p', { class: 'lesson-text', text: lesson.text }),
       gift,
     ]),
-    actions: [{
+    actions: [...more, {
       label, primary: true, keepOpen: true,
       onClick: () => {
         if (gift) flyRewards(gift, `power-${lesson.power}`, POWERUPS[lesson.power].icon, 4, true);
@@ -514,7 +522,9 @@ function homeLesson(lesson) {
   Lessons.learn(p, lesson);
   Tuning.use(p, `lesson:${lesson.id}`);
   const forge = lesson.id === 'forge';
-  lessonWindow(lesson, { label: forge ? 'Visit the Forge ✦' : 'Lovely ✦', onOk: forge ? openForge : renderHome, onClose: renderHome });
+  // The Forge's can wait: it has shown the way there, so it won't ask again.
+  const more = forge ? [{ label: 'Another time', small: true, onClick: renderHome }] : [];
+  lessonWindow(lesson, { label: forge ? 'Show me ✦' : 'Lovely ✦', onOk: forge ? openForge : renderHome, onClose: renderHome, more });
 }
 
 // ---------- Wheel of the Year ----------
@@ -703,15 +713,16 @@ function festivalWinRow(p, fest, gained, blessed) {
     fill.style.transition = '';
     fill.style.width = festPct(after);
   };
+  // The next row doesn't wait out the usual gap: it comes in as the bar ends.
   row.play = fast => {
     count.textContent = `${after.tokens}/${after.goal}`;
-    if (!reached.length) { fill.style.width = festPct(after); return WIN_PACE.bar; }
+    if (!reached.length) { fill.style.width = festPct(after); return WIN_PACE.bar - WIN_PACE.gap; }
     Sound.chime(4);
     if (fast) { paid.classList.remove('zoom-wait'); restart(); return 0; }
     fill.style.width = '100%';
     setTimeout(() => paid.classList.remove('zoom-wait'), WIN_PACE.bar);
     setTimeout(restart, WIN_PACE.bar + 300);
-    return WIN_PACE.bar * 2 + 300 + WIN_PACE.zoom;
+    return WIN_PACE.bar * 2 + 300 + WIN_PACE.zoom - WIN_PACE.gap;
   };
   return row;
 }
@@ -1194,9 +1205,12 @@ function startCampaign(n) {
   if (n === 1 && p.unlocked === 1 && (p.practice || 0) < PRACTICE_SKIES) return startPractice();
   Store.refreshLives(p);
   if (p.lives <= 0) return outOfLives(() => startCampaign(n));
-  const params = Levels.campaign(n);
+  const level = Levels.generate(Levels.campaign(n));
+  // Something new with a lesson sky of its own (skill shots, familiars) is played there first.
+  const sky = Lessons.skyDue(p, n, level);
+  if (sky) return startLessonSky(sky.id, n);
   App.current = { mode: 'campaign', n };
-  startLevel(Levels.generate(params));
+  startLevel(level);
 }
 
 function startForge(opts = App.forge) {
@@ -1207,28 +1221,47 @@ function startForge(opts = App.forge) {
   startLevel(Levels.generate(Levels.forge(opts)));
 }
 
-// Practice: before level 1, a new player tries things on tiny skies of one
-// colour (Levels.practice): 1, popping; 2, golden orbs and, while a festival
-// runs, its treasures. Each sky's lessons come up over it, then play starts at
-// once: no level card, no lives, nothing counted or kept. Clearing one goes on
-// to the next, then level 1; running out of casts starts it again.
-const PRACTICE_SKIES = 2;
-const practiceLessons = (step, fest) => (step === 1 ? ['aim'] : ['golden', ...(fest ? ['tokens'] : [])]);
+// The tutorial: before level 1, a new player tries each basic on a tiny sky
+// of its own (Levels.practice; App.current.mode 'practice'). Each sky's
+// lessons come up over it, then play starts at once: no level card, no lives,
+// nothing counted or kept. Clearing one goes on to the next, then level 1;
+// running out of casts starts it again. Any lesson window, or the pause menu,
+// can skip the rest: lessons not met yet come on their levels instead. How to
+// Play can run it again (replay: it ends back home).
+const PRACTICE_SKIES = Levels.TUTORIAL.length;
+const practiceLessons = (step, fest) => [['aim'], ['swap'], ['drop', 'golden', ...(fest ? ['tokens'] : [])], ['combo'], ['stars']][step - 1];
 
-function startPractice(step = (App.player.practice || 0) + 1) {
+function startPractice(step = (App.player.practice || 0) + 1, { replay = false } = {}) {
+  const p = App.player, fest = step === 3 ? festNow(p) : null;
+  Tuning.use(p, `play:practice${step}`);
+  playPracticeSky({ mode: 'practice', step, replay }, Levels.practice(step, { great: fest ? FESTIVAL_RULES.GREAT_VALUE : 0 }), practiceLessons(step, fest), {
+    title: `Tutorial ${step}/${PRACTICE_SKIES}`, fest, skip: replay ? null : { label: 'Skip tutorial', run: skipTutorial },
+  });
+}
+
+// A lesson sky (Levels.lessonSky): a lesson played on a little sky of its own
+// just before campaign level n, which follows. It counts as met once the sky
+// is won or skipped: quit partway, and it comes again before level n.
+function startLessonSky(id, n) {
+  Tuning.use(App.player, `play:lesson_${id}`);
+  playPracticeSky({ mode: 'practice', sky: id, then: n }, Levels.lessonSky(id), [id], {
+    title: `Lesson · ${Lessons.get(id).title}`, learnNow: false, skip: { label: 'Skip lesson', run: skipLessonSky },
+  });
+}
+
+// A practice sky (the tutorial's, or a lesson's): its lessons come up over
+// it, then play starts at once, with no level card.
+function playPracticeSky(current, level, lessonIds, { title, fest = null, skip = null, learnNow = true }) {
   Calibration.cancel();
   closeModal();
   const p = App.player, g = App.game;
-  const fest = step === 2 ? festNow(p) : null;
-  App.current = { mode: 'practice', step };
+  App.current = current;
   App.attempt = null;
   App.reported = null;
   App.fest = fest; // for the HUD's count only: practice keeps nothing
   lastHud = {};
   showScreen('gameScreen');
-  $('hudTitle').textContent = 'Practice';
-  Tuning.use(p, `play:practice${step}`);
-  const level = Levels.practice(step, { great: fest ? FESTIVAL_RULES.GREAT_VALUE : 0 });
+  $('hudTitle').textContent = title;
   g.start(level, { holdIntro: true, hints: true, powerups: [], meter: false, ...(fest ? { token: fest.token, tokenCount: 0 } : {}) });
   Sky.setConstellation(null);
   renderPowerbar();
@@ -1238,13 +1271,14 @@ function startPractice(step = (App.player.practice || 0) + 1) {
   let open = true;
   g.introWait = true;
   g.onIntroSkip = () => { if (open) { open = false; closeModal(); } };
-  const lessons = practiceLessons(step, fest).map(id => Lessons.get(id));
+  const lessons = lessonIds.map(id => Lessons.get(id));
   const show = i => {
     const lesson = lessons[i], last = i === lessons.length - 1;
-    Lessons.learn(p, lesson);
+    if (learnNow) Lessons.learn(p, lesson);
     Tuning.use(p, `lesson:${lesson.id}`);
     lessonWindow(lesson, {
       label: last ? 'Let’s try it out! ✦' : 'Next ✦',
+      more: skip ? [{ label: skip.label, small: true, onClick: () => { open = false; skip.run(); } }] : [],
       onOk: () => { if (!open) return; if (!last) { show(i + 1); return; } open = false; g.dismissIntro(); },
     });
   };
@@ -1252,11 +1286,51 @@ function startPractice(step = (App.player.practice || 0) + 1) {
 }
 
 function practiceEnd(result) {
-  const p = App.player, step = App.current.step;
-  if (!result.won) { startPractice(step); return; }
-  p.practice = step;
+  const p = App.player, { step, replay, sky, then } = App.current;
+  if (sky) {
+    if (!result.won) { startLessonSky(sky, then); return; }
+    Lessons.learn(p, Lessons.get(sky));
+    startCampaign(then);
+    return;
+  }
+  if (!result.won) { startPractice(step, { replay }); return; }
+  if (!replay) { p.practice = Math.max(p.practice || 0, step); Store.save(); }
+  if (step < PRACTICE_SKIES) { startPractice(step + 1, { replay }); return; }
+  Tuning.use(p, 'tutorial:done');
+  openModal({
+    kicker: '✦ Tutorial complete ✦',
+    title: 'You’re ready!',
+    body: el('div', {}, [
+      el('p', { class: 'tutorial-stars', 'aria-label': `${result.stars} stars, ${result.score} points` }, [el('b', { text: '★'.repeat(result.stars) }), ` ${U.fmtNum(result.score)}`]),
+      el('p', { text: 'Those are the basics. Everything else you’ll meet as you go, one new thing at a time.' }),
+      el('p', { class: 'muted', text: 'How to Play has it all again whenever you want it.' }),
+    ]),
+    actions: replay
+      ? [{ label: '🏠 Home', primary: true, onClick: goHome }]
+      : [{ label: 'Level 1 ▶', primary: true, onClick: () => startCampaign(1) }],
+    dismissable: false,
+  });
+}
+
+// Past a lesson sky, straight to its level: the lesson counts as met.
+function skipLessonSky() {
+  const p = App.player, { sky, then } = App.current;
+  Lessons.learn(p, Lessons.get(sky));
+  Tuning.use(p, `lesson_skip:${sky}`);
+  closeModal();
+  App.game.stop();
+  startCampaign(then);
+}
+
+// Straight to level 1; lessons not met yet come on their own levels.
+function skipTutorial() {
+  const p = App.player;
+  p.practice = PRACTICE_SKIES;
   Store.save();
-  if (step < PRACTICE_SKIES) startPractice(step + 1); else startCampaign(1);
+  Tuning.use(p, 'tutorial:skip');
+  closeModal();
+  App.game.stop();
+  startCampaign(1);
 }
 
 function startLevel(level) {
@@ -1362,6 +1436,12 @@ function showLevelCard(level) {
     el('p', { text: level.title }),
     el('p', { class: 'intro-goal', text: `${goalText(level, getTheme(p.theme))} in ${level.shots} casts` }),
   ];
+  // The star targets, to plan for (each cast left at the win counts too).
+  const [, s2, s3] = level.starScores, best = n ? p.levels[n]?.score : App.current.mode === 'forge' ? p.forge[`${App.current.opts.difficulty}|${App.current.opts.code}`] : 0;
+  children.push(el('p', { class: 'intro-stars' }, [
+    el('b', { text: '★★' }), ` ${U.fmtNum(s2)} · `, el('b', { text: '★★★' }), ` ${U.fmtNum(s3)}`,
+    best ? el('span', { class: 'intro-best', text: ` · your best ${U.fmtNum(best)}` }) : null,
+  ]));
   if (App.fest && App.game.tokensTotal) children.push(introFestival(App.fest, App.game));
   const tier = Store.opens(p, 'meter') ? Store.streakTier(p) : 0;
   if (tier) children.push(el('p', { class: 'intro-streak' }, [flamesEl(tier), ` Lucky Streak ×${p.winStreak}: ${['', 'Cosmic Meter ¼ full', 'Cosmic Meter ½ full', 'Cosmic Charge almost ready'][tier]}`]));
@@ -1498,6 +1578,7 @@ function onLevelEnd(result) {
   p.stats.dropped += d('dropped');
   p.stats.spirits += d('freed');
   p.stats.bestCombo = Math.max(p.stats.bestCombo, result.bestCombo || 0);
+  p.stats.bestChain = Math.max(p.stats.bestChain || 0, result.bestChain || 0);
   p.stats.goldens += d('goldens');
   p.stats.bestDrop = Math.max(p.stats.bestDrop, result.maxDrop || 0);
   App.reported = result;
@@ -1596,23 +1677,24 @@ function winModal(result, done = []) {
   const actions = cur.mode === 'campaign'
     ? [
       { label: 'Replay', onClick: replayCurrent },
-      { label: `Level ${cur.n + 1} ▶`, primary: true, onClick: () => startCampaign(cur.n + 1) },
+      { label: `Level ${cur.n + 1} ▶`, primary: true, later: true, onClick: () => startCampaign(cur.n + 1) },
       { label: '🏠 Home', small: true, onClick: goHome },
     ]
     : Race.isSky(cur.opts) && Race.available() ? [
       { label: 'Replay', onClick: () => startForge(cur.opts) },
-      { label: '🏁 Star Race', primary: true, onClick: () => { goHome(); openRace(); } },
+      { label: '🏁 Star Race', primary: true, later: true, onClick: () => { goHome(); openRace(); } },
       { label: '🏠 Home', small: true, onClick: goHome },
     ] : [
       { label: 'Replay', onClick: () => startForge(cur.opts) },
-      { label: 'New sky ✦', primary: true, onClick: () => { App.forge.code = Levels.randomCode(); startForge(App.forge); } },
+      { label: 'New sky ✦', primary: true, later: true, onClick: () => { App.forge.code = Levels.randomCode(); startForge(App.forge); } },
       { label: '🔮 Star Forge', small: true, onClick: openForge },
       { label: '🏠 Home', small: true, onClick: goHome },
     ];
   const moonRow = moonWinRow(p, done);
   if (moonRow) moonRow.shown = () => Sound.chime(4);
+  // Rows with a bar to fill come first, then the ones to tap and claim.
   const after = [
-    ...chips.children, streak, festRow, sigilRow, moonRow, chest,
+    ...chips.children, streak, festRow, chest, sigilRow, moonRow,
     ahead ? el('p', { class: 'teaser', text: ahead }) : null,
     skyBest ? el('p', { class: 'teaser', text: '🌌 Your best Weekly Sky this week!' }) : null,
   ].filter(Boolean);
@@ -1621,6 +1703,7 @@ function winModal(result, done = []) {
     el('p', { class: 'muted', style: { marginTop: '10px' }, text: 'Rewards' }), chips, ...after.slice(chips.children.length),
   ]);
   openModal({ title: headline, body: box, actions, dismissable: false });
+  const onward = $('modalActions').querySelector('.btn-later'); // lit once the rewards are all in
   settle(box.querySelector('.new-best'));
   // Animate stars and count the score up (all at once, on a tap: see playWin).
   const light = (s, i) => {
@@ -1646,7 +1729,7 @@ function winModal(result, done = []) {
   requestAnimationFrame(count);
   // Then the stats and the rewards, once the stars have landed and the score is in.
   const landed = result.stars ? 350 + (result.stars - 1) * 380 + 550 : 0;
-  playWin(box, Math.max(900, landed) + 150, [...lines.children], after, allNow);
+  playWin(box, Math.max(900, landed) + 150, [...lines.children], after, allNow, () => ripen(onward));
   Sky.excitement = 2;
 }
 
@@ -1701,9 +1784,10 @@ function countUp(node, to, ms) {
 // buttons shows the rest at once, as it does for a player who asks for less
 // motion. Under another window (a reward opened partway), it waits; closed, it
 // stops.
-const WIN_PACE = { turn: 450, flip: 560, zoom: 430, gap: 380, bar: 900 }; // bar: a reward bar's fill (.chest-row .quest-fill)
-// onHurry: a tap asked for it all now (the stars and score too).
-function playWin(box, start, cards, rewards, onHurry) {
+const WIN_PACE = { turn: 450, flip: 560, zoom: 360, gap: 240, bar: 900 }; // bar: a reward bar's fill (.chest-row .quest-fill)
+// onHurry: a tap asked for it all now (the stars and score too). onDone:
+// everything is in (at once, after such a tap).
+function playWin(box, start, cards, rewards, onHurry, onDone) {
   let fast = U.reducedMotion(), timer = 0, i = 0, statsDone = 0;
   const hurry = () => fast;
   for (const node of rewards) node.classList.add('zoomable', 'zoom-wait');
@@ -1717,6 +1801,7 @@ function playWin(box, start, cards, rewards, onHurry) {
     steps.push(() => { node.classList.remove('zoom-wait'); if (!fast) bringUp(node); node.shown?.(); return WIN_PACE.zoom; });
     steps.push(() => (node.play ? node.play(fast) : 0) + WIN_PACE.gap);
   }
+  steps.push(() => { onDone?.(); return 0; });
   // On a small screen, a reward coming in below the fold is scrolled up into
   // view (its box is still a point in the middle of its place: its own height
   // gives where it will end).
@@ -1860,8 +1945,10 @@ function pauseGame() {
     actions: [
       { label: 'Quit', onClick: () => { if (costs) { noteQuit(g); forfeitLevel(p); } g.stop(); if (App.current.mode === 'campaign') openMap(); else goHome(); } },
       { label: 'Restart', onClick: () => { if (costs) { noteQuit(g); forfeitLevel(p); } replayCurrent(); } },
+      App.current.mode === 'practice' && App.current.sky ? { label: 'Skip lesson', onClick: skipLessonSky } : null,
+      App.current.mode === 'practice' && !App.current.sky && !App.current.replay ? { label: 'Skip tutorial', onClick: skipTutorial } : null,
       { label: 'Resume', primary: true, onClick: () => { g.paused = false; } },
-    ],
+    ].filter(Boolean),
     onClose: () => { g.paused = false; },
   });
 }
@@ -1934,7 +2021,8 @@ function openSettings() {
         el('div', { class: 'result-line' }, ['Levels won', el('b', { text: U.fmtNum(s.wins) })]),
         el('div', { class: 'result-line' }, ['Orbs popped', el('b', { text: U.fmtNum(s.popped + s.dropped) })]),
         el('div', { class: 'result-line' }, ['Familiars freed', el('b', { text: U.fmtNum(s.spirits) })]),
-        el('div', { class: 'result-line' }, ['Best combo', el('b', { text: `×${s.bestCombo}` })]),
+        el('div', { class: 'result-line' }, ['Best combo', el('b', { text: `×${Math.min(s.bestCombo, Scoring.COMBO_MAX)}` })]),
+        s.bestChain ? el('div', { class: 'result-line' }, ['Longest combo', el('b', { text: plural(s.bestChain, 'pop', 'pops') })]) : null,
       ]),
     ]),
     actions: [
@@ -2028,18 +2116,37 @@ function howToPlay() {
     ]);
   });
   const more = Lessons.list.some(l => !p.tips[l.id]);
+  // What everything scores, with what the player hasn't met yet left out.
+  const powers = Store.openPowerups(p).filter(id => id === 'comet' || id === 'bomb').map(id => POWERUPS[id].name);
+  const rules = [
+    ['Popped orb', `${Scoring.POP}`],
+    ['Dropped orb', `${Scoring.drop(1)}, or ${Scoring.drop(5)} each when 5 or more fall at once`],
+    ['Combo', `×2 up to ×${Scoring.COMBO_MAX} on all a cast scores: a step up for each cast in a row that pops or drops something. A miss slips a step; two in a row end it.`],
+    p.tips.skill ? ['Skill shot', `The cast scores ×${Scoring.SKILL}, +${Scoring.SKILL_BONUS} for each gap threaded`] : null,
+    powers.length ? [powers.join(', '), `Every orb counts as dropped, at ×${Scoring.POWER_MIN} or your combo if that’s more`] : null,
+    p.tips.rescue ? ['Familiar freed', `${Scoring.SPIRIT}`] : null,
+    ['Each cast to spare', `${Scoring.CAST_LEFT} when you win (not casts bought to keep going)`],
+  ].filter(Boolean);
+  const inGame = App.screen === 'gameScreen';
   openModal({
     title: 'How to play',
     body: el('div', { class: 'howto' }, [
       known.length ? null : el('p', { text: '✦ Drag (or move your mouse) to aim, release (or click) to cast. Three or more orbs of a kind pop!' }),
       ...sections,
       el('section', { class: 'howto-group' }, [
+        el('h4', { text: 'Scoring' }),
+        el('dl', { class: 'howto-rules' }, rules.flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: v })])),
+      ]),
+      el('section', { class: 'howto-group' }, [
         el('h4', { text: 'Lives' }),
         el('p', { text: `Lose a level and you lose a life. Lives come back one every ${CONFIG.LIFE_REGEN_MS / 60000} minutes, and the Daily Fortune has goodies too.` }),
       ]),
       more ? el('p', { class: 'howto-more', text: '✦ More to discover as you play…' }) : null,
     ]),
-    actions: [{ label: 'Got it', primary: true }],
+    actions: [
+      inGame ? null : { label: 'Play the tutorial', onClick: () => startPractice(1, { replay: true }) },
+      { label: 'Got it', primary: true },
+    ].filter(Boolean),
   });
 }
 
@@ -2204,22 +2311,8 @@ const OBSTACLE_NAMES = {
   crystal: '💎 Crystal', lock: '🌿 Thorns', veil: '🌫️ Veiled', shift: '🌈 Shifting', timer: '⏳ Hourglass',
   hex: '🧿 Hex', cauldron: '🧪 Cauldron', mirror: '🪞 Mirrors', shade: '🍄 Nightshade', wander: '🪐 Wandering', eclipse: '🌑 Eclipse',
 };
-// The Star Forge opens at level OPENS.forge; before that its tile says when.
-function forgeOpen() {
-  if (Store.opens(App.player, 'forge')) return true;
-  toast(`🔮 The Star Forge opens at level ${OPENS.forge}`);
-  return false;
-}
-
-function renderForgeTile(p) {
-  const tile = $('forgeButton'), open = Store.opens(p, 'forge');
-  tile.classList.toggle('locked', !open);
-  tile.querySelector('.tile-lock')?.remove();
-  if (!open) tile.append(el('span', { class: 'tile-lock lock-note', text: `🔒 Level ${OPENS.forge}` }));
-}
-
+// The Star Forge is open from the start (its lesson after level 15 shows the way).
 function openForge() {
-  if (!forgeOpen()) return;
   renderForge();
   showScreen('forgeScreen');
 }
@@ -2502,16 +2595,13 @@ function renderRace() {
 function raceSkyPanel(p, week) {
   const opts = Race.skyOpts(week);
   const best = Race.ensure(p).sky;
-  const open = Store.opens(App.player, 'forge');
-  return el('div', { class: `race-sky${open ? '' : ' locked'}` }, [
+  return el('div', { class: 'race-sky' }, [
     el('div', { class: 'race-sky-main' }, [
       el('p', { class: 'race-sky-title', text: '🌌 The Weekly Sky' }),
       el('p', { class: 'race-sky-line', text: `${DIFFICULTIES[opts.difficulty].label} · ${opts.code} · the same level for everyone` }),
       el('p', { class: 'race-sky-best', text: best ? `Your best this week: ${U.fmtNum(best)}` : 'Best score by Sunday wins.' }),
     ]),
-    open
-      ? el('button', { type: 'button', class: 'btn btn-primary btn-small', onclick: () => { Sound.click(); startForge(opts); } }, 'Play ▶')
-      : el('span', { class: 'lock-note', text: `🔒 Opens at level ${OPENS.forge}` }),
+    el('button', { type: 'button', class: 'btn btn-primary btn-small', onclick: () => { Sound.click(); startForge(opts); } }, 'Play ▶'),
   ]);
 }
 

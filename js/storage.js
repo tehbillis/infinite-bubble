@@ -20,8 +20,7 @@ const POWERUP_IDS = Object.keys(POWERUPS);
 const OPENS = {
   meter: 21, // the Cosmic Meter (after two powerups, so it has something to load)
   festivals: 24, // Wheel of the Year festivals and their themes; open sooner while one runs
-  forge: 67, // the Star Forge, and with it the Weekly Sky
-};
+}; // The Star Forge (and with it the Weekly Sky) is open from the start: its lesson after level 15 shows the way there.
 
 const Store = {
   data: null,

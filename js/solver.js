@@ -9,10 +9,37 @@ const Scoring = {
   POP: 10, // each orb popped
   // Each orb dropped: three popped orbs' worth, four in a big drop (5 or more at once).
   drop: n => (n >= 5 ? 40 : 30),
-  // One cast before bonuses.
+  // One cast's orbs, before any multiplier.
   cast: (popped, dropped) => popped * Scoring.POP + dropped * Scoring.drop(dropped),
-  combo: n => 1 + 0.25 * Math.max(0, n - 1), // multiplier for consecutive popping casts
   SPIRIT: 100, // per familiar freed
+  CAST_LEFT: 100, // per cast still in hand at the win (not ones bought to keep going)
+  // The combo is its own multiplier, in whole steps: ×1 for the first cast
+  // that pops or drops something, ×2 for the next, up to ×5. A miss (a cast
+  // that clears nothing) costs a step and a second miss in a row ends it; a
+  // skill shot that clears nothing holds it.
+  COMBO_MAX: 5,
+  mult: combo => Math.max(1, Math.min(combo, Scoring.COMBO_MAX)),
+  // The combo after a cast: state is { combo, slipped } (slipped: the last cast missed).
+  step({ combo = 0, slipped = false } = {}, hit, skill = false) {
+    if (hit) return { combo: Math.min(Scoring.COMBO_MAX, combo + 1), slipped: false };
+    if (skill) return { combo, slipped };
+    if (slipped || combo <= 1) return { combo: 0, slipped: false };
+    return { combo: combo - 1, slipped: true };
+  },
+  POWER_MIN: 2, // a Comet or Moon Bomb pays at least ×2, or the combo if it is more
+  SKILL: 2, // a skill shot doubles its cast…
+  SKILL_BONUS: 150, // …and pays this for each gap threaded
+  // What one cast pays, with the combo it ends on. power: a Comet or Moon
+  // Bomb, whose orbs all count as dropped. skill: gaps threaded. Returns the
+  // multiplier and each orb's points too, for the game to show.
+  pay({ popped = 0, dropped = 0, combo = 0, power = false, skill = 0, spirits = 0 }) {
+    const cleared = popped + dropped;
+    const mult = power ? Math.max(Scoring.POWER_MIN, Scoring.mult(combo)) : Scoring.mult(combo) * (skill ? Scoring.SKILL : 1);
+    const popEach = (power ? Scoring.drop(cleared) : Scoring.POP) * mult;
+    const dropEach = (power ? Scoring.drop(cleared) : Scoring.drop(dropped)) * mult;
+    const total = popped * popEach + dropped * dropEach + spirits * Scoring.SPIRIT + skill * Scoring.SKILL_BONUS;
+    return { mult, popEach, dropEach, total };
+  },
 };
 
 const Solver = {
@@ -99,7 +126,7 @@ const Solver = {
   play(level, { skill = 0.7, seed = 1, angles = 32, maxShots = 400, hourglass = true } = {}) {
     const rng = U.rng(seed);
     const board = level.board.clone();
-    let used = 0, score = 0, combo = 0, since = 0, credit = 0;
+    let used = 0, score = 0, combo = {}, since = 0, credit = 0;
     let cur = this.pickColor(board, level, rng, this.offsetFor(board, level));
     let next = this.pickColor(board, level, rng, this.offsetFor(board, level));
     let cursed = false, nextCursed = false; // hexed (see Game.curse): the curse goes where the orb goes
@@ -133,8 +160,8 @@ const Solver = {
       const res = this.resolve(board, choice.cell, cur, cursed);
       used++;
       if (hourglass) credit += res.bonus * HOURGLASS_BONUS;
-      combo = res.popped ? combo + 1 : 0;
-      score += Math.round(Scoring.cast(res.popped, res.dropped) * Scoring.combo(combo) + res.spirits * Scoring.SPIRIT);
+      combo = Scoring.step(combo, res.popped + res.dropped > 0);
+      score += Scoring.pay({ popped: res.popped, dropped: res.dropped, combo: combo.combo, spirits: res.spirits }).total;
       cur = next;
       cursed = nextCursed;
       const present = new Set(board.cells().filter(([, , o]) => o.color >= 0).map(([, , o]) => o.color));

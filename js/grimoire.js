@@ -33,7 +33,9 @@ const SIGILS = [
   // 12 signs; 108 = the 9 planets of Vedic astrology through the 12 signs.
   { id: 'zodiac', group: 'work', glyph: '✵', name: 'Walker of the Zodiac', lore: 'One Full Moon for each sign, then round again.', goals: [1, 12, 36, 108], text: n => (n === 1 ? 'Conquer a Full Moon level' : n === 12 ? 'Conquer 12 Full Moons: the whole zodiac' : `Conquer ${n} Full Moon levels`), value: p => Object.keys(p.levels).filter(n => Number(n) % 10 === 0).length },
   // Feats: records, set by how rare they are in a level.
-  { id: 'combo', group: 'feats', glyph: '♃', name: 'Jupiter’s Chain', lore: 'Jupiter grows what it touches: pop, and pop again.', goals: [5, 8, 12, 16], best: true, text: n => `Reach a ×${n} combo`, value: p => p.stats.bestCombo },
+  // A combo stops at ×5, so the chain counts its casts that clear something
+  // (before v14 the combo was that count, so the old record still stands).
+  { id: 'combo', group: 'feats', glyph: '♃', name: 'Jupiter’s Chain', lore: 'Jupiter grows what it touches: pop, and pop again.', goals: [5, 8, 12, 16], best: true, text: n => `Pop ${n} times in one combo`, value: p => Math.max(p.stats.bestChain || 0, p.stats.bestCombo || 0) },
   { id: 'bigdrop', group: 'feats', glyph: '♄', name: 'Saturn’s Weight', lore: 'Saturn rules gravity. Bring the sky down.', goals: [10, 25, 45, 60], best: true, text: n => `Drop ${n} orbs in one cast`, value: p => p.stats.bestDrop },
   { id: 'streak', group: 'feats', glyph: '♂', name: 'Mars Ascendant', lore: 'Mars never retreats.', goals: [3, 10, 25, 50], best: true, text: n => `Win ${n} levels in a row`, value: p => Math.max(p.stats.bestStreak, p.winStreak) },
   { id: 'nightmare', group: 'feats', glyph: '♆', name: 'Neptune’s Nightmares', lore: 'Neptune rules dreams, and the dark ones too.', goals: [1, 5, 20, 50], text: n => (n === 1 ? 'Win a Nightmare Star Forge level' : `Win ${n} Nightmare Star Forge levels`), value: p => p.stats.nightmare },

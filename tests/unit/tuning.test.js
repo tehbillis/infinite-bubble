@@ -46,12 +46,12 @@ test('each player on a phone gets their own anonymous id, kept until they\'re de
 
 test('an attempt record: what a win and a forge loss hold', () => {
   const now = new Date(2026, 11, 6, 20, 15);
-  const win = { won: true, stars: 3, score: 4200, castsAllowed: 24, castsSpent: 19, castsLeft: 5, orbsLeft: 0, spiritsLeft: 0, continues: 1, powerupsUsed: 2, playSecs: 133 };
+  const win = { won: true, stars: 3, score: 4200, castsAllowed: 24, castsSpent: 19, castsLeft: 5, orbsLeft: 0, spiritsLeft: 0, continues: 1, powerupsUsed: 2, playSecs: 133, bestCombo: 4, skillShots: 1 };
   const r = Tuning.attemptRecord({ key: 'AbCdEfGh12', replay: true }, { mode: 'campaign', n: 12 }, { layout: 'static', objective: 'clear' }, win, null, now);
   assert.deepEqual({ ...r }, {
     k: 'AbCdEfGh12', at: now.getTime(), tz: now.getTimezoneOffset(), v: TUNING.VERSION, mode: 'campaign', level: 12, code: '', difficulty: '',
     layout: 'static', objective: 'clear', ended: 'won', replay: true, stars: 3, score: 4200,
-    allowed: 24, used: 19, left: 5, orbsLeft: 0, familiarsLeft: 0, continues: 1, powerups: 2, secs: 133,
+    allowed: 24, used: 19, left: 5, orbsLeft: 0, familiarsLeft: 0, continues: 1, powerups: 2, secs: 133, bestCombo: 4, skillShots: 1,
   });
   const lost = { won: false, reason: 'danger', stars: 0, score: 800, castsAllowed: 30, castsSpent: 12, castsLeft: 18, orbsLeft: 14, spiritsLeft: 3, playSecs: 60 };
   const f = Tuning.attemptRecord({ key: 'k', replay: false }, { mode: 'forge', opts: {} }, { layout: 'reveal', objective: 'rescue', code: 'K7Q2M', difficulty: 'wicked' }, lost, null, now);

@@ -89,15 +89,16 @@ const FESTIVALS = [
 // the festival theme for good. Tuned with a model of players across a 20-day
 // festival: about 5 wins on most days earns the theme in under two weeks;
 // a few wins now and then reaches half the track and leaves the theme a stretch.
+// A step that pays a powerup pays just the one.
 const FESTIVAL_TRACK = [
   { at: 20, reward: { stardust: 25 } },
-  { at: 50, reward: { powerups: { prism: 1, crystal: 1 } } },
+  { at: 50, reward: { powerups: { prism: 1 } } },
   { at: 85, reward: { stardust: 50 } },
-  { at: 125, reward: { powerups: { comet: 1, bomb: 1 } } },
+  { at: 125, reward: { powerups: { bomb: 1 } } },
   { at: 170, reward: { stardust: 75, powerups: { prism: 1 } } },
-  { at: 220, reward: { powerups: { crystal: 2, bomb: 1 } } },
+  { at: 220, reward: { powerups: { crystal: 1 } } },
   { at: 275, reward: { stardust: 100 } },
-  { at: 340, reward: { powerups: { comet: 2, prism: 2 } } },
+  { at: 340, reward: { powerups: { comet: 1 } } },
   { at: 415, reward: { stardust: 125, powerups: { bomb: 1 } } },
   { at: 500, reward: { stardust: 150, theme: true } },
 ];

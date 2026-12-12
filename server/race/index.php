@@ -203,11 +203,12 @@ function route(PDO $db, string $salt, string $r, array $in): void {
         $saved['snapshots']++;
       }
       $st = $db->prepare('INSERT INTO attempts (anon, attempt_key, played_at, version, mode, level, code, difficulty, layout, objective, ended, replay,
-          stars, score, casts_allowed, casts_used, casts_left, orbs_left, familiars_left, continues, powerups, seconds)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          stars, score, casts_allowed, casts_used, casts_left, orbs_left, familiars_left, continues, powerups, seconds, best_combo, skill_shots)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE played_at = VALUES(played_at), ended = VALUES(ended), stars = VALUES(stars), score = VALUES(score),
           casts_used = VALUES(casts_used), casts_left = VALUES(casts_left), orbs_left = VALUES(orbs_left),
-          familiars_left = VALUES(familiars_left), continues = VALUES(continues), powerups = VALUES(powerups), seconds = VALUES(seconds)');
+          familiars_left = VALUES(familiars_left), continues = VALUES(continues), powerups = VALUES(powerups), seconds = VALUES(seconds),
+          best_combo = VALUES(best_combo), skill_shots = VALUES(skill_shots)');
       foreach ($lists['attempts'] as $x) {
         $row = attempt_row($x);
         if ($row === null) continue; // one odd record doesn't hold up the rest
@@ -508,10 +509,12 @@ function attempt_row($p): ?array {
     $n[$k] = whole($p[$k] ?? null, $max);
     if ($n[$k] === null) return null;
   }
+  // From v14; older phones don't send them.
+  foreach (['bestCombo' => 99, 'skillShots' => 255] as $k => $max) $n[$k] = whole($p[$k] ?? 0, $max) ?? 0;
   if ($version === null || $layout === null || $objective === null || $ended === null || !is_bool($p['replay'] ?? null)) return null;
   return [$p['a'], $key, gmdate('Y-m-d H:i:s', $at - $tz * 60), $version, $mode, $level, $code, $difficulty, $layout, $objective, $ended,
     $p['replay'] ? 1 : 0, $n['stars'], $n['score'], $n['allowed'], $n['used'], $n['left'], $n['orbsLeft'], $n['familiarsLeft'],
-    $n['continues'], $n['powerups'], $n['secs']];
+    $n['continues'], $n['powerups'], $n['secs'], $n['bestCombo'], $n['skillShots']];
 }
 
 function count_row($p): ?array {
