@@ -319,13 +319,28 @@ test('the Star Forge is open from the start, and after level 15 a lesson at home
       const box = s => document.querySelector(s).getBoundingClientRect();
       return { title: document.getElementById('modalTitle').textContent, demo: !!document.querySelector('#modal canvas.lesson-demo'),
         modal: box('#modal .modal'), ok: box('#modalActions .btn-primary'), ok2: document.querySelector('#modalActions .btn-primary').textContent, height: innerHeight,
-        buttons: [...document.querySelectorAll('#modalActions button')].map(b => ({ text: b.textContent.trim(), bottom: b.getBoundingClientRect().bottom })) };
+        buttons: [...document.querySelectorAll('#modalActions button')].map(b => {
+          // Its words' boxes: one line if they all sit within one line's height.
+          const rects = [];
+          const walk = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+          for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+            if (!n.textContent.trim()) continue;
+            const r = document.createRange();
+            r.selectNodeContents(n);
+            rects.push(...[...r.getClientRects()].filter(x => x.width > 0));
+          }
+          const tall = Math.max(...rects.map(x => x.height));
+          const span = Math.max(...rects.map(x => x.bottom)) - Math.min(...rects.map(x => x.top));
+          return { text: b.textContent.trim(), bottom: b.getBoundingClientRect().bottom, lines: span < tall * 1.5 ? 1 : 2 };
+        }) };
     });
     assert.deepEqual([at.title, at.demo], ['Have you found the Star Forge?', true]);
     assert.ok(at.modal.top >= 0 && at.modal.bottom <= at.height + 0.5 && at.buttons.every(b => b.bottom <= at.modal.bottom), 'the lesson window and its buttons fit the screen');
     assert.match(at.ok2, /Show me/);
     assert.deepEqual(at.buttons.map(b => b.text), ['Another time', 'Show me'], 'it can wait for another time');
-    assert.equal(new Set(at.buttons.map(b => Math.round(b.bottom))).size, 1, 'side by side, each on one line');
+    // Side by side where they fit, one above the other where they don't (as
+    // with a wider fallback font), but never a label broken over two lines.
+    assert.deepEqual(at.buttons.map(b => b.lines), [1, 1], 'each button keeps its words on one line');
     await page.click('#modalActions .btn-primary');
     await toScreen(page, 'forgeScreen');
     assert.equal(await page.evaluate(() => App.player.tips.forge), true);
