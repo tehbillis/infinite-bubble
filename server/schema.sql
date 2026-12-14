@@ -194,11 +194,14 @@ CREATE TABLE IF NOT EXISTS errors (
 CREATE OR REPLACE VIEW play_log AS
 SELECT a.played_at, COALESCE(r.name, CONCAT('#', LEFT(a.anon, 6))) AS player, a.mode, a.level, a.code, a.difficulty,
   a.layout, a.objective, a.ended, a.replay, a.stars, a.score, a.casts_allowed, a.casts_used, a.casts_left,
-  a.orbs_left, a.familiars_left, a.continues, a.powerups, a.seconds, a.version
+  a.orbs_left, a.familiars_left, a.continues, a.powerups, a.best_combo, a.skill_shots, a.seconds, a.version
 FROM attempts a JOIN players p ON p.anon = a.anon LEFT JOIN racers r ON r.id = p.racer_id;
 
 -- One row per campaign level: how hard it plays. first_try_win_pct counts
--- only attempts at levels the player hadn't beaten yet.
+-- only attempts at levels the player hadn't beaten yet. The combo columns
+-- count wins from v14 on (older phones didn't send them): combo_on_win is the
+-- average best combo, max_combo_pct the share of wins that reached the x5 cap
+-- (Scoring.COMBO_MAX in js/solver.js), skill_shots_on_win the average skill shots.
 CREATE OR REPLACE VIEW level_summary AS
 SELECT level, MAX(casts_allowed) AS casts_allowed, COUNT(*) AS attempts, COUNT(DISTINCT anon) AS players,
   SUM(ended = 'won') AS wins, ROUND(100 * AVG(ended = 'won')) AS win_pct,
@@ -207,17 +210,23 @@ SELECT level, MAX(casts_allowed) AS casts_allowed, COUNT(*) AS attempts, COUNT(D
   ROUND(AVG(CASE WHEN ended = 'won' THEN casts_used END), 1) AS casts_to_win,
   ROUND(AVG(CASE WHEN ended = 'won' THEN casts_left END), 1) AS casts_left_on_win,
   ROUND(AVG(CASE WHEN ended = 'won' THEN stars END), 2) AS stars_on_win,
+  ROUND(AVG(CASE WHEN ended = 'won' AND CAST(SUBSTRING(version, 2) AS UNSIGNED) >= 14 THEN best_combo END), 1) AS combo_on_win,
+  ROUND(100 * AVG(CASE WHEN ended = 'won' AND CAST(SUBSTRING(version, 2) AS UNSIGNED) >= 14 THEN best_combo >= 5 END)) AS max_combo_pct,
+  ROUND(AVG(CASE WHEN ended = 'won' AND CAST(SUBSTRING(version, 2) AS UNSIGNED) >= 14 THEN skill_shots END), 1) AS skill_shots_on_win,
   ROUND(AVG(CASE WHEN ended <> 'won' THEN orbs_left END), 1) AS orbs_left_on_loss,
   ROUND(AVG(continues), 2) AS continues, ROUND(AVG(seconds)) AS seconds, MAX(played_at) AS last_played
 FROM attempts WHERE mode = 'campaign' GROUP BY level;
 
--- Star Forge, by difficulty and kind of level.
+-- Star Forge, by difficulty and kind of level, with the same combo columns.
 CREATE OR REPLACE VIEW forge_summary AS
 SELECT difficulty, layout, objective, COUNT(*) AS attempts, COUNT(DISTINCT anon) AS players,
   ROUND(100 * AVG(ended = 'won')) AS win_pct, SUM(ended = 'quit') AS quits,
   ROUND(AVG(casts_allowed), 1) AS casts_allowed,
   ROUND(AVG(CASE WHEN ended = 'won' THEN casts_used END), 1) AS casts_to_win,
   ROUND(AVG(CASE WHEN ended = 'won' THEN casts_left END), 1) AS casts_left_on_win,
+  ROUND(AVG(CASE WHEN ended = 'won' AND CAST(SUBSTRING(version, 2) AS UNSIGNED) >= 14 THEN best_combo END), 1) AS combo_on_win,
+  ROUND(100 * AVG(CASE WHEN ended = 'won' AND CAST(SUBSTRING(version, 2) AS UNSIGNED) >= 14 THEN best_combo >= 5 END)) AS max_combo_pct,
+  ROUND(AVG(CASE WHEN ended = 'won' AND CAST(SUBSTRING(version, 2) AS UNSIGNED) >= 14 THEN skill_shots END), 1) AS skill_shots_on_win,
   ROUND(AVG(CASE WHEN ended <> 'won' THEN orbs_left END), 1) AS orbs_left_on_loss,
   ROUND(AVG(continues), 2) AS continues, ROUND(AVG(seconds)) AS seconds
 FROM attempts WHERE mode = 'forge' GROUP BY difficulty, layout, objective;
