@@ -236,7 +236,7 @@ In phpMyAdmin, these views read it, listed with the tables:
 | View | Shows |
 | --- | --- |
 | `play_log` | every attempt, with the player |
-| `level_summary` | one row per campaign level: win rate, first-try win rate, quits, casts to win, casts left on a win, orbs left on a loss, continues, time |
+| `level_summary` | one row per campaign level: win rate, first-try win rate, quits, casts to win, casts left on a win, stars, best combo and how often it reached ×5, skill shots, orbs left on a loss, continues, time |
 | `forge_summary` | the same for Star Forge, by difficulty and kind of level |
 | `stardust_sources` | stardust by where it comes from and what it buys, with the average a day |
 | `stardust_by_day` | stardust earned and spent each day, across everyone |
