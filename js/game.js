@@ -5,6 +5,7 @@
 const SHOT_SPEED = 2100; // board units per second
 const COMET_BOUNCES = 1; // wall bounces before a comet burns out
 const POP_STAGGER = 0.028;
+const CAULDRON_DUST = 20; // stardust for a cauldron's brew when the launcher and the bank are both full (a Prism costs 40)
 const VEIL_LIFT = 0.8; // seconds a veil takes to lift once a pop beside it breaks it
 
 class Game {
@@ -414,7 +415,7 @@ class Game {
     if (p.kind === 'comet') {
       const off = this.offsetY();
       const due = p.hits.filter(([r, c]) => this.board.get(r, c) && Math.hypot(this.board.x(r, c) - p.x, this.board.y(r) + off - p.y) < GRID.D * 1.1);
-      if (due.length) p.cometPopped = (p.cometPopped || 0) + this.popCells(due, 0, true);
+      if (due.length) { this.tipCauldrons(due); p.cometPopped = (p.cometPopped || 0) + this.popCells(due, 0, true); }
       // Embers, shed behind it.
       const prev = p.trail[p.trail.length - 3] || p.trail[0];
       const back = Math.atan2(prev.y - p.y, prev.x - p.x) + (Math.random() - 0.5) * 0.9, v = 40 + Math.random() * 90;
@@ -438,7 +439,9 @@ class Game {
     p.slipped = (p.slipped || 0) + p.slips.length; // any not yet reached
     if (p.kind === 'comet') {
       popped = p.hits;
-      poppedCount = this.popCells(p.hits.filter(([r, c]) => board.get(r, c)), 0, true) + (p.cometPopped || 0);
+      const left = p.hits.filter(([r, c]) => board.get(r, c));
+      this.tipCauldrons(left);
+      poppedCount = this.popCells(left, 0, true) + (p.cometPopped || 0);
       if (p.burnout) {
         // Out of bounces: it burns out against the wall.
         this.burst(p.x, p.y, '#ffd34d', 22, 260);
@@ -456,6 +459,7 @@ class Game {
       this.parts.push({ type: 'ring', x: originX, y: originY, r0: 10, r1: GRID.D * 3.2, life: 0.5, max: 0.5, color: '#fff3c0', width: 10 });
       this.parts.push({ type: 'flash', life: 0.25, max: 0.25, color: '#fff6d8' });
       this.burst(originX, originY, '#ffe9a0', 40, 420);
+      this.tipCauldrons(popped);
       poppedCount = this.popCells(popped, 0, true, originX, originY);
     } else {
       const [r, c] = p.cell;
@@ -535,12 +539,13 @@ class Game {
         fx(re.overflow, '#7dffb0');
         for (const [r, c] of re.overflow) this.boilOver(board.x(r, c), board.y(r) + off);
         poppedCount += this.popCells(re.overflow, 0.1, true);
-        for (let i = 0; i < re.overflow.length; i++) this.spillCauldron();
+        for (const [r, c] of re.overflow) this.spillCauldron(board.x(r, c), board.y(r) + off);
       }
     }
 
     // Anything no longer hanging from the ceiling falls.
     const floating = board.floating();
+    this.tipCauldrons(floating);
     const droppedCount = this.dropCells(floating, poppedCount ? 0.12 + Math.min(poppedCount, 12) * POP_STAGGER : 0.05);
     board.trim();
 
@@ -812,14 +817,34 @@ class Game {
     }
   }
 
-  // A cauldron boiled over: a free Prism Orb, loaded or banked.
-  spillCauldron() {
+  // A cauldron boiled over (or tipped over): a free Prism Orb, loaded or
+  // banked. With both full, the brew turns to stardust instead.
+  spillCauldron(x, y, tipped = false) {
     let where = null;
     if (!this.loaded) { this.loaded = 'prism'; this.loadedFree = true; where = 'launcher'; }
     else if (!this.banked) { this.banked = { id: 'prism', free: true }; where = 'bank'; }
-    this.showBanner(where ? 'The cauldron overflows!' : 'Cauldron overflows… but your hands are full', 1, '#7dffb0');
-    if (where) this.burst(where === 'launcher' ? this.shooterX : this.nextX, where === 'launcher' ? this.shooterY : this.nextY, '#7dffb0', 24, 220);
-    Sound.powerup();
+    const what = tipped ? 'The cauldron tips over' : 'The cauldron overflows';
+    if (where) {
+      this.showBanner(`${what}!`, 1, '#7dffb0');
+      this.burst(where === 'launcher' ? this.shooterX : this.nextX, where === 'launcher' ? this.shooterY : this.nextY, '#7dffb0', 24, 220);
+      Sound.powerup();
+      return;
+    }
+    this.stardust += CAULDRON_DUST;
+    this.showBanner(`${what}! +${CAULDRON_DUST} ✨`, 1, '#7dffb0');
+    this.floatText(x, y - 24, 'Hands full: stardust instead', '#ffe066', 14);
+    for (let i = 0; i < 8; i++) this.parts.push({ type: 'dust', x, y, tx: this.W - 40, ty: -10, t: -i * 0.06, life: 1, color: '#ffe066' });
+    Sound.coin();
+  }
+
+  // Cauldrons with brew in them that are blasted or fall tip over, and pay out.
+  tipCauldrons(cells) {
+    const off = this.offsetY();
+    for (const [r, c] of this.board.brewing(cells)) {
+      const x = this.board.x(r, c), y = this.board.y(r) + off;
+      this.burst(x, y, '#7dffb0', 16, 200);
+      this.spillCauldron(x, y, true);
+    }
   }
 
   // Put the sun on a plain orb near the bottom, so it can be reached and its
@@ -1586,7 +1611,7 @@ class Game {
       at(s, () => {
         if (A.glinting(tt)) A.potFoil(g, r, foil());
         A.lipShine(g, r);
-        const { sy } = A.surface(r, c), n = [0, 2, 4, 7][c], spread = P.mrx * 0.5, rise = r * (0.45 + 0.45 * lvl);
+        const { sy } = A.surface(r, c), n = c >= CAULDRON_FULL ? 7 : Math.round((c * 6) / CAULDRON_FULL), spread = P.mrx * 0.5, rise = r * (0.45 + 0.45 * lvl);
         g.fillStyle = A.BREW_HI;
         for (let i = 0; i < n; i++) {
           const q = (tt * (0.55 + 0.12 * (i % 3)) + i / n) % 1;

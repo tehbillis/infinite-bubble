@@ -79,7 +79,7 @@ Tombstones and special orbs arrive one constellation at a time, each with a less
     <td align="center"><img src=".github/media/lessons/shift.avif" width="200" alt="Lesson: a shifting orb turns to the colour waiting in its little bubble after each cast, until a cast of that colour pops it"><br><sub><img src=".github/media/icons/prism.svg" height="18" alt=""> Shifting orbs</sub></td>
     <td align="center"><img src=".github/media/lessons/timer.avif" width="200" alt="Lesson: stone blight spreads over an hourglass orb with each cast until a pop frees it for three more casts"><br><sub><img src=".github/media/icons/hourglass.svg" height="18" alt=""> Hourglass orbs</sub></td>
     <td align="center"><img src=".github/media/lessons/hex.avif" width="200" alt="Lesson: a hex orb watches the launcher, and landing beside it without a pop curses the next orb"><br><sub><img src=".github/media/icons/eye.svg" height="18" alt=""> Hex orbs</sub></td>
-    <td align="center"><img src=".github/media/lessons/cauldron.avif" width="200" alt="Lesson: three pops beside an iron cauldron fill it until it boils over into a free Prism Orb"><br><sub><img src=".github/media/icons/potion.svg" height="18" alt=""> Cauldrons</sub></td>
+    <td align="center"><img src=".github/media/lessons/cauldron.avif" width="200" alt="Lesson: three orbs popped beside an iron cauldron fill it until it boils over into a free Prism Orb"><br><sub><img src=".github/media/icons/potion.svg" height="18" alt=""> Cauldrons</sub></td>
   </tr>
   <tr>
     <td align="center"><img src=".github/media/lessons/mirror.avif" width="200" alt="Lesson: a cast glances off a framed lunar mirror"><br><sub><img src=".github/media/icons/mirror.svg" height="18" alt=""> Lunar mirrors</sub></td>
@@ -152,7 +152,7 @@ Installed copies update themselves: when a new version is live, a "New version r
   | 71 | <img src=".github/media/icons/prism.svg" height="20" alt=""> Shifting | Changes to the next colour after every cast. |
   | 81 | <img src=".github/media/icons/hourglass.svg" height="20" alt=""> Hourglass | Pop or drop it within 8 casts for +3 casts, or it turns to stone. |
   | 91 | <img src=".github/media/icons/eye.svg" height="20" alt=""> Hex | Land beside it without popping anything and your next orb changes colour. |
-  | 101 | <img src=".github/media/icons/potion.svg" height="20" alt=""> Cauldron | Fills from pops beside it; after three it boils over into a free Prism Orb. |
+  | 101 | <img src=".github/media/icons/potion.svg" height="20" alt=""> Cauldron | Each orb popped beside it adds to its brew; at three it boils over into a free Prism Orb. Dropped or blasted with brew in it, it tips over and gives the Prism anyway. |
   | 111 | <img src=".github/media/icons/mirror.svg" height="20" alt=""> Lunar mirror | Shots glance off it. The aim guide shows the bounce. |
   | 121 | <img src=".github/media/icons/mushroom.svg" height="20" alt=""> Nightshade | Spreads into a neighbouring orb after every cast; a pop right beside it withers just that nightshade. Walled in with nothing to take, it flowers, and if still walled in next cast it blooms, seeding nightshade in a random orb anywhere. |
   | 131 | <img src=".github/media/icons/orbit.svg" height="20" alt=""> Wandering | Circled by a tiny moon. Flies up to 3 cells after every cast. Boxed in, it trades places with an orb; with no other move, it shakes orbs loose, which score nothing (walled in by tombstones and the like, it waits). |

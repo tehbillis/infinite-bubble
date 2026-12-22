@@ -51,6 +51,30 @@ test('floating lists exactly the orbs cut off from the ceiling', () => {
   assert.deepEqual(sorted(b.floating()), [[2, 5], [3, 5]]);
 });
 
+test('every orb popped beside a cauldron adds to its brew, and it boils over once, at three', () => {
+  const b = new Board(0);
+  b.set(2, 3, { kind: 'cauldron', color: -1, charge: 0 });
+  const near = plain(b.neighbors(2, 3));
+  assert.equal(near.length, 6);
+  // One cast popping two orbs beside it (and one further off) adds two.
+  let out = b.reactAround([...near.slice(0, 2), [5, 5]]);
+  assert.equal(b.get(2, 3).charge, 2);
+  assert.deepEqual(plain(out.overflow), []);
+  // The third boils it over; more in the same cast don't count it twice.
+  out = b.reactAround(near.slice(2));
+  assert.deepEqual(plain(out.overflow), [[2, 3]]);
+  assert.equal(b.get(2, 3).charge, 3);
+  assert.deepEqual(plain(b.reactAround(near).overflow), [], 'a full cauldron boils over only once');
+});
+
+test('a cauldron with brew in it tips over when it falls or is blasted; an empty one does not', () => {
+  const b = new Board(0);
+  b.set(1, 1, { kind: 'cauldron', color: -1, charge: 0 });
+  b.set(1, 4, { kind: 'cauldron', color: -1, charge: 2 });
+  b.set(1, 6, orb(1));
+  assert.deepEqual(plain(b.brewing([[1, 1], [1, 4], [1, 6], [3, 3]])), [[1, 4]]);
+});
+
 // Lay out a sky from strings: S stone, W wanderer, digits plain orbs.
 function sky(lines) {
   const b = new Board(0);

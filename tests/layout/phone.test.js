@@ -421,6 +421,39 @@ test('the back button goes back inside the game: a window closes, a screen goes 
   }
 });
 
+test('a cauldron with brew in it pays out when it tips over, in stardust when your hands are full', async () => {
+  const { page, context, errors } = await openGame({ width: 393, height: 851, phone: true, unlocked: 101 });
+  try {
+    await page.evaluate(() => { for (const l of LESSONS) App.player.tips[l.id] = true; closeModal(); startCampaign(101); });
+    await toScreen(page, 'gameScreen');
+    await page.evaluate(() => { while (!document.getElementById('modal').hidden) closeModal(); App.game.dismissIntro(); });
+    await page.waitForFunction(() => App.game.phase === 'aim');
+    const got = await page.evaluate(() => {
+      const g = App.game, at = g.board.cells().find(([, , o]) => o.kind === 'cauldron');
+      if (!at) return null;
+      const [r, c, pot] = at, out = {};
+      g.loaded = null; g.banked = null;
+      pot.charge = 0;
+      g.tipCauldrons([[r, c]]);
+      out.empty = g.loaded;
+      pot.charge = 2;
+      g.tipCauldrons([[r, c]]);
+      out.first = g.loaded;
+      g.tipCauldrons([[r, c]]);
+      out.second = g.banked?.id;
+      const dust = g.stardust;
+      g.tipCauldrons([[r, c]]);
+      out.dust = g.stardust - dust;
+      return out;
+    });
+    assert.ok(got, 'level 101 has a cauldron');
+    assert.deepEqual(got, { empty: null, first: 'prism', second: 'prism', dust: 20 }, 'empty: nothing; then a Prism to the launcher, one to the bank, then stardust');
+    assert.deepEqual(errors, [], 'script errors on the page');
+  } finally {
+    await context.close();
+  }
+});
+
 test('a cursed orb keeps its eye in flight and lands as a new hex orb', async () => {
   const { page, context, errors } = await openGame({ width: 393, height: 851, phone: true, unlocked: 91 });
   try {
