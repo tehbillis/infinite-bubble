@@ -50,7 +50,7 @@ const LESSONS = [
   { id: 'shift', group: 'orbs', title: 'Shifting orbs', text: 'A shifting orb changes colour after every cast, to the one waiting in its little bubble. Catch it on the right one!', at: (n, l) => skyHas(l, o => o.shift) },
   { id: 'timer', group: 'orbs', title: 'Hourglass orbs', text: 'Stone spreads over an hourglass orb with every cast. Pop or drop it before its count runs out for +3 casts, or it turns to stone.', at: (n, l) => skyHas(l, o => o.timer) },
   { id: 'hex', group: 'orbs', title: 'Hex orbs', text: 'An orb with a watching eye is a hex orb. Land beside it without popping anything and your next orb is cursed: it changes colour, and unless it pops, it lands as a new hex orb.', at: (n, l) => skyHas(l, o => o.hex) },
-  { id: 'cauldron', group: 'orbs', kicker: 'New in the sky', title: 'Cauldrons', text: 'Every pop beside a cauldron fills it. After three it boils over and gives you a free Prism Orb.', at: (n, l) => skyHas(l, o => o.kind === 'cauldron') },
+  { id: 'cauldron', group: 'orbs', kicker: 'New in the sky', title: 'Cauldrons', text: 'Every orb you pop beside a cauldron adds to its brew. Three, and it boils over into a free Prism Orb. Drop it or blast it with brew in it and it tips over: the Prism is yours all the same.', at: (n, l) => skyHas(l, o => o.kind === 'cauldron') },
   { id: 'mirror', group: 'orbs', kicker: 'New in the sky', title: 'Lunar mirrors', text: 'Casts glance off silver mirrors. Use them to reach orbs you can’t hit straight on; the aim guide shows the bounce.', at: (n, l) => skyHas(l, o => o.kind === 'mirror') },
   { id: 'shade', group: 'orbs', kicker: 'New in the sky', title: 'Nightshade', text: 'Nightshade creeps into an orb beside it after every cast. Pop orbs right beside it to make it wither, before it takes over. Walled in, it flowers, and then blooms, seeding itself anywhere in the sky.', at: (n, l) => skyHas(l, o => o.kind === 'shade') },
   { id: 'wander', group: 'orbs', title: 'Wandering orbs', text: 'Orbs with a tiny moon in orbit fly to a new spot after every cast, up to three spaces away. Boxed in, they trade places with an orb. Aim where they will be!', at: (n, l) => skyHas(l, o => o.wander) },
@@ -976,11 +976,15 @@ const SCENES = {
   } },
 
   cauldron: { len: 6, still: 3.5, draw(s, t) {
-    const [kx, ky] = hx(2, 1), pops = [[2, 0, 0, 0.8], [3, 0, 1, 1.8], [1, 1, 2, 2.8]], boil = 3.3, B = 4.8;
+    // Two casts: the first pops two orbs beside it, the second one more (and
+    // one that isn't beside it, which adds nothing). Three fill it.
+    const [kx, ky] = hx(2, 1), boil = 3.3, B = 4.8;
+    const pops = [[2, 0, 0, 1.2, 1], [3, 0, 0, 1.2, 1], [1, 1, 1, 2.6, 1], [1, 2, 1, 2.6, 0]];
+    const feeds = pops.filter(p => p[4]);
     s.grid([[orb(1), 0, 0], [orb(3), 1, 0], [orb(2), 4, 0], [orb(0), 5, 0], [orb(3), 3, 1],
       ...pops.map(([c, r, color, at]) => [orb(color), c, r, at, B])], t);
-    pops.forEach(([c, r, , at]) => { const [x, y] = hx(c, r); s.stream(x, y, kx, ky - 6, span(t, at, at + 0.6), '#7dffb0', 3); });
-    const charge = t >= boil ? 0 : pops.filter(([, , , at]) => t >= at + 0.35).length;
+    feeds.forEach(([c, r, , at]) => { const [x, y] = hx(c, r); s.stream(x, y, kx, ky - 6, span(t, at, at + 0.6), '#7dffb0', 3); });
+    const charge = t >= boil ? 0 : feeds.filter(([, , , at]) => t >= at + 0.35).length;
     s.put({ kind: 'cauldron', charge, ph: 0 }, kx, ky);
     s.burst(kx, ky, span(t, boil, boil + 0.6), '#7dffb0');
     s.ring(kx, ky, span(t, boil, boil + 0.6), '#7dffb0', 16, 48, 4);

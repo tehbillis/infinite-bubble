@@ -18,7 +18,7 @@ const GRID = (() => {
 // after the next, the flower blooms and seeds an orb anywhere in the sky.
 // The level generator places them first and the game draws them by hand.
 const FIXED_BLOCKERS = new Set(['mirror', 'shade', 'cauldron']);
-const CAULDRON_FULL = 3; // pops beside a cauldron before it overflows
+const CAULDRON_FULL = 3; // orbs popped beside a cauldron before it boils over
 const HOURGLASS_BONUS = 3; // casts won for freeing an hourglass orb in time
 
 const NEIGHBORS_SHIFTED = [[0, -1], [0, 1], [-1, 0], [-1, 1], [1, 0], [1, 1]];
@@ -184,26 +184,36 @@ class Board {
     return { cracked, shattered, hexed };
   }
 
-  // Orbs were just popped at `cells`: thorns beside them break, veils lift,
-  // nightshade withers and cauldrons fill (once per cast each). Withered
-  // nightshade and overflowing cauldrons are returned to be removed.
+  // Orbs were just popped at `cells`: thorns beside them break, veils lift
+  // and nightshade withers (once per cast each), and every popped orb beside
+  // a cauldron adds to its brew. Withered nightshade and cauldrons that boil
+  // over are returned to be removed.
   reactAround(cells) {
     const out = { unlocked: [], unveiled: [], withered: [], overflow: [] };
     const seen = new Set();
     for (const [r, c] of cells) {
       for (const [nr, nc] of this.neighbors(r, c)) {
-        const key = nr * 64 + nc;
-        if (seen.has(key)) continue;
         const o = this.get(nr, nc);
         if (!o) continue;
+        if (o.kind === 'cauldron') {
+          if ((o.charge || 0) < CAULDRON_FULL && (o.charge = (o.charge || 0) + 1) >= CAULDRON_FULL) out.overflow.push([nr, nc]);
+          continue;
+        }
+        const key = nr * 64 + nc;
+        if (seen.has(key)) continue;
         seen.add(key);
         if (o.lock) { o.lock = 0; out.unlocked.push([nr, nc]); }
         if (o.veil) { o.veil = false; out.unveiled.push([nr, nc]); }
         if (o.kind === 'shade') out.withered.push([nr, nc]);
-        if (o.kind === 'cauldron' && ++o.charge >= CAULDRON_FULL) out.overflow.push([nr, nc]);
       }
     }
     return out;
+  }
+
+  // Of `cells`, the cauldrons with brew in them: one that falls or is blasted
+  // tips over and pays out as if it had boiled over.
+  brewing(cells) {
+    return cells.filter(([r, c]) => { const o = this.get(r, c); return o?.kind === 'cauldron' && o.charge > 0; });
   }
 
   // Shifting orbs take on the next colour still in play after every cast.

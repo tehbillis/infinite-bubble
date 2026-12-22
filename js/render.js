@@ -365,13 +365,14 @@ const BlockerArt = {
     else { gr.addColorStop(0, '#1e5a3c'); gr.addColorStop(1, '#06140d'); }
     return gr;
   },
-  // Where the brew's surface is, `c` pops in (3: boiling over).
+  // Where the brew's surface is, `c` orbs in (CAULDRON_FULL: boiling over).
   surface(r, c) {
-    const { my, mrx, mry } = BlockerArt.pot(r), lvl = Math.min(c, 3) / 3;
+    const { my, mrx, mry } = BlockerArt.pot(r), lvl = Math.min(c, CAULDRON_FULL) / CAULDRON_FULL;
     return { sy: my + r * 0.03 + (1 - lvl) * r * 0.08, srx: mrx * 0.82 * (0.84 + 0.16 * lvl), sry: mry * 0.68 * (0.72 + 0.28 * lvl) };
   },
-  // The pot, `c` pops in: three feet, foil handles and lip, a pip lit green
-  // for each pop, and the brew higher and brighter as it fills. (The shine
+  // The pot, `c` orbs in: three feet, foil handles and lip, a pip lit green
+  // for each orb (CAULDRON_FULL of them), and the brew higher and brighter as
+  // it fills. (The shine
   // on the lip is drawn live, over the lip's glint: lipShine.)
   cauldron(g, r, theme, c) {
     const A = BlockerArt, foil = theme.ui.foil, metal = A.IRON, TAU = Math.PI * 2;
@@ -382,8 +383,9 @@ const BlockerArt = {
     for (const s of [-1, 1]) { g.beginPath(); g.arc(s * r * 0.99, -r * 0.26, r * 0.15, 0, TAU); g.stroke(); }
     Lacquer.sphere(g, 0, by, brx, bry, metal);
     Lacquer.rimLight(g, 0, by, brx, bry, foil, 0.7);
-    for (let i = 0; i < 3; i++) {
-      const x = (i - 1) * r * 0.44, y = r * 0.38, pr = r * 0.15, lit = i < c;
+    const pips = CAULDRON_FULL, gap = (r * 1.32) / pips, pr = r * Math.min(0.15, 0.52 / pips);
+    for (let i = 0; i < pips; i++) {
+      const x = (i - (pips - 1) / 2) * gap, y = r * 0.38, lit = i < c;
       if (lit) Lacquer.glow(g, x, y, pr * 0.4, pr * 2.4, A.BREW, 0.5);
       g.fillStyle = lit ? A.brewFill(g, x, y, pr, true) : mixHex(metal, '#000000', 0.62);
       g.beginPath(); g.arc(x, y, pr, 0, TAU); g.fill();

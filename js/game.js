@@ -5,6 +5,7 @@
 const SHOT_SPEED = 2100; // board units per second
 const COMET_BOUNCES = 1; // wall bounces before a comet burns out
 const POP_STAGGER = 0.028;
+const CAULDRON_DUST = 20; // stardust for a cauldron's brew when the launcher and the bank are both full (a Prism costs 40)
 const VEIL_LIFT = 0.8; // seconds a veil takes to lift once a pop beside it breaks it
 
 class Game {
@@ -78,6 +79,8 @@ class Game {
     this.loaded = null; // powerup loaded into the launcher
     this.loadedFree = false; // true when it came from the Cosmic Meter
     this.banked = null; // { id, free }: a powerup parked in the "next" slot
+    this.advanced = false; // the last cast was an orb, so the orbs moved up a slot
+    this.stepBack = false; // the launcher's orb waits in the next slot behind a free powerup
     this.skillShots = 0;
     this.eclipse = false; // the sky is dark until the sun orb is freed
     this.sinceEclipse = 0;
@@ -283,7 +286,8 @@ class Game {
     if (this.loaded || this.banked) {
       // With one powerup, the orb on show changes slots with it: banking brings
       // the pictured next orb up to the launcher, not the orb the powerup hid.
-      if (!this.loaded !== !this.banked) [this.current, this.next] = [this.next, this.current];
+      // After a step back the pictured orb is the launcher's own already.
+      if (!this.loaded !== !this.banked && !this.stepBack) [this.current, this.next] = [this.next, this.current];
       const out = this.loaded ? { id: this.loaded, free: this.loadedFree } : null;
       this.loaded = this.banked ? this.banked.id : null;
       this.loadedFree = this.banked ? this.banked.free : false;
@@ -297,6 +301,28 @@ class Game {
     this.swapAnim = 1;
     Sound.swap();
     Haptics.buzz(8);
+  }
+
+  // What the next slot shows: the banked powerup, or the orb that comes up
+  // after the launcher's (after a step back, the launcher's own orb). While an
+  // orb is in flight the next one waits in its slot: it moves up when the cast
+  // lands, unless a free powerup comes first.
+  waiting() {
+    if (this.banked) return { kind: this.banked.id };
+    if (this.phase === 'fly' && this.advanced) return this.current;
+    return this.loaded && this.stepBack ? this.current : this.next;
+  }
+
+  // A free powerup that comes at the end of a cast (a Cosmic Charge, a
+  // cauldron's brew) goes into the launcher in front of the orb that had just
+  // moved up from the next slot: that orb steps back into the next slot,
+  // where the player last saw it, and comes up once the powerup is fired. The
+  // orb dealt behind it waits out of sight until then.
+  loadFree(id) {
+    this.loaded = id;
+    this.loadedFree = true;
+    this.stepBack = this.advanced && !this.banked;
+    if (this.stepBack) this.swapAnim = 1;
   }
 
   // Load an owned powerup (UI checks the inventory). Returns false if not now.
@@ -356,6 +382,8 @@ class Game {
       x: this.shooterX, y: this.shooterY, kind, color: this.current.color, cursed: !this.loaded && !!this.current.cursed,
       cell: res.cell, hits: res.hits || [], trail: [], slips: res.slips || [], mirrors: res.mirrors || [], burnout: !!res.burnout,
     };
+    this.advanced = !this.loaded;
+    this.stepBack = false;
     if (this.loaded) {
       if (!this.loadedFree) { this.hooks.onPowerupUsed(this.loaded); this.powerupsUsed++; }
       this.loaded = null;
@@ -414,7 +442,7 @@ class Game {
     if (p.kind === 'comet') {
       const off = this.offsetY();
       const due = p.hits.filter(([r, c]) => this.board.get(r, c) && Math.hypot(this.board.x(r, c) - p.x, this.board.y(r) + off - p.y) < GRID.D * 1.1);
-      if (due.length) p.cometPopped = (p.cometPopped || 0) + this.popCells(due, 0, true);
+      if (due.length) { this.tipCauldrons(due); p.cometPopped = (p.cometPopped || 0) + this.popCells(due, 0, true); }
       // Embers, shed behind it.
       const prev = p.trail[p.trail.length - 3] || p.trail[0];
       const back = Math.atan2(prev.y - p.y, prev.x - p.x) + (Math.random() - 0.5) * 0.9, v = 40 + Math.random() * 90;
@@ -428,6 +456,7 @@ class Game {
     this.aim.trace = null;
     const p = this.proj;
     this.proj = null;
+    if (this.advanced) this.swapAnim = 1; // the next orb moves up
     const board = this.board, off = this.offsetY();
     let popped = [];
     let originX = p.x, originY = p.y;
@@ -438,7 +467,9 @@ class Game {
     p.slipped = (p.slipped || 0) + p.slips.length; // any not yet reached
     if (p.kind === 'comet') {
       popped = p.hits;
-      poppedCount = this.popCells(p.hits.filter(([r, c]) => board.get(r, c)), 0, true) + (p.cometPopped || 0);
+      const left = p.hits.filter(([r, c]) => board.get(r, c));
+      this.tipCauldrons(left);
+      poppedCount = this.popCells(left, 0, true) + (p.cometPopped || 0);
       if (p.burnout) {
         // Out of bounces: it burns out against the wall.
         this.burst(p.x, p.y, '#ffd34d', 22, 260);
@@ -456,6 +487,7 @@ class Game {
       this.parts.push({ type: 'ring', x: originX, y: originY, r0: 10, r1: GRID.D * 3.2, life: 0.5, max: 0.5, color: '#fff3c0', width: 10 });
       this.parts.push({ type: 'flash', life: 0.25, max: 0.25, color: '#fff6d8' });
       this.burst(originX, originY, '#ffe9a0', 40, 420);
+      this.tipCauldrons(popped);
       poppedCount = this.popCells(popped, 0, true, originX, originY);
     } else {
       const [r, c] = p.cell;
@@ -535,12 +567,13 @@ class Game {
         fx(re.overflow, '#7dffb0');
         for (const [r, c] of re.overflow) this.boilOver(board.x(r, c), board.y(r) + off);
         poppedCount += this.popCells(re.overflow, 0.1, true);
-        for (let i = 0; i < re.overflow.length; i++) this.spillCauldron();
+        for (const [r, c] of re.overflow) this.spillCauldron(board.x(r, c), board.y(r) + off);
       }
     }
 
     // Anything no longer hanging from the ceiling falls.
     const floating = board.floating();
+    this.tipCauldrons(floating);
     const droppedCount = this.dropCells(floating, poppedCount ? 0.12 + Math.min(poppedCount, 12) * POP_STAGGER : 0.05);
     board.trim();
 
@@ -617,8 +650,7 @@ class Game {
       this.meter += cleared / CONFIG.METER_GOAL;
       if (this.meter >= 1) {
         this.meter = 0;
-        this.loaded = U.pick(Math.random, charges);
-        this.loadedFree = true;
+        this.loadFree(U.pick(Math.random, charges));
         this.showBanner('Cosmic Charge!', 1, '#9ff3ff');
         Sound.powerup();
         this.burst(this.shooterX, this.shooterY, '#9ff3ff', 30, 260);
@@ -812,14 +844,34 @@ class Game {
     }
   }
 
-  // A cauldron boiled over: a free Prism Orb, loaded or banked.
-  spillCauldron() {
+  // A cauldron boiled over (or tipped over): a free Prism Orb, loaded or
+  // banked. With both full, the brew turns to stardust instead.
+  spillCauldron(x, y, tipped = false) {
     let where = null;
-    if (!this.loaded) { this.loaded = 'prism'; this.loadedFree = true; where = 'launcher'; }
+    if (!this.loaded) { this.loadFree('prism'); where = 'launcher'; }
     else if (!this.banked) { this.banked = { id: 'prism', free: true }; where = 'bank'; }
-    this.showBanner(where ? 'The cauldron overflows!' : 'Cauldron overflows… but your hands are full', 1, '#7dffb0');
-    if (where) this.burst(where === 'launcher' ? this.shooterX : this.nextX, where === 'launcher' ? this.shooterY : this.nextY, '#7dffb0', 24, 220);
-    Sound.powerup();
+    const what = tipped ? 'The cauldron tips over' : 'The cauldron overflows';
+    if (where) {
+      this.showBanner(`${what}!`, 1, '#7dffb0');
+      this.burst(where === 'launcher' ? this.shooterX : this.nextX, where === 'launcher' ? this.shooterY : this.nextY, '#7dffb0', 24, 220);
+      Sound.powerup();
+      return;
+    }
+    this.stardust += CAULDRON_DUST;
+    this.showBanner(`${what}! +${CAULDRON_DUST} ✨`, 1, '#7dffb0');
+    this.floatText(x, y - 24, 'Hands full: stardust instead', '#ffe066', 14);
+    for (let i = 0; i < 8; i++) this.parts.push({ type: 'dust', x, y, tx: this.W - 40, ty: -10, t: -i * 0.06, life: 1, color: '#ffe066' });
+    Sound.coin();
+  }
+
+  // Cauldrons with brew in them that are blasted or fall tip over, and pay out.
+  tipCauldrons(cells) {
+    const off = this.offsetY();
+    for (const [r, c] of this.board.brewing(cells)) {
+      const x = this.board.x(r, c), y = this.board.y(r) + off;
+      this.burst(x, y, '#7dffb0', 16, 200);
+      this.spillCauldron(x, y, true);
+    }
   }
 
   // Put the sun on a plain orb near the bottom, so it can be reached and its
@@ -1586,7 +1638,7 @@ class Game {
       at(s, () => {
         if (A.glinting(tt)) A.potFoil(g, r, foil());
         A.lipShine(g, r);
-        const { sy } = A.surface(r, c), n = [0, 2, 4, 7][c], spread = P.mrx * 0.5, rise = r * (0.45 + 0.45 * lvl);
+        const { sy } = A.surface(r, c), n = c >= CAULDRON_FULL ? 7 : Math.round((c * 6) / CAULDRON_FULL), spread = P.mrx * 0.5, rise = r * (0.45 + 0.45 * lvl);
         g.fillStyle = A.BREW_HI;
         for (let i = 0; i < n; i++) {
           const q = (tt * (0.55 + 0.12 * (i % 3)) + i / n) % 1;
@@ -2249,8 +2301,8 @@ class Game {
       } else {
         this.drawOrb(this.current, x, y + bob, 1.1 - swapK * 0.3);
       }
-    } else if (this.phase === 'fly' && !this.loaded) {
-      this.drawOrb(this.current, x, y, 0.6);
+    } else if (this.phase === 'fly' && !this.loaded && !this.advanced) {
+      this.drawOrb(this.current, x, y, 0.6); // the orb a fired powerup hid
     } else if (this.phase === 'frenzy' && this.frenzyHeld) {
       this.drawOrb(this.frenzyHeld, x, y, 1.1 * U.easeOutBack(Math.min(1, (this.t - this.frenzyHeld.at) / 0.12)));
     }
@@ -2277,7 +2329,7 @@ class Game {
           g.beginPath(); g.arc(this.nextX, this.nextY, R * (1.2 + 0.25 * k), 0, Math.PI * 2); g.stroke();
           g.restore();
         }
-        this.drawOrb(this.next, this.nextX, this.nextY, 0.78 + swapK * 0.2);
+        this.drawOrb(this.waiting(), this.nextX, this.nextY, 0.78 + swapK * 0.2);
         if (this.loaded) label = 'tap to bank';
       }
       g.font = '700 10px Nunito, system-ui, sans-serif';

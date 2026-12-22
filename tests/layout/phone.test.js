@@ -421,6 +421,39 @@ test('the back button goes back inside the game: a window closes, a screen goes 
   }
 });
 
+test('a cauldron with brew in it pays out when it tips over, in stardust when your hands are full', async () => {
+  const { page, context, errors } = await openGame({ width: 393, height: 851, phone: true, unlocked: 101 });
+  try {
+    await page.evaluate(() => { for (const l of LESSONS) App.player.tips[l.id] = true; closeModal(); startCampaign(101); });
+    await toScreen(page, 'gameScreen');
+    await page.evaluate(() => { while (!document.getElementById('modal').hidden) closeModal(); App.game.dismissIntro(); });
+    await page.waitForFunction(() => App.game.phase === 'aim');
+    const got = await page.evaluate(() => {
+      const g = App.game, at = g.board.cells().find(([, , o]) => o.kind === 'cauldron');
+      if (!at) return null;
+      const [r, c, pot] = at, out = {};
+      g.loaded = null; g.banked = null;
+      pot.charge = 0;
+      g.tipCauldrons([[r, c]]);
+      out.empty = g.loaded;
+      pot.charge = 2;
+      g.tipCauldrons([[r, c]]);
+      out.first = g.loaded;
+      g.tipCauldrons([[r, c]]);
+      out.second = g.banked?.id;
+      const dust = g.stardust;
+      g.tipCauldrons([[r, c]]);
+      out.dust = g.stardust - dust;
+      return out;
+    });
+    assert.ok(got, 'level 101 has a cauldron');
+    assert.deepEqual(got, { empty: null, first: 'prism', second: 'prism', dust: 20 }, 'empty: nothing; then a Prism to the launcher, one to the bank, then stardust');
+    assert.deepEqual(errors, [], 'script errors on the page');
+  } finally {
+    await context.close();
+  }
+});
+
 test('a cursed orb keeps its eye in flight and lands as a new hex orb', async () => {
   const { page, context, errors } = await openGame({ width: 393, height: 851, phone: true, unlocked: 91 });
   try {
@@ -475,6 +508,58 @@ test('banking a powerup brings up the orb pictured in the next slot', async () =
     });
     assert.deepEqual(seen.banked, { launcher: 1, banked: 'bomb', loaded: null }, 'after banking');
     assert.deepEqual(seen.back, { loaded: 'bomb', next: 1, banked: null }, 'after bringing the bomb back');
+    assert.deepEqual(errors, [], 'script errors on the page');
+  } finally {
+    await context.close();
+  }
+});
+
+test('a Cosmic Charge loads in front of the waiting orb, which keeps its slot and comes up after the powerup', async () => {
+  const { page, context, errors } = await openGame({ width: 393, height: 851, phone: true, unlocked: 30 });
+  try {
+    await page.evaluate(() => { for (const l of LESSONS) App.player.tips[l.id] = true; closeModal(); startCampaign(30); });
+    await toScreen(page, 'gameScreen');
+    await page.evaluate(() => { while (!document.getElementById('modal').hidden) closeModal(); App.game.dismissIntro(); });
+    await page.waitForFunction(() => App.game.phase === 'aim');
+    // A cast straight up that pops three orbs, with the meter a hair from full.
+    const flying = await page.evaluate(() => {
+      const g = App.game, b = g.board, [k0, k1] = g.level.palette;
+      const same = ([r1, c1], [r2, c2]) => r1 === r2 && c1 === c2;
+      g.open = ['bomb'];
+      g.meter = 0.999;
+      g.aim.angle = Math.PI / 2;
+      const land = b.trace(g.shooterX, g.shooterY, g.aim.angle, g.offsetY(), g.traceOpts('n')).cell;
+      const touch = b.neighbors(...land).find(([r, c]) => b.get(r, c));
+      const beyond = b.neighbors(...touch).find(([r, c]) => b.get(r, c) && !same([r, c], land));
+      for (const [r, c] of [touch, beyond]) b.set(r, c, { color: k0, kind: 'n' });
+      // The waiting orb's colour stays on the board, so nothing redeals it.
+      const keep = b.cells().find(([r, c]) => !same([r, c], touch) && !same([r, c], beyond));
+      b.set(keep[0], keep[1], { color: k1, kind: 'n' });
+      g.current = { kind: 'n', color: k0 };
+      g.next = { kind: 'n', color: k1 };
+      g.fire();
+      return { waiting: g.waiting().color, expect: k1 };
+    });
+    assert.equal(flying.waiting, flying.expect, 'in flight, the waiting orb is still waiting');
+    await page.waitForFunction(() => App.game.phase === 'aim');
+    const seen = await page.evaluate(() => {
+      const g = App.game, out = {};
+      out.charged = { loaded: g.loaded, waiting: g.waiting().color };
+      g.swap(); // bank the charge: the waiting orb comes up to the launcher
+      out.banked = { launcher: g.current.color, loaded: g.loaded, banked: g.banked?.id };
+      g.swap(); // bring it back: that orb returns to the waiting slot
+      out.back = { loaded: g.loaded, waiting: g.waiting().color };
+      const behind = g.next.color;
+      g.aim.angle = Math.PI / 2;
+      g.fire(); // the bomb: the waiting orb comes up, and the one behind it shows
+      out.fired = { launcher: g.current.color, waiting: g.waiting().color, behind };
+      return out;
+    });
+    const k1 = flying.expect;
+    assert.deepEqual(seen.charged, { loaded: 'bomb', waiting: k1 }, 'the charge is in the launcher, the waiting orb where it was');
+    assert.deepEqual(seen.banked, { launcher: k1, loaded: null, banked: 'bomb' }, 'after banking');
+    assert.deepEqual(seen.back, { loaded: 'bomb', waiting: k1 }, 'after bringing the charge back');
+    assert.deepEqual(seen.fired, { launcher: k1, waiting: seen.fired.behind, behind: seen.fired.behind }, 'after firing the charge');
     assert.deepEqual(errors, [], 'script errors on the page');
   } finally {
     await context.close();
