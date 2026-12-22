@@ -79,6 +79,8 @@ class Game {
     this.loaded = null; // powerup loaded into the launcher
     this.loadedFree = false; // true when it came from the Cosmic Meter
     this.banked = null; // { id, free }: a powerup parked in the "next" slot
+    this.advanced = false; // the last cast was an orb, so the orbs moved up a slot
+    this.stepBack = false; // the launcher's orb waits in the next slot behind a free powerup
     this.skillShots = 0;
     this.eclipse = false; // the sky is dark until the sun orb is freed
     this.sinceEclipse = 0;
@@ -284,7 +286,8 @@ class Game {
     if (this.loaded || this.banked) {
       // With one powerup, the orb on show changes slots with it: banking brings
       // the pictured next orb up to the launcher, not the orb the powerup hid.
-      if (!this.loaded !== !this.banked) [this.current, this.next] = [this.next, this.current];
+      // After a step back the pictured orb is the launcher's own already.
+      if (!this.loaded !== !this.banked && !this.stepBack) [this.current, this.next] = [this.next, this.current];
       const out = this.loaded ? { id: this.loaded, free: this.loadedFree } : null;
       this.loaded = this.banked ? this.banked.id : null;
       this.loadedFree = this.banked ? this.banked.free : false;
@@ -298,6 +301,28 @@ class Game {
     this.swapAnim = 1;
     Sound.swap();
     Haptics.buzz(8);
+  }
+
+  // What the next slot shows: the banked powerup, or the orb that comes up
+  // after the launcher's (after a step back, the launcher's own orb). While an
+  // orb is in flight the next one waits in its slot: it moves up when the cast
+  // lands, unless a free powerup comes first.
+  waiting() {
+    if (this.banked) return { kind: this.banked.id };
+    if (this.phase === 'fly' && this.advanced) return this.current;
+    return this.loaded && this.stepBack ? this.current : this.next;
+  }
+
+  // A free powerup that comes at the end of a cast (a Cosmic Charge, a
+  // cauldron's brew) goes into the launcher in front of the orb that had just
+  // moved up from the next slot: that orb steps back into the next slot,
+  // where the player last saw it, and comes up once the powerup is fired. The
+  // orb dealt behind it waits out of sight until then.
+  loadFree(id) {
+    this.loaded = id;
+    this.loadedFree = true;
+    this.stepBack = this.advanced && !this.banked;
+    if (this.stepBack) this.swapAnim = 1;
   }
 
   // Load an owned powerup (UI checks the inventory). Returns false if not now.
@@ -357,6 +382,8 @@ class Game {
       x: this.shooterX, y: this.shooterY, kind, color: this.current.color, cursed: !this.loaded && !!this.current.cursed,
       cell: res.cell, hits: res.hits || [], trail: [], slips: res.slips || [], mirrors: res.mirrors || [], burnout: !!res.burnout,
     };
+    this.advanced = !this.loaded;
+    this.stepBack = false;
     if (this.loaded) {
       if (!this.loadedFree) { this.hooks.onPowerupUsed(this.loaded); this.powerupsUsed++; }
       this.loaded = null;
@@ -429,6 +456,7 @@ class Game {
     this.aim.trace = null;
     const p = this.proj;
     this.proj = null;
+    if (this.advanced) this.swapAnim = 1; // the next orb moves up
     const board = this.board, off = this.offsetY();
     let popped = [];
     let originX = p.x, originY = p.y;
@@ -622,8 +650,7 @@ class Game {
       this.meter += cleared / CONFIG.METER_GOAL;
       if (this.meter >= 1) {
         this.meter = 0;
-        this.loaded = U.pick(Math.random, charges);
-        this.loadedFree = true;
+        this.loadFree(U.pick(Math.random, charges));
         this.showBanner('Cosmic Charge!', 1, '#9ff3ff');
         Sound.powerup();
         this.burst(this.shooterX, this.shooterY, '#9ff3ff', 30, 260);
@@ -821,7 +848,7 @@ class Game {
   // banked. With both full, the brew turns to stardust instead.
   spillCauldron(x, y, tipped = false) {
     let where = null;
-    if (!this.loaded) { this.loaded = 'prism'; this.loadedFree = true; where = 'launcher'; }
+    if (!this.loaded) { this.loadFree('prism'); where = 'launcher'; }
     else if (!this.banked) { this.banked = { id: 'prism', free: true }; where = 'bank'; }
     const what = tipped ? 'The cauldron tips over' : 'The cauldron overflows';
     if (where) {
@@ -2274,8 +2301,8 @@ class Game {
       } else {
         this.drawOrb(this.current, x, y + bob, 1.1 - swapK * 0.3);
       }
-    } else if (this.phase === 'fly' && !this.loaded) {
-      this.drawOrb(this.current, x, y, 0.6);
+    } else if (this.phase === 'fly' && !this.loaded && !this.advanced) {
+      this.drawOrb(this.current, x, y, 0.6); // the orb a fired powerup hid
     } else if (this.phase === 'frenzy' && this.frenzyHeld) {
       this.drawOrb(this.frenzyHeld, x, y, 1.1 * U.easeOutBack(Math.min(1, (this.t - this.frenzyHeld.at) / 0.12)));
     }
@@ -2302,7 +2329,7 @@ class Game {
           g.beginPath(); g.arc(this.nextX, this.nextY, R * (1.2 + 0.25 * k), 0, Math.PI * 2); g.stroke();
           g.restore();
         }
-        this.drawOrb(this.next, this.nextX, this.nextY, 0.78 + swapK * 0.2);
+        this.drawOrb(this.waiting(), this.nextX, this.nextY, 0.78 + swapK * 0.2);
         if (this.loaded) label = 'tap to bank';
       }
       g.font = '700 10px Nunito, system-ui, sans-serif';
