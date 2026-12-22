@@ -302,9 +302,9 @@ function openStarChest(p) {
 
 const STREAK_TEXT = ['Win a level to start a streak', 'Next level: Cosmic Meter ¼ full', 'Next level: Cosmic Meter ½ full', 'Next level: Cosmic Charge almost ready'];
 
-// Three flames, lit up to the Lucky Streak tier.
+// Three flames, lit up to the Lucky Streak tier; all three lit, they shed embers.
 function flamesEl(tier) {
-  return el('span', { class: 'flames', 'aria-hidden': 'true' }, [1, 2, 3].map(i => el('i', { class: i <= tier ? 'lit' : '', text: '🔥' })));
+  return el('span', { class: tier >= 3 ? 'flames full' : 'flames', 'aria-hidden': 'true' }, [1, 2, 3].map(i => el('i', { class: i <= tier ? 'lit' : '' }, Icons.node('streak'))));
 }
 
 // The festival running now, once festivals have opened for this player.
@@ -1729,7 +1729,13 @@ function winModal(result, done = []) {
   requestAnimationFrame(count);
   // Then the stats and the rewards, once the stars have landed and the score is in.
   const landed = result.stars ? 350 + (result.stars - 1) * 380 + 550 : 0;
-  playWin(box, Math.max(900, landed) + 150, [...lines.children], after, allNow, () => ripen(onward));
+  // Once everything is in, the way on lights up and the screen scrolls down to it.
+  const onwardNow = () => {
+    ripen(onward);
+    const sc = $('modalScroll');
+    sc.scrollTo({ top: sc.scrollHeight, behavior: U.reducedMotion() ? 'auto' : 'smooth' });
+  };
+  playWin(box, Math.max(900, landed) + 150, [...lines.children], after, allNow, onwardNow);
   Sky.excitement = 2;
 }
 
@@ -1784,7 +1790,7 @@ function countUp(node, to, ms) {
 // buttons shows the rest at once, as it does for a player who asks for less
 // motion. Under another window (a reward opened partway), it waits; closed, it
 // stops.
-const WIN_PACE = { turn: 450, flip: 560, zoom: 360, gap: 240, bar: 900 }; // bar: a reward bar's fill (.chest-row .quest-fill)
+const WIN_PACE = { turn: 450, flip: 560, zoom: 330, gap: 180, bar: 900 }; // bar: a reward bar's fill (.chest-row .quest-fill)
 // onHurry: a tap asked for it all now (the stars and score too). onDone:
 // everything is in (at once, after such a tap).
 function playWin(box, start, cards, rewards, onHurry, onDone) {

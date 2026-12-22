@@ -53,7 +53,12 @@ const HAND = {
 const ICON_SET = {
   // Home tiles and pills
   map: '<path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5z"/><path class="l" d="M9 4v13.5M15 6.5V20"/><path class="a" d="M17.6 9.2l.7 1.5 1.6.2-1.2 1.1.3 1.6-1.4-.8-1.4.8.3-1.6-1.2-1.1 1.6-.2z"/>',
-  ball: '<path d="M6.5 21h11l-1.6-3.6H8.1z"/><circle cx="12" cy="10.5" r="7"/><path class="l" style="stroke-width:1" d="M8.6 8.2a4 4 0 0 1 3-2.4"/><path class="f" d="' + star4(13.8, 12, 2.6) + '"/>',
+  // A reward chip also shows .cfx: coloured mist drifting inside the glass, as in a veiled orb.
+  ball: '<path d="M6.5 21h11l-1.6-3.6H8.1z"/><circle cx="12" cy="10.5" r="7"/>'
+    + '<clipPath id="ballGlass@"><circle cx="12" cy="10.5" r="6.25"/></clipPath><g class="cfx mist" clip-path="url(#ballGlass@)">'
+    + '<circle class="mp mp1" cx="9.6" cy="9.4" r="3.6"/><circle class="mp mp2" cx="14.4" cy="9.8" r="3.4"/><circle class="mp mp3" cx="11.6" cy="13.4" r="3.5"/>'
+    + '<circle class="mw" cx="12.4" cy="8.6" r="2.4"/></g>'
+    + '<path class="l" style="stroke-width:1" d="M8.6 8.2a4 4 0 0 1 3-2.4"/><path class="f" d="' + star4(13.8, 12, 2.6) + '"/>',
   card: '<rect x="5.5" y="2.5" width="13" height="19" rx="2"/><rect class="l" style="stroke-width:.8" x="7.4" y="4.4" width="9.2" height="15.2" rx="1"/><path class="a" d="M12 7l1.3 3.4 3.4 1.3-3.4 1.3L12 16.4l-1.3-3.4-3.4-1.3 3.4-1.3z"/>',
   potion: '<path d="M9.5 2.8h5M10 3v5.2L4.8 17.4A2.6 2.6 0 0 0 7.1 21h9.8a2.6 2.6 0 0 0 2.3-3.6L14 8.2V3z"/><path class="a" d="M6.6 15h10.8l1.1 2.1a1.6 1.6 0 0 1-1.5 2.3H7a1.6 1.6 0 0 1-1.5-2.3z"/>',
   palette: '<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.9 2-1.9 0-1.4-1.3-1.6-1.3-3 0-1.1.9-1.9 2.3-1.9h2.6A3.4 3.4 0 0 0 21 10.8C21 6.4 17 3 12 3z"/><circle class="a" cx="7.5" cy="11" r="1.4"/><circle class="f" cx="10" cy="7" r="1.4"/><circle class="a" cx="14.6" cy="7" r="1.4"/>',
@@ -83,6 +88,14 @@ const ICON_SET = {
   paw: '<ellipse class="a" cx="12" cy="16" rx="4.6" ry="3.8"/><circle cx="6" cy="10.5" r="1.9"/><circle cx="9.6" cy="6.8" r="1.9"/><circle cx="14.4" cy="6.8" r="1.9"/><circle cx="18" cy="10.5" r="1.9"/>',
   trophy: '<path d="M7 3.5h10v5a5 5 0 0 1-10 0z"/><path class="l" d="M7 5.5H4v1.5a3 3 0 0 0 3 3M17 5.5h3v1.5a3 3 0 0 1-3 3M12 13.5v4"/><path d="M8 20.5h8l-1-3H9z"/><path class="f" d="' + star4(12, 8, 2.4) + '"/>',
   flame: '<path d="M12 21.5c-4 0-6.5-2.7-6.5-6.2 0-4.3 4-6.3 4.6-11.3 3.6 2.4 4.1 5 3.9 7 1-.6 1.8-1.7 2-3 1.6 1.8 2.5 4.2 2.5 6.6 0 4-2.6 6.9-6.5 6.9z"/><path class="a" d="M12 21.5c-1.8 0-2.9-1.2-2.9-2.8 0-2 1.8-2.7 2.4-5 1.8 1.4 3.4 2.8 3.4 4.9 0 1.7-1.2 2.9-2.9 2.9z"/>',
+  // The Lucky Streak's flame (flamesEl in js/ui.js): the flame's outline in
+  // three layers of fire, a bright gold heart in a red one, each licking up at
+  // its own speed. Its .cfx embers rise off the tips once the streak is full.
+  streak: '<path d="M12 21.5C8 21.5 5.5 18.8 5.5 15.3C5.5 11 9.5 9 10.1 4C13.7 6.4 14.2 9 14 11C15 10.4 15.8 9.3 16 8C17.6 9.8 18.5 12.2 18.5 14.6C18.5 18.6 15.9 21.5 12 21.5Z"/>'
+    + '<path class="a mid" style="stroke-width:1" d="M12 21.5C9.4 21.5 7.6 19.6 7.6 17.2C7.6 14.2 10.4 12.6 10.9 9C13.4 10.8 13.9 12.8 13.7 14.3C14.4 13.9 15 13.1 15.2 12.2C16.2 13.4 16.6 14.9 16.6 16.6C16.6 19.4 14.8 21.5 12 21.5Z"/>'
+    + '<path class="hot" d="M12 21.5C10.7 21.5 9.9 20.6 9.9 19.5C9.9 18.1 11.2 17.4 11.7 15.6C13 16.6 14.1 17.8 14.1 19.4C14.1 20.6 13.2 21.5 12 21.5Z"/>'
+    + [[10.4, 4.6, 0.6, 0, 1.3, -1], [15.8, 8.4, 0.5, -0.45, 1.1, 1.4], [12.6, 6.6, 0.55, -0.8, 1.5, 0.4], [9, 7.4, 0.45, -0.25, 1.2, -1.6], [14.6, 5.6, 0.45, -1, 1.4, 1]]
+      .map(([x, y, r, e, u, dx]) => `<circle class="cfx em" cx="${x}" cy="${y}" r="${r}" style="--e:${e}s;--u:${u}s;--dx:${dx}px"/>`).join(''),
   star: '<path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3-4.6-4.4 6.3-.9z"/>',
   great: '<path class="a" d="M11 3.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L11 18.2l-5.6 3 1.1-6.3-4.6-4.4 6.3-.9z"/><path class="f" d="' + star4(19.6, 4.4, 3.4, 0.7) + '"/>',
   bubbles: '<circle cx="9" cy="14" r="6"/><circle cx="17.5" cy="7.5" r="3.5"/><path class="l" style="stroke-width:1" d="M6 12a3 3 0 0 1 2-2"/><circle class="a" cx="18.6" cy="17.2" r="2"/>',
@@ -154,6 +167,7 @@ const Icons = {
   SET: ICON_SET,
   EMOJI: ICON_EMOJI,
   HAND,
+  uid: 0,
 
   // A familiar, written into a line of text: 'Free 5 owls ' + Icons.mark('owl').
   mark: name => `\uE000${name}\uE001`,
@@ -162,7 +176,9 @@ const Icons = {
   svg(name) {
     const [base, ...mods] = name.split(' ');
     if (typeof Familiars !== 'undefined' && Familiars.ART[base]) return `<svg class="ic ic-fam ic-${base}" viewBox="0 0 24 24" aria-hidden="true">${Familiars.svg(base)}</svg>`;
-    return `<svg class="${['ic', `ic-${base}`, ...mods].join(' ')}" viewBox="0 0 24 24" aria-hidden="true">${ICON_SET[base]}</svg>`;
+    // '@' in an icon's art stands for an id of its own (a clip path), unique on the page.
+    const art = ICON_SET[base].includes('@') ? ICON_SET[base].replaceAll('@', `-${++Icons.uid}`) : ICON_SET[base];
+    return `<svg class="${['ic', `ic-${base}`, ...mods].join(' ')}" viewBox="0 0 24 24" aria-hidden="true">${art}</svg>`;
   },
 
   // A string as text pieces and icon names: 'Win ✨' -> ['Win ', { icon: 'dust' }].

@@ -548,6 +548,9 @@ test('the win screen: a sigil row opens the sigils to swipe through, a Moon Task
     assert.deepEqual(await page.$$eval('#modalActions button', bs => bs.map(b => b.textContent.trim())), ['Replay', 'Level 26 ▶', 'Home'], 'a campaign win can be replayed');
     const lit = await onward();
     assert.ok(/btn-primary/.test(lit.cls) && /btn-ripe/.test(lit.cls) && !/btn-ghost/.test(lit.cls), `with every reward in, Level 26 lights up: ${lit.cls}`);
+    await page.waitForFunction(() => { const sc = document.getElementById('modalScroll'); return sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2; }, null, { timeout: 2000 });
+    const inView = await page.evaluate(() => { const b = document.querySelector('#modalActions .btn-ripe').getBoundingClientRect(); return b.bottom <= document.getElementById('modalScroll').getBoundingClientRect().bottom + 1; });
+    assert.ok(inView, 'and the screen scrolls down to it');
     const waiting = () => page.evaluate(() => ({
       sigil: document.querySelector('#modal .sigil-row').classList.contains('claim'),
       moon: document.querySelector('#modal .moon-row').classList.contains('claim'),
