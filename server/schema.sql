@@ -9,6 +9,13 @@
 CREATE TABLE IF NOT EXISTS racers (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   key_hash CHAR(64) NOT NULL,
+  -- A race pass, for moving to another device (an export carries it): its
+  -- hash, and when it stops working. One at a time.
+  pass_hash CHAR(64) NULL,
+  pass_until DATETIME NULL,
+  -- The key of the device it last moved away from, which is told 'moved'.
+  moved_hash CHAR(64) NULL,
+  moved_at DATETIME NULL,
   name VARCHAR(16) NOT NULL,
   sign VARCHAR(12) NOT NULL,
   -- 0: the player chose to race only in their groups.
@@ -23,6 +30,14 @@ CREATE TABLE IF NOT EXISTS racers (
   PRIMARY KEY (id),
   KEY board_level (on_global, hidden, level)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- The race pass came in v18. A table from before needs it added once
+-- (importing this file again doesn't change a table that exists), before
+-- the v18 server/race/index.php goes up:
+--   ALTER TABLE racers
+--     ADD COLUMN pass_hash CHAR(64) NULL AFTER key_hash,
+--     ADD COLUMN pass_until DATETIME NULL AFTER pass_hash,
+--     ADD COLUMN moved_hash CHAR(64) NULL AFTER pass_until,
+--     ADD COLUMN moved_at DATETIME NULL AFTER moved_hash;
 
 -- One row per racer per week ('2026-W49': ISO weeks, Monday to Sunday).
 -- The counts only grow during a week, so the server keeps the larger of what

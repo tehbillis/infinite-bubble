@@ -14,17 +14,20 @@
 //          is caught with a clear message instead of half a player
 // A file holds the same save as readable JSON, with a check of its own.
 //
+// The Star Race place travels as a race pass (Race.pass in js/race.js): a
+// one-time key from the race server, with the racer's id. The device that
+// imports it claims the place with a key of its own (Race.claim), and this
+// one stops racing. The key itself never leaves this device.
+//
 // Left behind, as they only work on this device:
-//   - the Star Race id and key: the race knows one racer per device, and the
-//     export in js/ui.js asks a racer to leave first, so their old place
-//     comes off the boards. On the new device they join again.
+//   - the Star Race key, and what this device last sent the race
 //   - the anonymous tuning id (js/tuning.js, kept apart from the save): the
 //     copy left here plays on under it, and two copies sharing one id would
 //     muddle each other's records. The new device makes its own. Sharing
 //     play data is a choice for the whole device, so that stays too.
 
 const TRANSFER = {
-  FORMAT: 1,
+  FORMAT: 1, // a race pass (race.move) came later, and a game from before it simply leaves it out
   PREFIX: 'IBP',
   KIND: 'infinite-bubble-player', // marks a file as ours
   MAX_TEXT: 2_000_000, // far past any player: anything longer is something else
@@ -80,17 +83,24 @@ const Base64url = {
 };
 
 const Transfer = {
-  // A copy of the player for another device, with what only works here left out.
-  pack(p, now = Date.now()) {
+  // A copy of the player for another device, with what only works here left
+  // out. pass: a race pass for this racer (Race.pass), to take their place along.
+  pack(p, now = Date.now(), pass = '') {
     const player = JSON.parse(JSON.stringify(p));
-    if (player.race) { delete player.race.id; delete player.race.key; delete player.race.sent; }
+    if (player.race) {
+      const r = player.race;
+      // A pass waiting to be claimed here (imported, not yet online) goes on with them.
+      const move = pass && r.id ? { id: r.id, pass } : r.move ? { id: r.move.id, pass: r.move.pass } : null;
+      for (const k of ['id', 'key', 'sent', 'move', 'moved']) delete r[k];
+      if (move) r.move = move;
+    }
     return { release: typeof TUNING !== 'undefined' ? TUNING.VERSION : '', saved: new Date(now).toISOString(), player };
   },
 
   check(s) { return U.hash(s).toString(16).padStart(8, '0'); },
 
   // ---- Out ----
-  async code(p, now) { return this.encode(this.pack(p, now)); },
+  async code(p, now, pass) { return this.encode(this.pack(p, now, pass)); },
   async encode(save) {
     const levels = save.player?.levels && this.packLevels(save.player.levels);
     if (levels != null) save = { ...save, player: { ...save.player, levels } };
@@ -131,8 +141,8 @@ const Transfer = {
   },
 
   // The same save as a file: { name, text }.
-  file(p, now = Date.now()) {
-    const { release, saved, player } = this.pack(p, now);
+  file(p, now = Date.now(), pass = '') {
+    const { release, saved, player } = this.pack(p, now, pass);
     const text = JSON.stringify({ kind: TRANSFER.KIND, format: TRANSFER.FORMAT, release, saved, player, check: this.check(JSON.stringify(player)) }, null, 2);
     return { name: this.fileName(p, now), text };
   },
@@ -188,8 +198,15 @@ const Transfer = {
   unpack(save) {
     const p = save && typeof save === 'object' ? save.player : null;
     if (this.problem(p)) throw new TransferError('not_player');
-    // Never a race place from elsewhere, even in a file edited by hand.
-    if (p.race) Object.assign(p.race, { id: null, key: null, sent: null });
+    // Never a race key from elsewhere, even in a file edited by hand: only a
+    // race pass, which the race server checks before it lets anyone in.
+    if (p.race) {
+      const m = p.race.move;
+      Object.assign(p.race, { id: null, key: null, sent: null });
+      delete p.race.move;
+      delete p.race.moved;
+      if (m && Number.isSafeInteger(m.id) && m.id > 0 && typeof m.pass === 'string' && /^[0-9a-f]{48}$/.test(m.pass)) p.race.move = { id: m.id, pass: m.pass };
+    }
     p.id ??= Store.newId();
     Store.migrate(p); // a save from an older release gains what it lacks
     const saved = new Date(save.saved);
@@ -231,7 +248,8 @@ const Transfer = {
     const i = players.findIndex(x => x.id === p.id);
     if (how === 'replace' && i >= 0) {
       // A race place here stays with them: it's the same player, and
-      // dropping its key would leave them on the boards for good.
+      // dropping its key would leave them on the boards for good. A race pass
+      // in the import goes unused, and its place stays where it was.
       if (Race.joined(players[i])) p.race = players[i].race;
       players[i] = p;
     } else {

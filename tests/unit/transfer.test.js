@@ -1,8 +1,8 @@
 'use strict';
 // Moving a player to another device (js/transfer.js): codes and files out
 // and back, the checks that catch a code cut short or mistyped, saves from
-// older and newer releases, the Star Race key left behind, and a player who
-// is already on the device.
+// older and newer releases, the Star Race key left behind and a race pass
+// taken along, and a player who is already on the device.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { load, LOGIC } = require('../../tools/load');
@@ -159,6 +159,38 @@ test('the file is readable JSON and reads back; a changed or cut file is caught'
   assert.equal(Transfer.fileName({ name: '✦✦' }, new Date(2026, 0, 5).getTime()), 'infinite-bubble-player-2026-01-05.json');
 });
 
+test('a race pass goes with the export, as a code and as a file, and the key stays here', async () => {
+  const { Store, Transfer, Race } = game();
+  const p = racer(Store);
+  const pass = '0123456789abcdef'.repeat(3);
+  for (const text of [await Transfer.code(p, undefined, pass), Transfer.file(p, undefined, pass).text]) {
+    assert.equal(text.includes('f'.repeat(48)), false, 'the key never leaves');
+    const { player } = await Transfer.read(text);
+    assert.deepEqual(plain(player.race.move), { id: 41, pass });
+    assert.equal(Race.joined(player), false, 'not racing until the pass is claimed');
+    assert.equal(Race.moving(player), true);
+    assert.equal(player.race.stars, 9, 'the week comes too');
+  }
+  assert.deepEqual(plain(Transfer.pack(p, undefined, pass).player.race.move), { id: 41, pass });
+  assert.ok(Race.joined(p) && !p.race.move, 'exporting changes nothing here');
+
+  // Imported, not yet claimed (no race to ask), and exported on again:
+  // the pass goes with them, without the key this device made for it.
+  const { player: here } = await Transfer.read(await Transfer.code(p, undefined, pass));
+  here.race.move.key = 'c'.repeat(48);
+  const { player: next } = await Transfer.read(await Transfer.code(here));
+  assert.deepEqual(plain(next.race.move), { id: 41, pass });
+
+  // A pass that isn't one is dropped: only the race server's own pass gets in.
+  const ok = { id: 'pa', name: 'Ash', sign: 'leo' };
+  for (const move of [{ id: 7, pass: 'short' }, { id: '7', pass }, { id: -1, pass }, { pass }, 'pass']) {
+    const { player } = await Transfer.read(await Transfer.encode({ release: 'v18', saved: '', player: { ...ok, race: { week: '2026-W28', move, moved: true } } }));
+    assert.deepEqual(plain(player.race), { week: '2026-W28', id: null, key: null, sent: null }, JSON.stringify(move));
+  }
+  const { player: withKey } = await Transfer.read(await Transfer.encode({ release: 'v18', saved: '', player: { ...ok, race: { move: { id: 7, pass, key: 'a'.repeat(48) } } } }));
+  assert.deepEqual(plain(withKey.race.move), { id: 7, pass }, 'a key someone added is left out');
+});
+
 test('what isn\'t a player is turned away, and a race place never comes in', async () => {
   const { Transfer, TRANSFER } = game();
   assert.equal(await refused(Transfer, '   '), 'empty');
@@ -209,13 +241,15 @@ test('a player already here: replace overwrites them in place, keep both gives t
   assert.deepEqual(plain(Store.data.players.map(x => [x.id, x.unlocked])), [[first.id, 1], [here.id, 60]]);
   assert.equal(Store.data.players[1], p);
 
-  // Replacing a player who races here keeps their race place: the key isn't lost.
+  // Replacing a player who races here keeps their race place: the key isn't
+  // lost. A race pass in the import goes unused.
   Store.data.players[1].race = { id: 9, key: 'b'.repeat(48), global: true, week: '2026-W28', stars: 2 };
-  ({ player: p } = await Transfer.read(code));
+  ({ player: p } = await Transfer.read(await Transfer.encode({ release: 'v18', saved: '', player: { ...moved, race: { move: { id: 41, pass: 'e'.repeat(48) } } } })));
   assert.equal(Race.joined(p), false, 'nothing comes in with the import');
   Transfer.add(p, 'replace');
   assert.ok(Race.joined(Store.data.players[1]));
   assert.equal(Store.data.players[1].race.id, 9);
+  assert.equal(Race.moving(Store.data.players[1]), false);
 
   // Nobody here with its id: it comes in as it is.
   const other = await Transfer.read(await Transfer.encode({ release: 'v16', saved: '', player: { id: 'pnew', name: 'Rowan', sign: 'aries' } }));

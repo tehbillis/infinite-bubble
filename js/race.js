@@ -71,6 +71,7 @@ const Race = {
   sending: false,
   listeners: [],
   cache: {}, // per player id: { groups, board, groupsAt, boardAt }
+  claims: {}, // per player id: a race pass being claimed (see claim)
 
   api() {
     if (typeof window === 'undefined') return '';
@@ -166,7 +167,7 @@ const Race = {
     if (!data || typeof data !== 'object') { this.setState('offline'); throw new RaceError('offline'); }
     if (!data.ok) {
       if (res.status >= 500) { this.setState('offline'); throw new RaceError('offline', res.status); }
-      if (res.status === 401 && p) this.forgetLocally(p); // the server no longer knows this player
+      if (res.status === 401 && p) this.forgetLocally(p, data.error === 'moved'); // the server no longer knows this player here
       this.setState('online');
       throw new RaceError(data.error || 'error', res.status);
     }
@@ -228,6 +229,8 @@ const Race = {
     const r = this.ensure(p);
     const d = await this.call('join', { name: this.cleanName(p.name), sign: p.sign, global });
     Object.assign(r, { id: d.id, key: d.key, global, sent: null });
+    delete r.move; // a race pass not yet claimed stays with the racer it came from
+    delete r.moved;
     Store.save();
     await this.sync(p);
   },
@@ -237,11 +240,57 @@ const Race = {
     await this.call('forget', {}, p);
     this.forgetLocally(p);
   },
-  forgetLocally(p) {
+  // moved: the place went to another device with an export (claim), so the
+  // race screens can say where it went.
+  forgetLocally(p, moved = false) {
     if (!p.race) return;
     Object.assign(p.race, { id: null, key: null, sent: null });
+    if (moved) p.race.moved = true;
     delete this.cache[p.id];
     Store.save();
+  },
+
+  // ---- Moving to another device (js/transfer.js) ----
+  // An export carries a race pass from the server, and the device that
+  // imports it claims the race place with a key it makes itself: the same
+  // racer, with their groups and their week. The old device's key stops
+  // working there and then, and its next call hears 'moved'. A pass waits
+  // in p.race.move ({ id, pass }) until the race can be reached.
+  moving(p) { return !!(p && p.race && p.race.move && !this.joined(p)); },
+  // { pass, days }: a new pass ends the last one, so only the newest export carries the place.
+  pass(p) { return this.call('pass', {}, p); },
+  newKey() { return Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, '0')).join(''); },
+  // 'moved' (racing here now), 'later' (no answer: the pass waits), or the
+  // server's reason it can't come (pass_used, pass_expired, pass_gone, …).
+  // One claim at a time for each player: everyone asking gets the same answer.
+  claim(p) {
+    if (!this.moving(p)) return Promise.resolve(this.joined(p) ? 'moved' : 'none');
+    return (this.claims[p.id] ??= this.claimNow(p).finally(() => { delete this.claims[p.id]; }));
+  },
+  async claimNow(p) {
+    const r = this.ensure(p);
+    const m = r.move;
+    // The key is kept before asking: if the answer is lost on the way, asking
+    // again with the same key still works, and the place isn't stranded.
+    if (!m.key) { m.key = this.newKey(); Store.save(); }
+    let d;
+    try {
+      d = await this.call('pass_claim', { id: m.id, pass: m.pass, key: m.key, week: r.week });
+    } catch (e) {
+      if (['off', 'offline', 'slow_down'].includes(e.code)) return 'later';
+      delete r.move;
+      Store.save();
+      return e.code;
+    }
+    // The old device may have added to the week since the export.
+    for (const k of ['stars', 'wins', 'freed', 'sky']) r[k] = Math.max(r[k] || 0, (d.card && d.card[k]) || 0);
+    Object.assign(r, { id: m.id, key: m.key, sent: null });
+    delete r.move;
+    delete r.moved;
+    delete this.cache[p.id];
+    Store.save();
+    this.sync(p);
+    return 'moved';
   },
 
   async setGlobal(p, on) {

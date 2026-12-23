@@ -114,6 +114,24 @@ async function call(route, body = {}, who = null, headers = {}) {
     check(bd && !bd.stars.top.some(r => r.id === a.id) && bd.stars.you.rank === null && bd.stars.you.value === 9, 'a player off the global board isn\'t listed, but sees their own numbers');
     check(bd && bd.totals.racers >= 2, `this week's totals count every racer (${bd && bd.totals.racers} this week)`);
 
+    // Moving to another device: an export carries a race pass, which the new
+    // device claims with a key it made itself. The old device's key stops working.
+    const newKey = () => [...crypto.getRandomValues(new Uint8Array(24))].map(x => x.toString(16).padStart(2, '0')).join('');
+    const first = await call('pass', {}, a);
+    check(first.data.ok && /^[0-9a-f]{48}$/.test(first.data.pass || '') && first.data.days > 0, 'a racer gets a race pass for an export');
+    const second = await call('pass', {}, a);
+    check((await call('pass_claim', { id: a.id, pass: first.data.pass, key: newKey(), week })).data.error === 'pass_used', 'a newer pass ends the last one');
+    check((await call('pass_claim', { id: a.id, pass: 'x', key: newKey(), week })).data.error === 'bad_pass', 'a malformed pass is refused');
+    const oldKey = a.key, movedKey = newKey();
+    const claimed = await call('pass_claim', { id: a.id, pass: second.data.pass, key: movedKey, week });
+    if (claimed.data.ok) a.key = movedKey; // for the rest, and for deleting the test racers
+    check(claimed.data.ok && claimed.data.card?.stars === 9, 'the new device takes over the place, and hears this week\'s numbers from the server');
+    const left = await call('groups', { week }, { id: a.id, key: oldKey });
+    check(left.status === 401 && left.data.error === 'moved', 'the old device\'s key stops working, and it hears the place moved');
+    check((await call('groups', { week }, a)).data.groups?.[0]?.id === g.id, 'the new key works, and the racer keeps their groups');
+    check((await call('pass_claim', { id: a.id, pass: second.data.pass, key: movedKey, week })).data.ok, 'the new device asking again (its answer lost on the way) still has it');
+    check((await call('pass_claim', { id: a.id, pass: second.data.pass, key: newKey(), week })).data.error === 'pass_used', 'a used pass works nowhere else');
+
     // Tuning data, sent anonymously: a test player made up here, deleted at the end.
     const anon = `SmokeTest${Math.random().toString(36).slice(2, 9).padEnd(7, '0')}`;
     tuner = anon;
@@ -147,8 +165,10 @@ async function call(route, body = {}, who = null, headers = {}) {
 
     check((await call('group_delete', { week, group: g.id }, a)).data.groups?.length === 0, 'the owner deletes the group');
   } finally {
+    const cPass = c?.id ? (await call('pass', {}, c)).data.pass : null;
     for (const who of [a, b, c]) if (who?.id) await call('forget', {}, who);
     check((await call('groups', { week }, a)).status === 401, 'leaving the race deletes the player');
+    if (cPass) check((await call('pass_claim', { id: c.id, pass: cPass, key: 'e'.repeat(48), week })).data.error === 'pass_gone', 'a pass from a racer who has left finds nothing');
     if (tuner) check((await call('tune_forget', { a: tuner })).data.ok, 'the test\'s tuning data is deleted');
   }
   console.log(failures ? `\n${failures} check(s) failed.` : '\nAll checks passed.');
