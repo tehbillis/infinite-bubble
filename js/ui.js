@@ -1041,7 +1041,7 @@ function renderProgressRow() {
 // moment (HOME_CHEST_HOLD); then the card shows the next chest filling. It
 // can't open twice: openStarChest pays only a full chest, and only the
 // card's own chest (homeChest) is opened.
-let homeChest = null; // { p, card, art, meter, opened, until }
+let homeChest = null; // { p, card, title, art, meter, opened, until }
 const HOME_CHEST_WAIT = 1600, HOME_CHEST_HOLD = 4000;
 
 function homeChestCard(p) {
@@ -1052,27 +1052,27 @@ function homeChestCard(p) {
     return s.card;
   }
   homeChest = null;
-  const art = AstralChest.node(chest.ready ? 'ready' : '');
+  const art = AstralChest.node(chest.ready ? 'ready' : '', { card: true });
   const meter = el('div', { class: 'chest-meter' }, [
     el('div', { class: 'quest-bar' }, el('div', { class: 'quest-fill', style: { width: `${(Math.min(chest.have, chest.goal) / chest.goal) * 100}%` } })),
     el('span', { class: 'prog-sub', text: `${Math.min(chest.have, chest.goal)}/${chest.goal} ★` }),
   ]);
+  const title = el('p', { class: 'prog-title', text: 'Astral Chest' });
   const card = el('div', { class: `prog-card chest${chest.ready ? ' ready' : ''}` }, [
-    el('p', { class: 'prog-title', text: 'Astral Chest' }),
+    title,
     el('div', { class: 'chest-home' }, [el('span', { class: 'chest-stage' }, art), meter]),
   ]);
   if (chest.ready) {
-    const fresh = homeChest = { p, card, art, meter, opened: false, until: Infinity };
+    const fresh = homeChest = { p, card, title, art, meter, opened: false, until: Infinity };
     whenHomeFree(p, () => openHomeChest(fresh), HOME_CHEST_WAIT);
   }
   return card;
 }
 
-// A chest's rewards in short, for the home card: icons and numbers (a grand
-// one says so: its name won't fit the card's title), and the same in words
-// for a screen reader.
+// A chest's rewards in short, for the home card: icons and numbers, and the
+// same in words for a screen reader.
 function lootChips(r) {
-  const words = [], chips = r.big ? [el('span', { class: 'loot-grand', 'aria-hidden': 'true', text: '✦ Grand!' })] : [];
+  const words = [], chips = [];
   const add = (text, said) => { chips.push(el('span', { class: 'reward-chip mini', 'aria-hidden': 'true', text })); words.push(said); };
   if (r.stardust) add(`✨${r.stardust}`, `${r.stardust} stardust`);
   for (const [id, n] of Object.entries(r.powerups || {})) if (n) add(`${POWERUPS[id].icon}×${n}`, `${POWERUPS[id].name} ×${n}`);
@@ -1089,6 +1089,11 @@ function openHomeChest(s) {
   s.meter.replaceWith(loot);
   s.card.classList.add('opened');
   AstralChest.open(s.art, { onLid: () => chestSound(reward.big) }).then(() => {
+    // A grand chest's name plate says so once it is open (not over its lock as it wakes).
+    if (reward.big) {
+      s.card.classList.add('grand');
+      s.title.textContent = 'Grand Astral Chest';
+    }
     lootRise(s.art, loot);
     updateResources();
     if (!modalOpen()) {

@@ -712,7 +712,6 @@ h1, h2, h3, p { margin: 0; }
 .chest-home .chest-meter, .chest-loot { flex: 1; min-width: 0; }
 .chest-loot { display: flex; flex-wrap: wrap; align-content: center; gap: 3px; }
 .reward-chip.mini { margin: 0; padding: 2px 4px; gap: 2px; border-radius: 4px; font-size: 0.72rem; line-height: 1.2; }
-.loot-grand { flex-basis: 100%; font-size: 0.72rem; font-weight: 900; color: var(--foil); }
 .chest-icon { font-size: 1.15rem; display: inline-flex; }
 .flames { display: inline-flex; gap: 1px; font-size: 0.85rem; }
 .flames i { font-style: normal; display: inline-flex; --ic-acc: var(--card2); --ic-line: var(--rule); }
@@ -737,62 +736,189 @@ h1, h2, h3, p { margin: 0; }
    times are the contract's (written at the top of js/chest.js), and the
    code opening a chest reads them, so a skin can retime them here. */
 .astral-chest {
-  --ac-lock-at: 500ms; --ac-lid-at: 750ms; --ac-burst-at: 900ms; --ac-rise-at: 1200ms; --ac-end: 2200ms;
-  display: inline-block; flex: none; width: 44px; aspect-ratio: 1; line-height: 0; vertical-align: middle;
+  --ac-rattle: 500ms;                      /* 0-500: it rattles, harder and harder */
+  --ac-lock-at: 500ms; --ac-lock: 250ms;   /* 500-750: the lock gives way */
+  --ac-lid-at: 750ms; --ac-lid: 400ms;     /* 750-1150: the lid opens */
+  --ac-burst-at: 900ms; --ac-burst: 800ms; /* from 900: light bursts, sparks fly */
+  --ac-rise-at: 1200ms;                    /* from 1200: the rewards rise from its mouth (lootRise) */
+  --ac-end: 2200ms;                        /* .opening turns to .open */
+  position: relative; display: inline-block; flex: none; width: 44px; aspect-ratio: 1;
+  line-height: 0; vertical-align: middle; pointer-events: none;
 }
 .astral-chest .ac-art { display: block; width: 100%; height: 100%; overflow: visible; }
 .astral-chest .ac-lid { transform-box: view-box; transform-origin: var(--ac-hinge, 32px 24px); }
 
 /* ==== Astral Chest skin ====================================================
-   The chest's colours and moves; its drawing is CHEST_SKIN in js/chest.js.
-   A new skin replaces this block and that string, keeping to the contract.
-   This one is a placeholder: an engraved chest printed like the drawn icons
-   (.ic), card stock and foil lines. .band is a foil strap, .l a line only,
-   .k a fine black cut, .f solid foil and .a the seal colour. */
-.astral-chest { --ac-hinge: 9px 34px; }
-.ac-art * { fill: var(--card2); stroke: var(--foil); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.ac-art .band { fill: var(--foil2); stroke-width: 1.3; }
-.ac-art .l { fill: none; stroke-width: 1.3; }
-.ac-art .k { fill: none; stroke: var(--jet); stroke-width: 1.2; }
-.ac-art .f { fill: var(--foil); stroke: none; }
-.ac-art .a { fill: var(--seal); stroke-width: 1.5; }
-.ac-art .ac-back path { fill: var(--jet); stroke-width: 1.5; }
-.ac-art .ac-glow *, .ac-art .ac-fx * { stroke: none; }
-.ac-art .ac-glow { opacity: 0; transform-box: view-box; transform-origin: 32px 33px; }
-.ac-art .ray { fill: color-mix(in srgb, var(--foil) 30%, #fff); opacity: 0.85; filter: blur(0.7px); }
-.ac-art .core { fill: #fff; filter: blur(2.5px); }
-.ac-art .seam { fill: none; stroke: #fff; stroke-width: 1.6; opacity: 0; filter: blur(0.6px); }
-.ac-art .sp { fill: color-mix(in srgb, var(--foil) 35%, #fff); opacity: 0; transform-box: fill-box; transform-origin: center; }
-.ac-art .ac-lock { transform-box: fill-box; transform-origin: 50% 0; }
-.astral-chest .ac-art { transform-origin: 50% 88%; }
-/* Full: now and then it hops and rattles, light leaking out round the lid. */
-.astral-chest.ready .ac-art { animation: acWait 1.8s ease-in-out infinite; }
-.astral-chest.ready .seam { animation: acSeam 1.8s ease-in-out infinite; }
-@keyframes acWait { 0%, 55%, 100% { transform: none; } 62% { transform: translateY(-2px) rotate(-5deg); } 70% { transform: translateY(-1px) rotate(4deg); } 78% { transform: rotate(-2deg); } }
-@keyframes acSeam { 0%, 50%, 100% { opacity: 0; } 66% { opacity: 0.9; } }
-/* Opening: it rattles harder and harder, the star clasp springs off, the lid
-   swings up, light bursts out and stars fly. */
-.astral-chest.opening .ac-art { animation: acRattle var(--ac-lock-at) ease-in-out; }
-.astral-chest.opening .seam { animation: acSeamOpen calc(var(--ac-lid-at) + 200ms) ease-in both; }
-.astral-chest.opening .ac-lock { animation: acLockOff 250ms ease-in var(--ac-lock-at) both; }
-.astral-chest.opening .ac-lid { animation: acLidUp 400ms cubic-bezier(.3, 1.5, .5, 1) var(--ac-lid-at) both; }
-.astral-chest.opening .ac-glow { animation: acBurst 1.3s ease-out var(--ac-burst-at) both; }
-.astral-chest.opening .sp { animation: acSpark 0.9s ease-out calc(var(--ac-burst-at) + var(--d, 0ms)) both; }
-/* Open, at rest: just as the opening ends. */
-.astral-chest.open .ac-lid { transform: rotate(-30deg); }
-.astral-chest.open .ac-lock { opacity: 0; }
-.astral-chest.open .ac-glow { opacity: 0.7; }
-@keyframes acRattle {
-  0%, 100% { transform: none; }
-  15% { transform: rotate(-5deg) scale(1.03); } 30% { transform: rotate(5deg) scale(1.05); }
-  45% { transform: rotate(-6deg) scale(1.06); } 60% { transform: rotate(6deg) scale(1.08); }
-  78% { transform: translateY(-3px) rotate(-3deg) scale(1.08); }
+   The chest's colours and moves; its drawings are CHEST_SKIN in js/chest.js.
+   A new skin replaces this block and that one, keeping to the contract.
+   This is the Arcana Coffer: a long, low coffer dressed like a tarot card,
+   whose lock is a sleeping eye in a sun. On the home card the coffer is the
+   card (its name plate, count and bar are set over the drawing, below);
+   on its own (.ac-arcana-solo) its front is a black panel with the eye.
+
+   The paint kit: every colour comes from the theme, and white or black.
+   .w lacquer, .wl/.wd lighter and darker, .m foil, .md/.ml darker and
+   lighter foil, .n night, .g the seal colour, .j black, .k a fine black cut,
+   .ln a foil line, .hl a white glint, .lt starlight, .sh its shadow. */
+.ac-art {
+  --acBody: color-mix(in srgb, var(--seal) 34%, var(--card2));
+  --acBodyL: color-mix(in srgb, var(--seal) 52%, var(--card2));
+  --acBodyD: color-mix(in srgb, var(--seal) 22%, var(--jet));
+  --acMetal: var(--foil);
+  --acMetalD: var(--foil2);
+  --acMetalL: color-mix(in srgb, var(--foil) 45%, #fff);
+  --acNight: color-mix(in srgb, var(--card) 55%, #000);
+  --acLight: color-mix(in srgb, var(--foil) 26%, #fff);
+  --acLine: var(--jet);
 }
-@keyframes acSeamOpen { 0% { opacity: 0; } 75% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes acLockOff { 30% { transform: translateY(-2px) rotate(-12deg); opacity: 1; } 100% { transform: translate(4px, 14px) rotate(50deg); opacity: 0; } }
-@keyframes acLidUp { to { transform: rotate(-30deg); } }
-@keyframes acBurst { 0% { opacity: 0; transform: scale(0.3, 0.1); } 25% { opacity: 1; transform: scale(1.1); } 100% { opacity: 0.7; transform: none; } }
-@keyframes acSpark { 0% { opacity: 0; transform: translate(0, 0) scale(0.2); } 25% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--x), var(--y)) scale(1.1) rotate(90deg); } }
+.ac-art * { transform-box: view-box; }
+.ac-art .w { fill: var(--acBody); stroke: var(--acLine); stroke-width: 0.9; stroke-linejoin: round; }
+.ac-art .wl { fill: var(--acBodyL); }
+.ac-art .wd { fill: var(--acBodyD); }
+.ac-art .m { fill: var(--acMetal); stroke: var(--acLine); stroke-width: 0.6; stroke-linejoin: round; }
+.ac-art .md { fill: var(--acMetalD); }
+.ac-art .ml { fill: var(--acMetalL); }
+.ac-art .n { fill: var(--acNight); }
+.ac-art .g { fill: var(--seal); stroke: var(--acLine); stroke-width: 0.5; stroke-linejoin: round; }
+.ac-art .j { fill: var(--acLine); }
+.ac-art .k { fill: none; stroke: var(--acLine); stroke-width: 0.6; stroke-linecap: round; }
+.ac-art .ln { fill: none; stroke: var(--acMetal); stroke-width: 0.8; stroke-linecap: round; stroke-linejoin: round; }
+.ac-art .hl { fill: none; stroke: #fff; stroke-opacity: 0.45; stroke-width: 0.9; stroke-linecap: round; }
+.ac-art .lt { fill: var(--acLight); }
+.ac-art .sh { fill: #000; opacity: 0.4; }
+
+/* Its light starts unseen at the mouth (--ac-mouth); sparks fly from there. */
+.ac-art .ac-glow { opacity: 0; transform-origin: var(--ac-mouth, var(--ac-hinge, 32px 32px)); }
+.ac-art .ac-spark { opacity: 0; fill: var(--acLight); transform-origin: var(--ac-mouth, var(--ac-hinge, 32px 32px)); }
+/* Full: it hops now and then, about to burst. Opening: it rattles, harder
+   and harder, then its lock, lid and light play out (each in turn below). */
+.astral-chest.ready .ac-art { transform-origin: 50% 90%; animation: acHop 2.2s ease-in-out infinite; }
+.astral-chest.opening .ac-art { transform-origin: 50% 90%; animation: acRattle var(--ac-rattle) linear both; }
+.astral-chest.opening .ac-glow { animation: acGlow var(--ac-burst) ease-out var(--ac-burst-at) both; }
+.astral-chest.opening .ac-spark { animation: acSpark 750ms cubic-bezier(.15, .7, .3, 1) calc(var(--ac-burst-at) + var(--sd, 0ms)) both; }
+.astral-chest.open .ac-glow { opacity: var(--ac-glow-rest, 0.8); }
+@keyframes acHop {
+  0%, 62%, 100% { transform: none; }
+  68% { transform: translateY(-4%) rotate(-4deg) scale(1.03); }
+  74% { transform: translateY(0) rotate(3deg) scale(1.05, 0.96); }
+  80% { transform: translateY(-2%) rotate(-2deg); }
+  86% { transform: none; }
+}
+@keyframes acRattle {
+  0% { transform: none; }
+  10% { transform: rotate(-3deg); }
+  20% { transform: rotate(3deg); }
+  30% { transform: translateY(-2%) rotate(-5deg); }
+  40% { transform: translateY(-2%) rotate(5deg); }
+  50% { transform: translateY(-4%) rotate(-7deg) scale(1.04); }
+  60% { transform: translateY(-4%) rotate(7deg) scale(1.06); }
+  70% { transform: translateY(-5%) rotate(-6deg) scale(1.08); }
+  80% { transform: translateY(-5%) rotate(5deg) scale(1.1); }
+  90% { transform: translateY(0) scale(1.08, 0.9); }
+  100% { transform: none; }
+}
+@keyframes acGlow {
+  0% { opacity: 0; transform: scale(0.3); }
+  35% { opacity: 1; transform: scale(1.12); }
+  100% { opacity: var(--ac-glow-rest, 0.8); transform: none; }
+}
+@keyframes acSpark {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.2); }
+  12% { opacity: 1; }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--dx, 0px), var(--dy, -20px)) scale(1) rotate(var(--dr, 90deg)); }
+}
+
+/* The Arcana Coffer. Its lid opens by folding its outside (.lo) away to a
+   line at the hinge while its inside (.li), the Sun, unfolds up from it. */
+.ac-arcana { --ac-hinge: 32px 29px; --ac-mouth: 32px 33px; --ac-glow-rest: 0.8; }
+.ac-arcana .lo, .ac-arcana .li, .ac-arcana .ac-lock { transform-origin: var(--ac-hinge); }
+.ac-arcana .li { transform: scaleY(0); }
+.ac-arcana .plaque { fill: var(--acNight); fill-opacity: 0.6; stroke: var(--acMetal); stroke-width: 0.5; }
+.ac-arcana .acframe { fill: none; stroke: var(--acMetalD); stroke-width: 0.35; }
+.ac-arcana .eye { fill: var(--acLight); stroke: var(--acLine); stroke-width: 0.4; }
+.ac-arcana .eyelid { fill: var(--acMetal); stroke: var(--acLine); stroke-width: 0.4; transform-origin: 32px 28.5px; }
+.ac-arcana .lash { fill: none; stroke: var(--acMetal); stroke-width: 0.5; stroke-linecap: round; }
+.ac-arcana .iris { transform-origin: 32px 30.2px; }
+.ac-arcana .wv { fill: none; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.ac-arcana .rays { transform-origin: 32px 33px; }
+.ac-arcana .seam { fill: none; stroke: var(--acLight); stroke-width: 1.2; stroke-linecap: round; opacity: 0; }
+/* Full: the eye half wakes and looks about; light leaks along the lid. */
+.ready .ac-arcana .eyelid { animation: acArcPeek 2.4s ease-in-out infinite; }
+.ready .ac-arcana .lash { animation: acArcLash 2.4s ease-in-out infinite; }
+.ready .ac-arcana .iris { animation: acArcLook 2.4s ease-in-out infinite; }
+.ready .ac-arcana .seam { animation: acArcSeam 1.2s ease-in-out infinite alternate; }
+/* Opening: the eye flutters awake and opens wide (the lock), the long lid
+   flips back to the Sun inside it, and the Sun card's straight and wavy rays
+   blaze across the whole chest. */
+.opening .ac-arcana .eyelid { animation: acArcWake calc(var(--ac-lock-at) + var(--ac-lock)) ease-in both; }
+.opening .ac-arcana .lash { animation: acArcLashOff calc(var(--ac-lock-at) + var(--ac-lock)) ease-in both; }
+.opening .ac-arcana .iris { animation: acArcDart var(--ac-rattle) ease-in-out both, acArcFlash var(--ac-lock) ease-out var(--ac-lock-at) both; }
+.opening .ac-arcana .seam { animation: acArcSeamOut var(--ac-lid-at) ease-in both; }
+.opening .ac-arcana :is(.lo, .ac-lock) { animation: acArcLo var(--ac-lid) ease-in var(--ac-lid-at) both; }
+.opening .ac-arcana .li { animation: acArcLi var(--ac-lid) linear var(--ac-lid-at) both; }
+.opening .ac-arcana .rays { animation: acArcRays 1.1s cubic-bezier(.2, .8, .3, 1) var(--ac-burst-at) both; }
+.open .ac-arcana .lo, .open .ac-arcana .ac-lock { opacity: 0; }
+.open .ac-arcana .li { transform: none; }
+.open .ac-arcana .rays { animation: acArcSway 6s ease-in-out infinite; }
+/* On its own: the eye on the black panel is the lock. It stays when the lid
+   opens, wide awake. */
+.ac-arcana-solo .acpanel { fill: var(--acNight); stroke: var(--acMetalD); stroke-width: 0.6; }
+.ac-arcana-solo .eyelid { transform-origin: 32px 45.9px; }
+.ac-arcana-solo .iris, .ac-arcana-solo .ac-lock { transform-origin: 32px 48.7px; }
+.opening .ac-arcana-solo .ac-lock { animation: none; }
+.open .ac-arcana-solo .ac-lock { opacity: 1; }
+.open .ac-arcana-solo :is(.eyelid, .lash) { opacity: 0; }
+.open .ac-arcana-solo .iris { transform: scale(1.12); }
+@keyframes acArcPeek { 0%, 100% { transform: scaleY(0.45); } 44%, 52% { transform: scaleY(1); } }
+@keyframes acArcLash { 0%, 100% { transform: translateY(-1.8px); } 44%, 52% { transform: none; } }
+@keyframes acArcLook { 0%, 100% { transform: none; } 20% { transform: translateX(-0.9px); } 32% { transform: translateX(0.9px); } }
+@keyframes acArcSeam { from { opacity: 0.1; } to { opacity: 0.9; } }
+@keyframes acArcSeamOut { 0% { opacity: 0.4; } 90% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes acArcWake { 0% { transform: scaleY(1); } 15% { transform: scaleY(0.3); } 30% { transform: scaleY(1); } 45% { transform: scaleY(0.25); } 60% { transform: scaleY(0.9); } 100% { transform: scaleY(0); opacity: 0; } }
+@keyframes acArcLashOff { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes acArcDart { 0%, 100% { transform: none; } 30% { transform: translateX(-1px); } 60% { transform: translateX(1px); } }
+@keyframes acArcFlash { 0% { transform: scale(1); } 50% { transform: scale(1.5); } 100% { transform: scale(1.12); } }
+@keyframes acArcLo { 0% { transform: none; } 20% { transform: translateY(-1.5px); } 50%, 100% { transform: translateY(-1.5px) scaleY(0); } }
+@keyframes acArcLi { 0%, 48% { transform: scaleY(0); } 78% { transform: scaleY(1.1); } 100% { transform: none; } }
+@keyframes acArcRays { 0% { transform: scale(0.2) rotate(-40deg); } 60% { transform: scale(1.1) rotate(5deg); } 100% { transform: none; } }
+@keyframes acArcSway { 0%, 100% { transform: none; } 25% { transform: rotate(-3deg); } 75% { transform: rotate(3deg); } }
+
+/* The home card is the chest: no frame of its own, the coffer drawn the
+   card's width (up to 200px), the top of its lid (y 21 in the drawing) at
+   the card's top edge. Its front is a tarot card's face: "Astral Chest" its
+   name plate, the count and bar beneath, set by where they fall in the
+   drawing. Text over the drawing can't rattle with it, so the whole card
+   hops and rattles instead. */
+.prog-card.chest {
+  container-type: inline-size; display: block; position: relative; align-self: end;
+  padding: 0; background: none; border: 0; box-shadow: none;
+}
+.prog-card.chest .chest-home { display: block; }
+.prog-card.chest .chest-stage { display: block; width: min(100cqw, 200px); margin: calc(min(100cqw, 200px) * -21 / 64) auto calc(min(100cqw, 200px) * -0.8 / 64); }
+.prog-card.chest.opened .chest-stage { transform: none; }
+.prog-card.chest .astral-chest { display: block; width: 100%; }
+.prog-card.chest .astral-chest:is(.ready, .opening) .ac-art { animation: none; }
+.prog-card.chest:has(.astral-chest.ready) { animation: acHop 2.2s ease-in-out infinite; transform-origin: 50% 95%; }
+.prog-card.chest:has(.astral-chest.opening) { animation: acRattle 500ms linear both; transform-origin: 50% 95%; }
+.prog-card.chest .prog-title {
+  position: absolute; z-index: 1; left: 50%; top: calc(min(100cqw, 200px) * (44.2 - 21) / 64); transform: translate(-50%, -50%);
+  margin: 0; white-space: nowrap; justify-content: center;
+  font-size: clamp(0.84rem, 9.2cqw, 1.08rem); color: var(--foil); padding: 1px 10px 2px; background: var(--jet);
+  box-shadow: 0 -1px 0 var(--foil2), 0 1px 0 var(--foil2); transition: top 0.45s cubic-bezier(.2, .9, .3, 1.1);
+}
+.prog-card.chest :is(.chest-meter, .chest-loot) {
+  position: absolute; z-index: 1; left: 50%; width: calc(min(100cqw, 200px) * 42 / 64);
+  top: calc(min(100cqw, 200px) * (53.3 - 21) / 64); transform: translate(-50%, -50%);
+}
+.prog-card.chest .chest-loot { justify-content: center; flex-wrap: nowrap; gap: 2px; width: calc(min(100cqw, 200px) * 50 / 64); }
+.prog-card.chest .quest-bar { height: 6px; border-width: 1px; border-color: var(--foil2); background: var(--jet); }
+.prog-card.chest .prog-sub { font: 400 0.88rem/1 var(--serif); color: var(--foil); letter-spacing: 0.03em; text-shadow: 0 1px 0 var(--jet); white-space: nowrap; }
+/* A grand chest holds more than one line of rewards: as they rise, its name
+   plate, now "Grand Astral Chest", lifts into the open mouth, and its
+   rewards have the whole front, two lines if need be. */
+.prog-card.chest.grand .prog-title { top: calc(min(100cqw, 200px) * (31 - 21) / 64); font-size: clamp(0.74rem, 7.6cqw, 0.95rem); }
+.prog-card.chest.grand .chest-loot { top: calc(min(100cqw, 200px) * (48.9 - 21) / 64); flex-wrap: wrap; row-gap: 2px; }
 /* ==== end of the Astral Chest skin ==== */
 
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 8px; margin: 12px 0 4px; }
@@ -842,13 +968,13 @@ button.tap-row.zoomable { transition: transform 0.12s, border-color 0.2s, scale 
 /* A full chest, opened by itself: it has grown and come to the middle of its
    row, over its rewards (winChestRow in js/ui.js). */
 .chest-row.opened { flex-direction: column; gap: 0; padding-top: 4px; }
-.chest-row.opened .chest-stage { margin: 0 0 -8px; }
+.chest-row.opened .chest-stage { margin: 0 0 4px; }
 .chest-row.opened .astral-chest { width: 104px; }
 .chest-prize { width: 100%; text-align: center; }
 .chest-prize:not(.loot-wait) .chest-title { animation: modalIn 0.4s backwards; }
 .chest-prize .chest-title.settled { animation: none; }
 .chest-burst { font-size: 3.4rem; line-height: 1.1; animation: starPop 0.6s cubic-bezier(.2, .9, .3, 1.6); }
-.chest-burst .astral-chest { width: 120px; margin: -10px 0 -6px; }
+.chest-burst .astral-chest { width: 120px; margin: -10px 0 4px; }
 /* The rewards in an opened chest wait, laid out but unseen, then rise out of
    its mouth one by one (lootRise in js/ui.js). */
 .loot-wait { visibility: hidden; }

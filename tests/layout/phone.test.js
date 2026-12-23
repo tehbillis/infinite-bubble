@@ -732,9 +732,12 @@ test('home: the Lucky Streak and the Astral Chest side by side, and a full chest
   try {
     // Below level 21 the streak card shows too, and says nothing of a meter not yet met.
     await chestPlayer(page, { unlocked: 10, have: 7, streak: 4 });
+    // The chest's drawing is measured whole: its parts inside (its light, which
+    // is meant to spill as it opens, and gradients with no box) are left out.
     const row = () => page.evaluate(() => [...document.querySelectorAll('#progressRow > *')].map(c => {
       const box = c.getBoundingClientRect();
-      const spill = [...c.querySelectorAll('*')].filter(n => n.getBoundingClientRect().right > box.right + 0.5 || n.getBoundingClientRect().left < box.left - 0.5);
+      const spill = [...c.querySelectorAll('*')].filter(n => !n.parentElement.closest('.ac-art'))
+        .filter(n => n.getBoundingClientRect().right > box.right + 0.5 || n.getBoundingClientRect().left < box.left - 0.5);
       return { cls: c.className, width: Math.round(box.width), spill: spill.length };
     }));
     const cards = await row();
