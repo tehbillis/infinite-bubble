@@ -73,7 +73,7 @@ function fortuneReward(streak, rng = Math.random) {
   return { stardust, powerups, lives };
 }
 
-// Star Chest: opens every CONFIG.STAR_CHEST campaign stars. Every third is a big one.
+// Astral Chest: opens every CONFIG.STAR_CHEST campaign stars. Every third is a big one.
 function starChestReward(nth, rng = Math.random) {
   const big = nth % 3 === 0;
   const ids = ['prism', 'crystal', 'bomb', 'comet'];

@@ -28,7 +28,7 @@ Built mobile-first for phones, and it plays just as well on tablets and desktops
 - <img src=".github/media/icons/hand.svg" height="20" alt=""> **A gentle pace.** Something new arrives every few levels, each with its own little animated lesson.
 - <img src=".github/media/icons/trophy.svg" height="20" alt=""> **The Star Race.** Weekly races with friends and everyone else: stars won, a shared Weekly Sky, and a goal your group reaches together.
 - <img src=".github/media/icons/moon.svg" height="20" alt=""> **The real sky counts.** Tonight's moon phase shines in the background, full moons pay bonus stardust, and the eight festivals of the Wheel of the Year bring their own themes.
-- <img src=".github/media/icons/book.svg" height="20" alt=""> **Long-term goals.** Sixteen sigils in the Grimoire, a Lucky Streak, Star Chests, daily Moon Tasks and a tarot card a day.
+- <img src=".github/media/icons/book.svg" height="20" alt=""> **Long-term goals.** Sixteen sigils in the Grimoire, a Lucky Streak, Astral Chests, daily Moon Tasks and a tarot card a day.
 - <img src=".github/media/icons/ball.svg" height="20" alt=""> **Star Forge.** Build random skies at four difficulties and share them with a five-letter cosmic code.
 - <img src=".github/media/icons/phone.svg" height="20" alt=""> **Installs like an app** and plays offline. Orbs differ by symbol as well as colour, so it stays playable for colour-blind players.
 
@@ -36,7 +36,7 @@ Built mobile-first for phones, and it plays just as well on tablets and desktops
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src=".github/media/home.webp" width="240" alt="The home screen: today's horoscope, the Play button, the Yule festival track, the Lucky Streak, the Star Chest and Moon Tasks"><br><sub><b>Home.</b> Today's reading, festivals, streaks and chests.</sub></td>
+    <td align="center" width="33%"><img src=".github/media/home.webp" width="240" alt="The home screen: today's horoscope, the Play button, the Yule festival track, the Lucky Streak, the Astral Chest and Moon Tasks"><br><sub><b>Home.</b> Today's reading, festivals, streaks and chests.</sub></td>
     <td align="center" width="33%"><img src=".github/media/play.webp" width="240" alt="The Full Moon in Scorpio: familiars to free among hex orbs, veiled orbs, nightshade, hourglass orbs and tombstones"><br><sub><b>A level.</b> Aim, bank off the walls, drop whole clusters.</sub></td>
     <td align="center" width="33%"><img src=".github/media/map.webp" width="240" alt="The Star Map: a winding path of numbered levels drawn over the Scorpio constellation"><br><sub><b>Star Map.</b> Each chapter sits on its constellation.</sub></td>
   </tr>
@@ -164,8 +164,8 @@ Installed copies update themselves: when a new version is live, a "New version r
 - **Star Forge.** Open from the start. A level builder that makes random levels at Gentle, Mystic, Wicked or Nightmare difficulty. Wicked and Nightmare also trim the casts the bot would allow. Every *cosmic code* (e.g. `K7Q2M`) builds the same level each time, so codes can be shared.
 - **Earned powerups.** Comet (it bounces off one wall and burns out at the next), Moon Bomb, Prism Orb and Crystal Ball are brewed in the Apothecary with stardust <img src=".github/media/icons/dust.svg" height="20" alt="">. Stardust is earned by winning levels, popping golden orbs and drawing the Daily Fortune. Using a powerup doesn't spend a cast. Tap the little orb beside the launcher to *bank* a loaded powerup (including a Cosmic Charge) and keep casting orbs; tap again to bring it back.
 - **Cosmic Meter.** Every orb cleared fills the arc around the launcher. When it's full you get a free powerup.
-- **Lucky Streak.** Wins in a row light up to three flames on the home screen. One, two and three wins start the next level with the Cosmic Meter a quarter, half and all but full. Losing (or giving up) puts the flames out, and the lose screen says so.
-- **Star Chest.** Every 15 campaign stars fills a chest of stardust and powerups; every third one is a Grand chest with lives as well. Its bar fills on the win screen, where a full chest opens on the spot, and it sits on the home screen too. Only new stars count, so replays can't farm it.
+- **Lucky Streak.** Wins in a row light up to three flames on the home screen. One, two and three wins start the next level with the Cosmic Meter a quarter, half and all but full. Before the meter opens (level 21) the streak still counts, and its card says its luck wakes later. Losing (or giving up) puts the flames out, and the lose screen says so.
+- **Astral Chest.** Every 15 campaign stars fills a chest of stardust and powerups; every third one is a Grand chest with lives as well. Its bar fills on the win screen, where a full chest opens by itself and its rewards rise out of it (they are yours as it starts to open). It sits on the home screen too, and a chest left full there opens in its card. Only new stars count, so replays can't farm it. Its look is a skin (js/chest.js and its block in css/style.css) that can be swapped whole.
 - **First win of the day.** The first win each day pays +25 stardust, flagged on the Play button.
 - **Lives.** Each player has 10 lives, and one regenerates every 5 minutes. A life is lost only when a level is lost (or abandoned after the first cast).
 - **Daily Moon Tasks.** Three small goals each day (pop 180 orbs, free 8 familiars, reach a ×4 combo…). Each pays stardust, and finishing all three earns a bonus gift.
@@ -187,7 +187,7 @@ Installed copies update themselves: when a new version is live, a "New version r
 - **The Star Race.** Weekly races against friends and everyone else, run from a small server (see *The Star Race server* below). Three races run each week, Monday to Sunday by the phone's date:
   - **Stars this week:** new Star Map stars won;
   - **The Weekly Sky:** one Mystic Star Forge level, the same for everyone, worked out from the week. Your best score counts;
-  - **Together:** each group shares a goal of familiars freed, 75 per member (at least two members' worth). Reaching it pays everyone a Star Chest.
+  - **Together:** each group shares a goal of familiars freed, 75 per member (at least two members' worth). Reaching it pays everyone an Astral Chest.
 
   Players race in groups of friends (up to 30 each, joined by invite link or a 6-letter code) and on a global board, which also ranks how far along the Star Map everyone is. Groups get last week's winners crowned. Whoever makes a group can remove people (they can't rejoin with its invite), make a new invite code, delete the group, and choose whether members may share the invite. A player who leaves the Star Race, or is deleted, is removed from the server. Joining is opt-in for each player; the global board is optional too.
 
