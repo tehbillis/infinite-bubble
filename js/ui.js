@@ -288,7 +288,7 @@ function grant(p, r, why) {
   if (r.lives) { Store.refreshLives(p); p.lives = Math.min(CONFIG.MAX_LIVES, p.lives + r.lives); Store.save(); }
 }
 
-// Open a full Star Chest and pay it out. Returns the reward, or null.
+// Open a full Astral Chest and pay it out. Returns the reward, or null.
 function openStarChest(p) {
   const nth = Store.openChest(p);
   if (!nth) return null;
@@ -988,7 +988,7 @@ function sigilModal(s, list = [s], { over = false, fresh, onChange } = {}) {
   show(0);
 }
 
-// Home: the Lucky Streak ladder and the Star Chest, side by side.
+// Home: the Lucky Streak ladder and the Astral Chest, side by side.
 function renderProgressRow() {
   const p = App.player;
   const tier = Store.streakTier(p);
@@ -998,7 +998,7 @@ function renderProgressRow() {
     el('p', { class: 'prog-sub', text: tier >= 3 ? `×${p.winStreak} wins! ${STREAK_TEXT[3]}` : STREAK_TEXT[tier] }),
   ]);
   const chestCard = el('div', { class: `prog-card chest${chest.ready ? ' ready' : ''}` }, [
-    el('p', { class: 'prog-title' }, [el('span', { class: 'chest-icon', 'aria-hidden': 'true', text: '🎁' }), 'Star Chest']),
+    el('p', { class: 'prog-title' }, [el('span', { class: 'chest-icon', 'aria-hidden': 'true', text: '🎁' }), 'Astral Chest']),
     chest.ready
       ? el('button', { type: 'button', class: 'btn btn-small btn-primary', onclick: homeChest }, 'Open! ✦')
       : el('div', { class: 'chest-meter' }, [
@@ -1016,7 +1016,7 @@ function homeChest(e) {
   if (!reward) return;
   flyRewards(e.currentTarget, 'dustPill', '✨', 10);
   openModal({
-    title: reward.big ? 'Grand Star Chest!' : 'Star Chest',
+    title: reward.big ? 'Grand Astral Chest!' : 'Astral Chest',
     body: el('div', {}, [
       el('p', { class: 'chest-burst', 'aria-hidden': 'true', text: '🎁' }),
       el('p', { text: reward.big ? 'Every third chest overflows. Look at all this:' : `${CONFIG.STAR_CHEST} stars gathered. The chest creaks open:` }),
@@ -1846,7 +1846,7 @@ function teaser(next) {
   return null;
 }
 
-// The Star Chest bar on the win screen: it fills with the stars just won, and
+// The Astral Chest bar on the win screen: it fills with the stars just won, and
 // a full chest opens right there.
 function winChestRow(p, before) {
   const chest = Store.chest(p);
@@ -1855,7 +1855,7 @@ function winChestRow(p, before) {
   const count = el('span', { class: 'chest-count', text: `${Math.min(before, chest.goal)}/${chest.goal} ★` });
   const row = el('div', { class: 'chest-row' }, [
     el('span', { class: 'chest-icon', 'aria-hidden': 'true', text: '🎁' }),
-    el('div', { class: 'chest-main' }, [el('p', { class: 'chest-title', text: 'Star Chest' }), el('div', { class: 'quest-bar' }, fill)]),
+    el('div', { class: 'chest-main' }, [el('p', { class: 'chest-title', text: 'Astral Chest' }), el('div', { class: 'quest-bar' }, fill)]),
     count,
   ]);
   if (chest.have === before && !chest.ready) return row;
@@ -1877,7 +1877,7 @@ function winChestRow(p, before) {
         if (!reward) return;
         row.classList.remove('ready');
         row.replaceChildren(el('div', { class: 'chest-opened' }, [
-          el('p', { class: 'chest-title', text: reward.big ? '🎁 Grand Star Chest opened!' : '🎁 Star Chest opened!' }),
+          el('p', { class: 'chest-title', text: reward.big ? '🎁 Grand Astral Chest opened!' : '🎁 Astral Chest opened!' }),
           rewardChips(reward),
         ]));
       },
@@ -2706,7 +2706,7 @@ function raceTogether(p, g) {
 // A step's reward in words.
 function togetherText(step) {
   if (step.grand) return 'the grand reward';
-  if (step.chest) return 'a Star Chest';
+  if (step.chest) return 'an Astral Chest';
   if (step.powerups) return `a powerup and ${step.stardust} ✨`;
   return `${step.stardust} ✨`;
 }

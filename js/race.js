@@ -41,7 +41,7 @@ const RACE = {
   TOGETHER_PER: 175,
   TOGETHER_GROWTH: 0.1,
   // The rewards on the way, at a share of the grand goal: dust first, then a
-  // powerup, a Star Chest, and the grand reward (a Grand Star Chest and more).
+  // powerup, an Astral Chest, and the grand reward (a Grand Astral Chest and more).
   TOGETHER_LADDER: [
     { at: 0.1, stardust: 15 },
     { at: 0.25, stardust: 30 },

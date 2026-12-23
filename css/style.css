@@ -685,7 +685,7 @@ h1, h2, h3, p { margin: 0; }
   .side-quest { display: flex; flex-direction: column; gap: 5px; font-size: 0.85rem; }
 }
 
-/* ---------- Lucky Streak, Star Chest, first-win bonus ---------- */
+/* ---------- Lucky Streak, Astral Chest, first-win bonus ---------- */
 .play-bonus {
   position: absolute; top: -12px; right: 14px; padding: 4px 10px; border-radius: 6px;
   background: var(--seal); color: var(--text); border: 2px solid var(--jet); font-size: 0.75rem; font-weight: 900;
@@ -696,7 +696,7 @@ h1, h2, h3, p { margin: 0; }
 .prog-card { padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; justify-content: center; min-width: 0; }
 .prog-card.hot { border-color: var(--foil2); }
 .prog-card.ready, .chest-row.ready { border-color: var(--seal); box-shadow: inset 0 0 0 2px var(--seal), var(--lift); }
-/* The Star Chest's Open button sits in the middle of its card. */
+/* The Astral Chest's Open button sits in the middle of its card. */
 .prog-card .btn { align-self: center; min-width: 70%; }
 .prog-title { font-family: var(--serif); font-weight: 400; color: var(--foil); font-size: 1.05rem; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .prog-sub { font-size: 0.75rem; color: var(--muted); line-height: 1.3; }

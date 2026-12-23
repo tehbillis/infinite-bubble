@@ -64,7 +64,7 @@ const Store = {
     p.tips ??= {};
     p.winStreak ??= 0;
     p.quests ??= null;
-    // Star Chest: stars counted from here. An older save keeps the stars it has
+    // Astral Chest: stars counted from here. An older save keeps the stars it has
     // towards its next chest, without a pile of chests at once.
     p.chestBase ??= Math.floor(this.totalStars(p) / CONFIG.STAR_CHEST) * CONFIG.STAR_CHEST;
     p.chestsOpened ??= 0;
@@ -214,7 +214,7 @@ const Store = {
   // ---- Lucky Streak: tier 0-3 from consecutive wins. ----
   streakTier(p) { return Math.min(3, p.winStreak); },
 
-  // ---- Star Chest ----
+  // ---- Astral Chest ----
   chest(p) {
     const have = this.totalStars(p) - p.chestBase;
     return { have, goal: CONFIG.STAR_CHEST, ready: have >= CONFIG.STAR_CHEST };
