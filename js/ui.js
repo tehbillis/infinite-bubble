@@ -328,6 +328,10 @@ function lootRise(art, loot, fast = false) {
 }
 
 const STREAK_TEXT = ['Win a level to start a streak', 'Next level: Cosmic Meter ¼ full', 'Next level: Cosmic Meter ½ full', 'Next level: Cosmic Charge almost ready'];
+// Before the Cosmic Meter opens a streak has nothing to charge, but it counts
+// all the same (and charges the meter once it opens): these just count wins
+// in a row, and hint that it will be worth something.
+const STREAK_TEXT_SOON = ['Win a level to start a streak', 'One win in a row. Keep it going!', 'Two in a row! One more lights them all', `Its luck wakes at level ${OPENS.meter}`];
 
 // Three flames, lit up to the Lucky Streak tier; all three lit, they shed embers.
 function flamesEl(tier) {
@@ -1019,13 +1023,12 @@ function sigilModal(s, list = [s], { over = false, fresh, onChange } = {}) {
 function renderProgressRow() {
   const p = App.player;
   const tier = Store.streakTier(p);
+  const text = Store.opens(p, 'meter') ? STREAK_TEXT : STREAK_TEXT_SOON;
   const streakCard = el('div', { class: `prog-card streak${tier ? ' hot' : ''}` }, [
     el('p', { class: 'prog-title' }, ['Lucky Streak', flamesEl(tier)]),
-    el('p', { class: 'prog-sub', text: tier >= 3 ? `×${p.winStreak} wins! ${STREAK_TEXT[3]}` : STREAK_TEXT[tier] }),
+    el('p', { class: 'prog-sub', text: tier >= 3 ? `×${p.winStreak} wins! ${text[3]}` : text[tier] }),
   ]);
-  const chestCard = homeChestCard(p);
-  // A streak only charges the Cosmic Meter: no streak before the meter opens.
-  $('progressRow').replaceChildren(...(Store.opens(p, 'meter') ? [streakCard, chestCard] : [chestCard]));
+  $('progressRow').replaceChildren(streakCard, homeChestCard(p));
 }
 
 // A full chest on the home screen (left full on the win screen, say) opens by
