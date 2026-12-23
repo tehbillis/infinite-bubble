@@ -194,7 +194,7 @@ Installed copies update themselves: when a new version is live, a "New version r
   For the race, only names, signs and race numbers are sent: no email or password. Each player gets a random key stored on the phone. If the server isn't set up or can't be reached, nothing about the race shows and the game plays as before; numbers are kept on the phone and sent when it's back.
 - **Players.** Like Memory Snap 2: pick who's playing, or create a player with a name and a zodiac sign. Progress is saved in the browser (`localStorage`).
 
-  To take a player to another phone or browser, Settings → <img src=".github/media/icons/phone.svg" height="20" alt=""> Export gives a code to copy (`IBP1.…`, about 1,500 characters around level 60) or a file to save; on the other one, **Import a player** (on the player picker, the new-player form or in Settings) takes either, shows who it is, and asks before replacing a player who is already there. It's a copy: the player stays where they were too. A Star Race place can't travel, so a racer leaves the race before exporting and joins again on the new device. Each device keeps its own anonymous tuning id and its own play-data switch.
+  To take a player to another phone or browser, Settings → <img src=".github/media/icons/phone.svg" height="20" alt=""> Export gives a code to copy (`IBP1.…`, about 1,500 characters around level 60) or a file to save; on the other one, **Import a player** (on the player picker, the new-player form or in Settings) takes either, shows who it is, and asks before replacing a player who is already there. It's a copy: the player stays where they were too. A racer's Star Race place goes along as a race pass: whoever imports it within 7 days races on as them, with their groups and this week's numbers, and the old device stops racing (it says the place moved, and can join again as a new racer). Only the newest export carries the place. An import while the race can't be reached takes the place up once it can. Each device keeps its own anonymous tuning id and its own play-data switch.
 
 ## <img src=".github/media/icons/flag.svg" height="26" alt=""> The Star Race server
 
@@ -210,7 +210,11 @@ The race runs on PHP 7.4+ and MySQL/MariaDB, so ordinary shared hosting (cPanel)
 
 The game finds the server through `RACE.API` in `js/race.js` (`https://infinitebubbleapi.williamgreen.dev/`), but only when it runs from one of its published addresses, `RACE.HOMES`. The server must let those same addresses in: `origins` in `ib-race-config.php`. Local copies and test runs leave the race off, so they never add to the real boards or tuning data. Tests point the game at a server of their own by setting `window.IB_RACE_API` before the page's scripts run (see `tests/layout/race.test.js`).
 
-To check a server end to end, run `node tools/race-smoke.js https://your-race-address/`. It makes three hidden test racers and an anonymous test player, runs every route (joining, cards, boards, groups, sharing rules, removing, deleting, tuning data), checks the server refuses bad input, and then deletes all of the test data again.
+Players have no passwords: joining gives the device a random key, and the server keeps only its hash. To move to another device, an export asks the server for a race pass (route `pass`), a one-time key that lasts 7 days, and a new pass ends the last one. The device that imports it sends the pass with a key it made itself (`pass_claim`). The server swaps in the new key, so the old device's next call is refused with `moved`. Asked again with the same key, the claim still succeeds, so an answer lost on the way can't strand the place.
+
+**Updating the server for a release that changes it:** run any `ALTER TABLE` that `server/schema.sql` lists for that release in phpMyAdmin first, then upload `server/race/index.php` over the old one. The game's own deploy doesn't upload the server.
+
+To check a server end to end, run `node tools/race-smoke.js https://your-race-address/`. It makes three hidden test racers and an anonymous test player, runs every route (joining, cards, boards, groups, sharing rules, removing, moving to another device, deleting, tuning data), checks the server refuses bad input, and then deletes all of the test data again.
 
 ### Tuning data
 

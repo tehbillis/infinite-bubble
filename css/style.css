@@ -251,6 +251,7 @@ h1, h2, h3, p { margin: 0; }
 .transfer-who b { display: block; font-size: 1.2rem; }
 .transfer-sign { color: var(--muted); font-size: 0.9rem; }
 .transfer-warn { color: var(--danger); font-weight: 800; }
+.transfer-race { color: var(--foil); font-weight: 700; }
 .transfer-buttons { margin-top: 14px; }
 
 /* A sign's avatar: an orb in its element's colour, the glyph printed in black. */

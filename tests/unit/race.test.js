@@ -12,7 +12,7 @@ let saves = 0;
 const Store = { save: () => { saves++; }, totalStars: p => Object.values(p.levels).reduce((s, l) => s + l.stars, 0) };
 // Arrays and objects made inside the scripts' own context are copied out
 // ([...a], { ...o }) before deepEqual, which compares prototypes too.
-const { Race, RACE } = load([...LOGIC, 'tuning.js', 'race.js'], { globals: { Store } });
+const { Race, RACE, RaceError } = load([...LOGIC, 'tuning.js', 'race.js'], { globals: { Store, crypto } });
 const day = (y, m, d) => new Date(y, m - 1, d, 12);
 const player = () => ({ id: 'p1', name: 'Willow', sign: 'sagittarius', unlocked: 12, levels: { 1: { stars: 3 }, 2: { stars: 2 } } });
 
@@ -163,4 +163,53 @@ test('the server\'s settings template lets in every published copy', () => {
   const sample = fs.readFileSync(path.join(__dirname, '..', '..', 'server', 'ib-race-config.sample.php'), 'utf8');
   const origins = [...sample.match(/'origins' => \[([\s\S]*?)\]/)[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
   for (const home of Object.keys(RACE.HOMES)) assert.ok(origins.includes(home), `${home} in ${origins}`);
+});
+
+// A race place moving in with an export: the server stood in for by replies, in order.
+function claiming(replies) {
+  const asked = [];
+  Race.call = async (route, body) => {
+    asked.push({ route, body: { ...body } });
+    const r = replies.shift();
+    if (typeof r === 'string') throw new RaceError(r);
+    return r;
+  };
+  return asked;
+}
+
+test('a race pass is claimed with a key made here, and the week takes the best of both devices', async () => {
+  const pass = 'ab'.repeat(24);
+  const p = { ...player(), race: { global: true, week: Race.weekKey(), stars: 5, wins: 2, freed: 9, sky: 0, move: { id: 41, pass } } };
+  assert.ok(Race.moving(p) && !Race.joined(p));
+  let asked = claiming(['offline']);
+  assert.equal(await Race.claim(p), 'later', 'no answer: the pass waits');
+  const key = p.race.move.key;
+  assert.match(key, /^[0-9a-f]{48}$/, 'the key is kept before asking');
+  assert.deepEqual(asked.map(a => a.body), [{ id: 41, pass, key, week: Race.weekKey() }]);
+
+  // Two asking at once (the card and the race screen) share one claim.
+  asked = claiming([{ ok: true, card: { stars: 8, wins: 1, freed: 9, sky: 1200 } }, { ok: true }]);
+  const [a, b] = await Promise.all([Race.claim(p), Race.claim(p)]);
+  assert.deepEqual([a, b], ['moved', 'moved']);
+  assert.equal(asked.filter(x => x.route === 'pass_claim').length, 1);
+  assert.equal(asked[0].body.key, key, 'asked again with the same key, in case the first answer was lost');
+  assert.ok(Race.joined(p) && !Race.moving(p));
+  assert.deepEqual([p.race.id, p.race.key, p.race.move], [41, key, undefined]);
+  assert.deepEqual([p.race.stars, p.race.wins, p.race.freed, p.race.sky], [8, 2, 9, 1200], 'the larger of each');
+  assert.equal(await Race.claim(p), 'moved', 'racing already: nothing to ask');
+});
+
+test('a race pass the server turns down is dropped, and the old device hears its place moved', async () => {
+  const p = { ...player(), race: { global: true, week: Race.weekKey(), stars: 0, wins: 0, freed: 0, sky: 0, move: { id: 41, pass: 'cd'.repeat(24) } } };
+  claiming(['pass_used']);
+  assert.equal(await Race.claim(p), 'pass_used');
+  assert.ok(!Race.moving(p) && !Race.joined(p), 'free to join as a new racer');
+
+  const old = { ...player(), race: { id: 41, key: 'f'.repeat(48), global: true, sent: '{}', week: Race.weekKey() } };
+  Race.forgetLocally(old, true);
+  assert.deepEqual([old.race.id, old.race.key, old.race.moved], [null, null, true]);
+  claiming([{ ok: true, id: 52, key: 'a'.repeat(48) }, 'off']);
+  Race.state = 'off';
+  await Race.join(old);
+  assert.equal(old.race.moved, undefined, 'joining again starts afresh');
 });

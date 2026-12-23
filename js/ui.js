@@ -14,7 +14,7 @@ const App = {
   forge: { difficulty: 'mystic', layout: 'any', objective: 'any', code: Levels.randomCode() },
   // The Star Race screen: which tab and board, an invite link waiting for a
   // player, and a group to join right after joining the race.
-  race: { tab: 'groups', by: 'stars', invite: null, joinAfter: null, triedAt: 0 },
+  race: { tab: 'groups', by: 'stars', invite: null, joinAfter: null, triedAt: 0, moving: null },
 };
 
 // ---------- The back button ----------
@@ -2180,13 +2180,30 @@ function openSettings() {
 
 // ---------- Moving a player (js/transfer.js) ----------
 // Export, from Settings: the player as a code to copy or a file to save.
-// A racer leaves the Star Race first. Their place can't travel (its key
-// belongs to this device), and leaving is the only way the old place comes
-// off the boards; on the new device they join again.
+// A racer's place goes with it as a race pass (Race.pass): the device that
+// imports it races on as them, and this one stops. Without the race server,
+// the place stays here; a server from before race passes can't make one,
+// so there the racer leaves first and joins again on the new device.
 function exportPlayer(p) {
   Tuning.use(p, 'export');
-  if (Race.joined(p)) raceExportWarning(p);
+  if (Race.joined(p)) exportWithPass(p);
   else showExport(p);
+}
+
+async function exportWithPass(p) {
+  if (!Race.api()) { raceExportWarning(p); return; }
+  openModal({ title: '🏁 Packing your race place…', body: 'One moment.', dismissable: false });
+  let race;
+  try {
+    const { pass, days } = await Race.pass(p);
+    race = { pass, days };
+  } catch (e) {
+    if (e.code === 'no_route') { raceExportWarning(p); return; }
+    // A server that no longer knows them has forgotten them here too
+    // (Race.call): there's no place to take. Otherwise it stays here for now.
+    race = Race.joined(p) ? { missed: true } : null;
+  }
+  showExport(p, race);
 }
 
 // What leaving the race costs, as far as this phone knows: the groups this
@@ -2223,7 +2240,7 @@ function raceExportWarning(p) {
   openModal({
     title: '🏁 Leave the Star Race first',
     body: el('div', { class: 'transfer' }, [
-      el('p', { text: `${p.name} is in the Star Race. A race place can’t travel in an export, so leave the race here before you export.` }),
+      el('p', { text: `${p.name} is in the Star Race. The race can’t send a race place along with an export yet, so leave the race here before you export.` }),
       el('ul', { class: 'race-join-list' }, raceLeaveCosts(p).map(t => el('li', { text: t }))),
       el('p', { text: 'Your game itself comes with you: levels, stars, stardust and powerups. Once it’s imported, join the race again on the new device or browser.' }),
     ]),
@@ -2262,9 +2279,12 @@ async function leaveThenExport(p) {
   showExport(p);
 }
 
-async function showExport(p) {
+// race: { pass, days } to take their race place along, { missed: true } if
+// the race couldn't give a pass just now, or nothing.
+async function showExport(p, race = null) {
+  const pass = race?.pass || '';
   let code;
-  try { code = await Transfer.code(p); } catch { toast('Something went wrong. Try again in a moment.'); return; }
+  try { code = await Transfer.code(p, undefined, pass); } catch { closeModal(); toast('Something went wrong. Try again in a moment.'); return; }
   const box = el('textarea', { class: 'text-input transfer-code', readonly: true, rows: 4, spellcheck: 'false', 'aria-label': `${p.name}’s code`, onfocus: e => e.target.select() });
   box.value = code;
   openModal({
@@ -2274,8 +2294,11 @@ async function showExport(p) {
       box,
       el('div', { class: 'button-row' }, [
         el('button', { type: 'button', class: 'btn btn-small btn-primary transfer-copy', onclick: () => copyCode(box) }, 'Copy code'),
-        el('button', { type: 'button', class: 'btn btn-small btn-ghost transfer-save', onclick: () => saveExportFile(p) }, 'Save as a file'),
+        el('button', { type: 'button', class: 'btn btn-small btn-ghost transfer-save', onclick: () => saveExportFile(p, pass) }, 'Save as a file'),
       ]),
+      pass ? el('p', { class: 'transfer-race', text: `🏁 Your Star Race place goes with it. Once it’s imported, you race there, with your groups and this week’s stars, and this device stops racing.` }) : null,
+      pass ? el('p', { class: 'panel-hint', text: `Import it within ${plural(race.days, 'day', 'days')}. Exporting again makes a new code, and only the newest one takes the place.` }) : null,
+      race?.missed ? el('p', { class: 'transfer-warn', text: `🏁 ${RACE_ERRORS.offline} Your race place stays here: export again once you’re online to take it along.` }) : null,
       el('p', { class: 'panel-hint', text: `It’s a copy: ${p.name} stays here too.` }),
     ]),
     actions: [{ label: 'Done' }],
@@ -2296,9 +2319,9 @@ async function copyCode(box) {
 }
 
 // A download from a Blob: the installed Android app saves it to Downloads.
-function saveExportFile(p) {
+function saveExportFile(p, pass = '') {
   Sound.click();
-  const { name, text } = Transfer.file(p);
+  const { name, text } = Transfer.file(p, undefined, pass);
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
   const a = el('a', { href: url, download: name, hidden: true });
   document.body.append(a);
@@ -2367,6 +2390,7 @@ function previewImport({ player: p, saved }) {
       ]),
       saved ? el('p', { class: 'panel-hint', text: `Saved ${saved.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}.` }) : null,
       twin ? el('p', { class: 'panel-hint', text: `There’s already a ${twin.name} here, at level ${twin.unlocked}. This one comes in beside them.` }) : null,
+      Race.moving(p) && Race.api() && !Race.joined(here) ? el('p', { class: 'transfer-race', text: '🏁 Their Star Race place comes too, with their groups.' }) : null,
     ]),
     actions: [{ label: 'Cancel' }, { label: 'Import ✦', primary: true, onClick: () => (here ? importClash(p, here) : finishImport(Transfer.add(p))) }],
   });
@@ -2393,14 +2417,26 @@ function importClash(p, here) {
   });
 }
 
-function finishImport(p) {
+// A race pass in the import is claimed before the welcome, so it can say how that went.
+async function finishImport(p) {
   Tuning.use(p, 'import');
+  let moved = null;
+  if (Race.moving(p) && Race.api()) {
+    openModal({ title: '🏁 Bringing your race place…', body: 'One moment.', dismissable: false });
+    moved = await Race.claim(p);
+  }
   selectPlayer(p);
+  const race = !Race.api() ? null
+    : moved === 'moved' ? 'You’re in the Star Race here now, with your groups and this week’s stars. Your other device has stopped racing.'
+    : moved === 'later' ? `${RACE_ERRORS.offline} Your race place comes across once it can be.`
+    : moved ? `${raceMoveError(moved)} Join the Star Race again whenever you like, from its card on the home screen.`
+    : Race.joined(p) ? 'You’re still in the Star Race here.'
+    : 'Join the Star Race again whenever you like, from its card on the home screen.';
   openModal({
     title: `Welcome back, ${p.name}`,
     body: el('div', {}, [
       el('p', { text: `Your stars made it across: level ${p.unlocked}, ★ ${U.fmtNum(Store.totalStars(p))} and ✨ ${U.fmtNum(p.stardust)}.` }),
-      !Race.api() ? null : el('p', { class: 'panel-hint', style: { marginTop: '10px' }, text: Race.joined(p) ? 'You’re still in the Star Race here.' : 'Join the Star Race again whenever you like, from its card on the home screen.' }),
+      race ? el('p', { class: 'panel-hint', style: { marginTop: '10px' }, text: race }) : null,
     ]),
     actions: [{ label: 'Let’s play! ✦', primary: true }],
   });
@@ -2883,8 +2919,15 @@ const RACE_ERRORS = {
   too_many_groups: 'You\'re in 10 groups already. Leave one first.',
   bad_name: 'That name has symbols the race can\'t show.',
   slow_down: 'Too many tries at once. Wait a minute and try again.',
+  // A race place moving with an export (Race.claim):
+  moved: 'This race place moved to another device.',
+  pass_used: 'Your Star Race place didn’t come across: it went with a newer export, or was imported already.',
+  pass_expired: 'Your Star Race place didn’t come across: its export is more than a week old.',
+  pass_gone: 'Your Star Race place didn’t come across: it left the race.',
 };
 const raceError = e => RACE_ERRORS[e && e.code] || 'Something went wrong. Try again in a moment.';
+// Why a race pass didn't bring the place (Race.claim): it's gone either way.
+const raceMoveError = code => (RACE_ERRORS[code] && code.startsWith('pass_') ? RACE_ERRORS[code] : 'Your Star Race place didn’t come across.');
 const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 const RACE_BOARDS = { stars: '★ Stars', sky: '🌌 Weekly Sky', level: '🗺️ Star Map' };
 const raceValue = (v, by) => (by === 'stars' ? `${v} ★` : by === 'sky' ? (v ? U.fmtNum(v) : '–') : `Lv ${v}`);
@@ -2905,10 +2948,13 @@ function renderRaceCard() {
   card.hidden = false;
   const title = text => el('span', { class: 'race-card-title', text });
   if (!Race.joined(p)) {
+    const moving = Race.moving(p);
+    if (moving) raceMove(p);
+    const line = moving ? 'Bringing your race place across…' : p.race?.moved ? 'Your race place moved to another device.' : 'Race your friends, and everyone, each week.';
     card.replaceChildren(
       el('span', { class: 'race-card-icon', 'aria-hidden': 'true', text: '🏁' }),
-      el('span', { class: 'race-card-main' }, [title('Star Race'), el('span', { class: 'race-card-line', text: 'Race your friends, and everyone, each week.' })]),
-      el('span', { class: 'btn btn-small btn-primary', text: 'Join' }),
+      el('span', { class: 'race-card-main' }, [title('Star Race'), el('span', { class: 'race-card-line', text: line })]),
+      moving ? el('span', { class: 'race-card-go', 'aria-hidden': 'true', text: '›' }) : el('span', { class: 'btn btn-small btn-primary', text: 'Join' }),
     );
     return;
   }
@@ -2942,11 +2988,39 @@ function openRace() {
   refreshRace(App.player, true).then(() => { if (App.screen === 'raceScreen') renderRace(); });
 }
 
+// A race place on its way from an export (Race.claim): taken up as soon as
+// the race answers, from the race card or screen. (An import asks at once:
+// finishImport.)
+function raceMove(p) {
+  if (!Race.available() || App.race.moving === p.id) return; // once, however often the card is drawn meanwhile
+  App.race.moving = p.id;
+  Race.claim(p).then(res => {
+    App.race.moving = null;
+    if (res === 'later' || res === 'none') return;
+    if (res === 'moved') toast('🏁 You’re in the Star Race here now.');
+    else toast(`${raceMoveError(res)} Join again whenever you like.`);
+    if (App.player !== p) return;
+    if (App.screen === 'homeScreen') renderRaceCard();
+    if (App.screen === 'raceScreen') {
+      renderRace();
+      refreshRace(p, true).then(() => { if (App.screen === 'raceScreen') renderRace(); });
+    }
+  });
+}
+
 function renderRace() {
   const p = App.player;
   const week = Race.ensure(p).week;
   $('raceWeek').textContent = `Week ${Race.weekNumber(week)}`;
   const box = $('race');
+  if (Race.moving(p)) {
+    raceMove(p);
+    box.replaceChildren(el('div', { class: 'panel race-join' }, [
+      el('p', { class: 'panel-title', text: '🏁 The Star Race' }),
+      el('p', { text: 'Bringing your race place across from your other device…' }),
+    ]));
+    return;
+  }
   if (!Race.joined(p)) { box.replaceChildren(raceJoinPanel(p)); return; }
   const choice = (label, on, pick) => el('button', {
     type: 'button', role: 'radio', class: 'chip', 'aria-checked': String(on),
@@ -3191,6 +3265,7 @@ function raceJoinPanel(p) {
       el('li', { text: '🌌 The Weekly Sky: one level for everyone, best score wins' }),
       el('li', { text: '🗺️ How far along the Star Map you are' }),
     ]),
+    p.race?.moved ? el('p', { class: 'panel-hint', text: 'Your race place moved to another device with an export. Joining here makes you a new racer, with a place of your own.' }) : null,
     el('div', { class: 'race-join-who' }, [avatarEl(p.sign), el('span', { plain: Race.cleanName(p.name) })]),
     el('label', { class: 'toggle' }, [el('span', { text: 'Show me on the global board' }), global]),
     el('p', { class: 'panel-hint', text: 'Your name, sign and race numbers are shared with your groups, and with everyone if that is ticked. While you race, your play data (see Settings) carries your race name too. No email, no password: this phone gets its own key.' }),

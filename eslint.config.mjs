@@ -14,7 +14,7 @@ const GAME_FILES = fs.readdirSync('js').filter(f => f.endsWith('.js'));
 // Top-level const/let/class/function names, including `const { a, b } = ...`.
 function topLevelNames(file) {
   const names = [];
-  for (const m of fs.readFileSync(`js/${file}`, 'utf8').matchAll(/^(?:const|let|class|function)\s+(?:\{([^}]*)\}|([A-Za-z_$][\w$]*))/gm)) {
+  for (const m of fs.readFileSync(`js/${file}`, 'utf8').matchAll(/^(?:const|let|class|(?:async\s+)?function)\s+(?:\{([^}]*)\}|([A-Za-z_$][\w$]*))/gm)) {
     if (m[1]) names.push(...m[1].split(',').map(s => s.trim()).filter(Boolean));
     else names.push(m[2]);
   }

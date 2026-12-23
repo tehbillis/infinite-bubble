@@ -9,6 +9,9 @@
 //
 // Players have no passwords. Joining gives the device a random key, which it
 // sends with every call; the database keeps only the key's SHA-256 hash.
+// To move to another device, a racer exports their player with a race pass
+// in it (route pass): a one-time key that lets the new device take over the
+// place with a key of its own (pass_claim). The old key then stops working.
 //
 // Settings (the database login and the allowed web addresses) are read from
 // ib-race-config.php in a folder above this one, outside the public web
@@ -21,6 +24,7 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I to co
 const BOARD_SIZE = 50;
 const MAX_GROUPS = 10; // groups one racer can be in
 const MAX_MEMBERS = 30; // racers in one group
+const PASS_DAYS = 7; // how long a race pass can be claimed
 // The largest numbers a week can plausibly hold; anything above is refused.
 const LIMITS = ['stars' => 3000, 'wins' => 5000, 'freed' => 200000, 'sky' => 50000000, 'level' => 100000, 'total' => 300000];
 // Tuning data taken in one call, of each kind (js/tuning.js sends less).
@@ -247,6 +251,46 @@ function route(PDO $db, string $salt, string $r, array $in): void {
       $db->prepare('DELETE FROM racers WHERE id = ?')->execute([$me['id']]);
       reply();
 
+    case 'pass': // a race pass for an export: one at a time, so a new one ends the last
+      $me = racer($db, $in);
+      limit($db, $salt, 'pass', 30, 3600);
+      $pass = bin2hex(random_bytes(24));
+      $db->prepare('UPDATE racers SET pass_hash = ?, pass_until = NOW() + INTERVAL ' . PASS_DAYS . ' DAY WHERE id = ?')
+        ->execute([hash('sha256', $pass), $me['id']]);
+      reply(['pass' => $pass, 'days' => PASS_DAYS]);
+
+    case 'pass_claim': // the new device takes over the racer: its key in, and the old key stops working
+      limit($db, $salt, 'pass_claim', 30, 3600);
+      $id = filter_var($in['id'] ?? null, FILTER_VALIDATE_INT);
+      $pass = $in['pass'] ?? '';
+      $key = $in['key'] ?? ''; // the new device's own key, made there
+      if (!$id || !is_string($pass) || !is_string($key) || !preg_match('/^[0-9a-f]{48}$/', $pass) || !preg_match('/^[0-9a-f]{48}$/', $key)) fail(400, 'bad_pass');
+      // One statement, so of two devices claiming at once only one gets it.
+      // moved_hash is set before key_hash changes (assignments run in order).
+      $st = $db->prepare('UPDATE racers SET moved_hash = key_hash, moved_at = NOW(), key_hash = ?, pass_hash = NULL, pass_until = NULL, seen_at = NOW()
+        WHERE id = ? AND pass_hash = ? AND pass_until > NOW()');
+      $st->execute([hash('sha256', $key), $id, hash('sha256', $pass)]);
+      if ($st->rowCount() !== 1) {
+        $st = $db->prepare('SELECT key_hash, pass_hash FROM racers WHERE id = ?');
+        $st->execute([$id]);
+        $r = $st->fetch();
+        if (!$r) fail(410, 'pass_gone'); // they left the race
+        // Asked again by the device that has it (the first answer was lost on the way): it's theirs.
+        if (!hash_equals($r['key_hash'], hash('sha256', $key))) {
+          fail(409, $r['pass_hash'] !== null && hash_equals($r['pass_hash'], hash('sha256', $pass)) ? 'pass_expired' : 'pass_used');
+        }
+      }
+      // This week's card as the server has it: the old device may have added
+      // to it since the export. (Checked quietly: the claim has gone through.)
+      $week = $in['week'] ?? '';
+      $card = null;
+      if (is_string($week) && preg_match('/^\d{4}-W\d{2}$/', $week)) {
+        $st = $db->prepare('SELECT stars, wins, freed, sky FROM cards WHERE racer_id = ? AND week = ?');
+        $st->execute([$id, $week]);
+        $card = $st->fetch() ?: null;
+      }
+      reply(['card' => $card ? array_map('intval', $card) : null]);
+
     default:
       fail(404, 'no_route');
   }
@@ -396,7 +440,11 @@ function racer(PDO $db, array $in): array {
   $st = $db->prepare('SELECT * FROM racers WHERE id = ?');
   $st->execute([$id]);
   $r = $st->fetch();
-  if (!$r || !hash_equals($r['key_hash'], hash('sha256', $key))) fail(401, 'unknown_racer');
+  if (!$r || !hash_equals($r['key_hash'], hash('sha256', $key))) {
+    // The key of a device this racer moved away from: it can say so.
+    $moved = $r && ($r['moved_hash'] ?? null) !== null && hash_equals($r['moved_hash'], hash('sha256', $key));
+    fail(401, $moved ? 'moved' : 'unknown_racer');
+  }
   $db->prepare('UPDATE racers SET seen_at = NOW() WHERE id = ? AND seen_at < NOW() - INTERVAL 1 HOUR')->execute([$id]);
   $r['id'] = (int) $r['id'];
   return $r;

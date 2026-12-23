@@ -2,8 +2,9 @@
 // Moving a player to another phone or browser (js/transfer.js), in a real
 // browser at phone size: exported from Settings as a code or a file, then
 // imported in a fresh browser, where everything they had must arrive. A
-// racer is asked to leave the Star Race first, and nothing is exported until
-// the race has let them go.
+// racer's place goes along as a race pass, and the browser that imports it
+// races on as them. A race server from before race passes asks the racer to
+// leave first, and nothing is exported until the race has let them go.
 //
 // The game is served as https://game.test, so the page may use the
 // clipboard as it does on a phone. A stand-in race server answers at
@@ -12,6 +13,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { chromium } = require('playwright');
 
 const ROOT = process.env.GAME_ROOT || path.join(__dirname, '..', '..');
@@ -23,13 +25,28 @@ let browser;
 test.before(async () => { browser = await chromium.launch(); });
 test.after(async () => { await browser?.close(); });
 
-// A stand-in race server: a racer who made one group, and leaving.
-function standIn() {
-  const server = { up: true, calls: [] };
+// A stand-in race server: a racer who made one group, and leaving. With
+// passes, it makes race passes and lets one be claimed, as server/race does:
+// the claim brings the new device's own key, and the old key hears 'moved'.
+function standIn({ passes = false } = {}) {
+  const server = { up: true, calls: [], key: 'a'.repeat(48), pass: null, moved: null, claims: [] };
+  const answer = (route, status, data) => route.fulfill({ status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': GAME }, body: JSON.stringify(data) });
   server.handle = route => {
     if (!server.up) return route.abort('connectionrefused');
     const r = new URL(route.request().url()).searchParams.get('r');
     server.calls.push(r);
+    const body = JSON.parse(route.request().postData() || '{}');
+    if (passes && r === 'pass_claim') {
+      server.claims.push(body);
+      if (!server.pass || body.pass !== server.pass) return answer(route, 409, { ok: false, error: 'pass_used' });
+      Object.assign(server, { moved: server.key, key: body.key, pass: null });
+      return answer(route, 200, { ok: true, card: { stars: 5, wins: 2, freed: 6, sky: 0 } });
+    }
+    if (passes && body.key && body.key !== server.key) return answer(route, 401, { ok: false, error: body.key === server.moved ? 'moved' : 'unknown_racer' });
+    if (passes && r === 'pass') {
+      server.pass = crypto.randomBytes(24).toString('hex');
+      return answer(route, 200, { ok: true, pass: server.pass, days: 7 });
+    }
     const me = { id: 1, name: 'Willow', sign: 'sagittarius', level: 40, stars: 3, wins: 2, freed: 6, sky: 0, lastStars: 0, lastSky: 0, you: true, owner: true };
     const replies = {
       ping: { week: '2026-W52' }, join: { id: 1, key: 'a'.repeat(48) }, card: {}, tune: { saved: {} }, forget: {},
@@ -174,7 +191,75 @@ test('a player exported as a code, or as a file, arrives whole in a fresh browse
   }
 });
 
-test('a racer leaves the Star Race before exporting, and nothing goes while the race can\'t be reached', async () => {
+test('a racer\'s place goes with the export: the browser that imports it races on as them, and the old one stops', async () => {
+  const server = standIn({ passes: true });
+  const a = await openGame({ api: API, server });
+  const b = await openGame({ api: API, server });
+  const c = await openGame({ api: API, server });
+  try {
+    await addPlayer(a.page);
+    await a.page.waitForFunction(() => Race.state === 'online');
+    await a.page.evaluate(async () => { await Race.join(App.player); await Race.groups(App.player); });
+
+    // The export carries a race pass: no leaving, and the key stays here.
+    await openExport(a.page);
+    await a.page.waitForSelector('.transfer-code');
+    const out = await modalText(a.page);
+    for (const bit of ['Your Star Race place goes with it', 'this device stops racing', 'Import it within 7 days']) assert.ok(out.includes(bit), `the export says ${bit}: ${out}`);
+    const code = await a.page.$eval('.transfer-code', t => t.value);
+    const sent = await a.page.evaluate(async text => (await Transfer.fromCode(text)).player.race, code);
+    assert.deepEqual([sent.move, sent.key], [{ id: 1, pass: server.pass }, undefined]);
+    assert.equal(code.includes('a'.repeat(48)), false);
+    assert.equal(server.calls.includes('forget'), false, 'nobody left the race');
+    assert.equal(await a.page.evaluate(() => Race.joined(App.player)), true, 'still racing here until it is imported');
+
+    // B imports while the race can't be reached: the pass waits.
+    await b.page.waitForFunction(() => Race.state === 'online');
+    await b.page.evaluate(text => navigator.clipboard.writeText(text), code);
+    await b.page.click('.player-import');
+    await b.page.click('.transfer-paste');
+    await b.page.waitForSelector('.transfer-who');
+    assert.match(await modalText(b.page), /Their Star Race place comes too/);
+    server.up = false;
+    await button(b.page, '#modalActions', 'Import').click();
+    await b.page.waitForFunction(() => /Welcome back/.test(document.getElementById('modalTitle').textContent));
+    assert.match(await modalText(b.page), /can't be reached right now\. Your race place comes across once it can be/);
+    const waiting = await b.page.evaluate(() => ({ moving: Race.moving(App.player), key: App.player.race.move.key }));
+    assert.equal(waiting.moving, true);
+    assert.match(waiting.key, /^[0-9a-f]{48}$/, 'its own key, made and kept before asking');
+
+    // The race is back: the home card takes the place up.
+    server.up = true;
+    await b.page.evaluate(() => { closeModal(); Race.check(true); });
+    await b.page.waitForFunction(() => Race.joined(App.player));
+    const there = await b.page.evaluate(() => ({ ...App.player.race }));
+    assert.deepEqual([there.id, there.key, there.move, there.stars], [1, waiting.key, undefined, 5]);
+    assert.equal(server.key, waiting.key, 'the server knows this browser\'s key now');
+    await b.page.waitForFunction(() => document.getElementById('toast').textContent.includes('in the Star Race here now'));
+    await b.page.waitForFunction(() => !document.getElementById('raceCard').textContent.includes('Bringing'));
+
+    // A hears it moved the next time it asks, and can join again as someone new.
+    await a.page.evaluate(async () => { closeModal(); await refreshRace(App.player, true); renderRaceCard(); });
+    assert.deepEqual(await a.page.evaluate(() => [Race.joined(App.player), App.player.race.moved]), [false, true]);
+    assert.match(await a.page.$eval('#raceCard', e => e.textContent), /Your race place moved to another device/);
+    await a.page.evaluate(() => openRace());
+    assert.match(await a.page.$eval('#race', e => e.textContent), /moved to another device with an export/);
+
+    // C has the same code: its pass is used, so C comes without the place.
+    await c.page.evaluate(() => importPlayer());
+    await c.page.fill('.transfer-code', code);
+    await button(c.page, '#modalActions', 'Import').click();
+    await button(c.page, '#modalActions', 'Import').click();
+    await c.page.waitForFunction(() => /Welcome back/.test(document.getElementById('modalTitle').textContent));
+    assert.match(await modalText(c.page), /didn’t come across: it went with a newer export, or was imported already/);
+    assert.deepEqual(await c.page.evaluate(() => [Race.joined(App.player), Race.moving(App.player)]), [false, false]);
+    for (const x of [a, b, c]) assert.deepEqual(x.errors, []);
+  } finally {
+    await Promise.all([a, b, c].map(x => x.context.close()));
+  }
+});
+
+test('with a race server from before race passes, a racer leaves the Star Race before exporting, and nothing goes while the race can\'t be reached', async () => {
   const server = standIn();
   const { page, context, errors } = await openGame({ api: API, server });
   try {
@@ -183,6 +268,8 @@ test('a racer leaves the Star Race before exporting, and nothing goes while the 
     await page.evaluate(async () => { await Race.join(App.player); await Race.groups(App.player); });
 
     await openExport(page);
+    await page.waitForFunction(() => /Leave the Star Race first/.test(document.getElementById('modalTitle').textContent));
+    assert.ok(server.calls.includes('pass'), 'it asked for a race pass first');
     const warning = await modalText(page);
     for (const bit of ['Leave the Star Race first', 'Willow is in the Star Race', 'You come off every board', 'You leave your groups', '“Hollow Oak” is deleted for everyone in it', 'join the race again on the new device or browser']) {
       assert.ok(warning.includes(bit), `the warning says ${bit}: ${warning}`);
