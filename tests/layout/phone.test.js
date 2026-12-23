@@ -17,6 +17,10 @@
 // The win screen's sigil and Moon Task rows open their windows over it, and
 // closing one comes back to the win screen as it was. Several sigils swipe.
 //
+// A full Astral Chest opens by itself, paid once as it starts: on the win
+// screen in its turn (or at once on a tap), or on the home screen if left
+// full; and home's two half cards, the Lucky Streak and the chest, fit.
+//
 // The game is served from disk through Playwright, with no web server.
 // GAME_ROOT=<folder> checks another copy of the game.
 const test = require('node:test');
@@ -700,6 +704,109 @@ test('the win screen: a sigil row opens the sigils to swipe through, a Moon Task
     await page.click('#modalActions >> text=Level 26');
     await page.waitForFunction(() => App.current.n === 26);
     assert.equal(await page.evaluate(() => ModalState.stack.length), 0);
+    assert.deepEqual(errors, [], 'script errors on the page');
+  } finally {
+    await context.close();
+  }
+});
+
+// A player made here, in place of openGame's, so nothing that one's home
+// screen had lined up (a festival greeting, the Grimoire waking) gets in the
+// way. have: stars towards the next Astral Chest.
+const chestPlayer = (page, { unlocked, have, streak = 0 }) => page.evaluate(([at, have, streak]) => {
+  const p = Store.addPlayer('Chests', 'leo');
+  p.unlocked = at;
+  for (let n = 1; n < at; n++) p.levels[n] = { stars: 2, score: 1000 };
+  p.chestBase = Store.totalStars(p) - have;
+  p.winStreak = streak;
+  for (const l of Lessons.list) if (l.level && l.level < at && l.id !== 'meter' && l.id !== 'streak') p.tips[l.id] = true;
+  Grimoire.check(p);
+  const f = Seasons.current();
+  if (f) { Store.festival(p, f).greeted = true; p.tips.festivals = true; }
+  Store.save();
+  selectPlayer(p);
+}, [unlocked, have, streak]);
+
+test('home: the Lucky Streak and the Astral Chest side by side, and a full chest opens by itself, once', async () => {
+  const { page, context, errors } = await openGame({ width: 360, height: 640, phone: true });
+  try {
+    // Below level 21 the streak card shows too, and says nothing of a meter not yet met.
+    await chestPlayer(page, { unlocked: 10, have: 7, streak: 4 });
+    const row = () => page.evaluate(() => [...document.querySelectorAll('#progressRow > *')].map(c => {
+      const box = c.getBoundingClientRect();
+      const spill = [...c.querySelectorAll('*')].filter(n => n.getBoundingClientRect().right > box.right + 0.5 || n.getBoundingClientRect().left < box.left - 0.5);
+      return { cls: c.className, width: Math.round(box.width), spill: spill.length };
+    }));
+    const cards = await row();
+    assert.deepEqual(cards.map(c => c.cls.split(' ').slice(1, 2)[0]), ['streak', 'chest'], 'the streak on the left, the chest on the right');
+    assert.ok(cards.every(c => c.width < 170 && !c.spill), `two half cards, nothing spilling out: ${JSON.stringify(cards)}`);
+    const says = await page.textContent('#progressRow .streak .prog-sub');
+    assert.ok(/4 wins/.test(says) && !/Meter|Charge/.test(says), `the streak counts, with no meter: ${says}`);
+    assert.equal(await page.textContent('#progressRow .chest .prog-sub'), '7/15 ★');
+
+    // Full: no button. It waits a moment, then opens by itself, paid as it starts.
+    await page.evaluate(() => { const p = App.player; p.chestBase = Store.totalStars(p) - CONFIG.STAR_CHEST; Store.save(); renderHome(); });
+    assert.equal(await page.$('#progressRow button'), null, 'nothing to tap to claim it');
+    const dust = await page.evaluate(() => App.player.stardust);
+    await page.waitForSelector('#progressRow .astral-chest.opening', { timeout: 4000 });
+    const paid = await page.evaluate(() => ({ dust: App.player.stardust, opened: App.player.chestsOpened, ready: Store.chest(App.player).ready }));
+    assert.ok(paid.dust > dust && paid.opened === 1 && !paid.ready, `paid as it starts to open: ${JSON.stringify(paid)}`);
+    // Home drawn again as it opens keeps its card, and nothing opens twice.
+    await page.evaluate(() => { renderHome(); renderHome(); });
+    await page.waitForSelector('#progressRow .astral-chest.open', { timeout: 4000 });
+    assert.ok(await page.isVisible('#progressRow .chest-loot .reward-chip'), 'its rewards show in the card');
+    assert.ok((await row()).every(c => !c.spill), 'and fit it');
+    assert.equal(await page.evaluate(() => App.player.chestsOpened), 1);
+    // Then the card shows the next chest filling.
+    await page.waitForSelector('#progressRow .chest-meter', { timeout: 7000 });
+    assert.equal(await page.textContent('#progressRow .chest .prog-sub'), '0/15 ★');
+    assert.equal(await page.evaluate(() => App.player.chestsOpened), 1);
+    assert.deepEqual(errors, [], 'script errors on the page');
+  } finally {
+    await context.close();
+  }
+});
+
+test('the win screen: a chest the stars fill opens by itself in its turn, at once on a tap, or on home if left first', async () => {
+  const { page, context, errors } = await openGame({ width: 393, height: 851, phone: true });
+  const win = n => page.evaluate(n => {
+    startCampaign(n);
+    closeModal();
+    onLevelEnd({ won: true, score: 8893, stars: 3, stardust: 20, popped: 26, dropped: 61, maxDrop: 60, freed: 5, bestCombo: 5 });
+  }, n);
+  try {
+    // Left before the chest's turn: nothing is paid yet, and home opens it.
+    await chestPlayer(page, { unlocked: 25, have: 13 });
+    await win(25);
+    await page.waitForSelector('#modal .chest-row');
+    await page.click('#modalActions >> text=Home');
+    await toScreen(page, 'homeScreen');
+    assert.equal(await page.evaluate(() => App.player.chestsOpened), 0, 'nothing paid on the way out');
+    await page.waitForSelector('#progressRow .astral-chest.open', { timeout: 6000 });
+    assert.equal(await page.evaluate(() => App.player.chestsOpened), 1, 'opened on home instead');
+
+    // A tap for everything now: the chest is open, its rewards out, and no button to claim them.
+    await page.evaluate(() => { const p = App.player; p.chestBase = Store.totalStars(p) - 13; Store.save(); });
+    await win(26);
+    await page.waitForSelector('#modal .chest-row');
+    await page.click('#modal .result-score');
+    await page.waitForSelector('#modal .chest-row.opened .chest-prize .reward-chip', { state: 'visible' });
+    const shown = await page.evaluate(() => ({
+      opened: App.player.chestsOpened,
+      chest: document.querySelector('#modal .chest-row .astral-chest').className,
+      title: document.querySelector('#modal .chest-prize .chest-title').textContent,
+      buttons: document.querySelectorAll('#modal .chest-row button').length,
+    }));
+    assert.deepEqual(shown, { opened: 2, chest: 'astral-chest open', title: 'Astral Chest opened!', buttons: 0 });
+
+    // In its turn: the bar fills, the chest wakes, then opens by itself, paid as it starts.
+    await page.evaluate(() => { const p = App.player; p.chestBase = Store.totalStars(p) - 13; Store.save(); });
+    await win(27);
+    await page.waitForSelector('#modal .chest-row.ready', { timeout: 15000 });
+    await page.waitForSelector('#modal .chest-row .astral-chest.opening', { timeout: 3000 });
+    assert.equal(await page.evaluate(() => App.player.chestsOpened), 3, 'paid as it starts to open');
+    await page.waitForSelector('#modal .chest-prize:not(.loot-wait) .reward-chip', { timeout: 4000 });
+    assert.equal(await page.textContent('#modal .chest-prize .chest-title'), 'Grand Astral Chest opened!', 'every third is a grand one');
     assert.deepEqual(errors, [], 'script errors on the page');
   } finally {
     await context.close();
