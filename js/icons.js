@@ -42,6 +42,24 @@ const snowflake = () => Array.from({ length: 6 }, (_, i) => {
   return `M12 12L${tip.join(' ')}M${polar(8.2, a - 28).join(' ')}L${base.join(' ')}L${polar(8.2, a + 28).join(' ')}`;
 }).join('');
 
+// A pointy-topped hexagon of corner radius r.
+const hexagon = (r, cx = 12, cy = 12) => Array.from({ length: 6 }, (_, i) => `${i ? 'L' : 'M'}${polar(r, i * 60, cx, cy).join(' ')}`).join('') + 'z';
+// n thorns round a ring, each a narrow triangle from radius r0 out to r1.
+const thornsAround = (n, r0, r1, from = 0, w = 7) => Array.from({ length: n }, (_, i) => {
+  const a = from + (i * 360) / n;
+  return `M${polar(r0, a - w).join(' ')}L${polar(r1, a + 4).join(' ')}L${polar(r0, a + w).join(' ')}z`;
+}).join('');
+// n dots of radius size round a ring of radius r.
+const dotsAround = (n, r, size, cls = 'f', from = 0) => Array.from({ length: n }, (_, i) => {
+  const [x, y] = polar(r, from + (i * 360) / n);
+  return `<circle class="${cls}" cx="${x}" cy="${y}" r="${size}"/>`;
+}).join('');
+// Spokes round a point other than the middle.
+const spokesAt = (n, r0, r1, cx, cy, from = 0) => Array.from({ length: n }, (_, i) => {
+  const a = from + (i * 360) / n;
+  return `M${polar(r0, a, cx, cy).join(' ')}L${polar(r1, a, cx, cy).join(' ')}`;
+}).join('');
+
 // The pointing hand of the aim hint (js/game.js draws it on the board too):
 // its fingertip is at (9.5, 2.4).
 const HAND = {
@@ -84,6 +102,17 @@ const ICON_SET = {
   // The Prism Orb: a foil prism in a ring of every colour, as it looks in the launcher.
   prism: '<circle cx="12" cy="12" r="9.6"/><path class="l rb" style="stroke:#ff4f6d;stroke-width:2.2" d="M12.57 3.92A8.1 8.1 0 0 1 18.72 7.47"/><path class="l rb" style="stroke:#ffb627;stroke-width:2.2" d="M19.28 8.45A8.1 8.1 0 0 1 19.28 15.55"/><path class="l rb" style="stroke:#ffe066;stroke-width:2.2" d="M18.72 16.53A8.1 8.1 0 0 1 12.57 20.08"/><path class="l rb" style="stroke:#3fe0a0;stroke-width:2.2" d="M11.43 20.08A8.1 8.1 0 0 1 5.28 16.53"/><path class="l rb" style="stroke:#58b8ff;stroke-width:2.2" d="M4.72 15.55A8.1 8.1 0 0 1 4.72 8.45"/><path class="l rb" style="stroke:#9a63ff;stroke-width:2.2" d="M5.28 7.47A8.1 8.1 0 0 1 11.43 3.92"/><path class="f" style="stroke:var(--ic-ink);stroke-width:.7" d="M12 6.6l4.9 8.6H7.1z"/><path class="a" style="stroke:none" d="M12 6.9l4.6 8.1H12z"/>',
   gift: '<rect x="3.5" y="9" width="17" height="11.5" rx="1.5"/><rect x="2.5" y="6" width="19" height="4" rx="1.2"/><path class="a" d="M10.4 6h3.2v14.5h-3.2z"/><path class="l" d="M12 6c-1-3-5.5-4-5.5-1.4C6.5 6 9 6 12 6c3 0 5.5 0 5.5-1.4C17.5 2 13 3 12 6z"/>',
+  // The Astral Chest, as the Arcana Coffer: a domed lid with a band of
+  // stars, the black panel with the eye in a sun as its lock, ball feet.
+  chest: '<circle class="f" cx="6.2" cy="20.6" r="1.3"/><circle class="f" cx="17.8" cy="20.6" r="1.3"/>'
+    + '<path d="M3.4 11.6V9.8c0-3 3.9-5.3 8.6-5.3s8.6 2.3 8.6 5.3v1.8z"/>'
+    + '<path class="l" style="stroke-width:.8" d="M3.6 9.2h16.8"/>'
+    + '<path class="f" d="' + star4(7.6, 7.4, 1.25, 0.32) + star4(16.4, 7.4, 1.25, 0.32) + star4(12, 6.2, 1, 0.26) + '"/>'
+    + '<rect x="3.4" y="11.6" width="17.2" height="8.4" rx="1"/>'
+    + '<rect class="j" x="6.1" y="13.1" width="11.8" height="5.4" rx=".6"/>'
+    + '<path class="l" style="stroke-width:.6" d="' + spokesAt(8, 2.4, 3.4, 12, 15.8, 22.5) + '"/>'
+    + '<path class="f" d="M9.5 15.8c.8-1.1 1.6-1.6 2.5-1.6s1.7.5 2.5 1.6c-.8 1.1-1.6 1.6-2.5 1.6s-1.7-.5-2.5-1.6z"/>'
+    + '<circle class="a" style="stroke:none" cx="12" cy="15.8" r=".9"/>',
   book: '<path d="M4 4.5h6.5A2.5 2.5 0 0 1 12 6v14a2.2 2.2 0 0 0-2-1.3H4zM20 4.5h-6.5A2.5 2.5 0 0 0 12 6v14a2.2 2.2 0 0 1 2-1.3h6z"/><path class="f" d="' + star4(16.4, 11, 2.4) + '"/>',
   paw: '<ellipse class="a" cx="12" cy="16" rx="4.6" ry="3.8"/><circle cx="6" cy="10.5" r="1.9"/><circle cx="9.6" cy="6.8" r="1.9"/><circle cx="14.4" cy="6.8" r="1.9"/><circle cx="18" cy="10.5" r="1.9"/>',
   trophy: '<path d="M7 3.5h10v5a5 5 0 0 1-10 0z"/><path class="l" d="M7 5.5H4v1.5a3 3 0 0 0 3 3M17 5.5h3v1.5a3 3 0 0 1-3 3M12 13.5v4"/><path d="M8 20.5h8l-1-3H9z"/><path class="f" d="' + star4(12, 8, 2.4) + '"/>',
@@ -120,12 +149,61 @@ const ICON_SET = {
   // The Wheel of the Year: eight spokes, one for each sabbat.
   wheel: '<circle cx="12" cy="12" r="9.5"/><circle class="l" style="stroke-width:1" cx="12" cy="12" r="6.4"/><path class="l" style="stroke-width:1.2" d="' + spokes(8, 2.3, 9.5) + '"/><circle class="a" cx="12" cy="12" r="2.3"/>',
   hourglass: '<path d="M7 3c0 5 5 6.4 5 9s-5 4-5 9h10c0-5-5-6.4-5-9s5-4 5-9z"/><path class="a" d="M8.6 20.2c.5-2.6 2.6-3.6 3.4-4.8.8 1.2 2.9 2.2 3.4 4.8zM9.6 6.6h4.8L12 9.6z"/><path class="l" style="stroke-width:1.8" d="M5.5 2.8h13M5.5 21.2h13"/>',
-  crystal: '<path d="M6 3.5h12l3.5 5L12 21 2.5 8.5z"/><path class="a" d="M7.5 8.5L12 21l4.5-12.5z"/><path class="l" style="stroke-width:1" d="M2.5 8.5h19M9 3.5L7.5 8.5M15 3.5l1.5 5"/>',
-  thorns: '<path class="l" d="M4 20.5C7 15 11 9.5 20 3.5"/><path d="M8.6 14.6c-2.6-.2-4.4-1.7-5-4 2.6-.1 4.4 1.3 5 4zM12.2 10.3c-.4-2.6.6-4.7 2.6-6 .7 2.4-.3 4.6-2.6 6zM13.3 12.4c2.4-1 4.6-.6 6.4 1-2.1 1.4-4.4 1.2-6.4-1z"/><path class="a" d="M6.4 17.1l-1.9-.1 1-1.6zM10.3 12.2l.2-2 1.6 1z"/>',
-  fog: '<path class="l" d="M3 7.5c2-1.6 4-1.6 6 0s4 1.6 6 0 4-1.6 6 0M3 12c2-1.6 4-1.6 6 0s4 1.6 6 0 4-1.6 6 0M3 16.5c2-1.6 4-1.6 6 0s4 1.6 6 0 4-1.6 6 0"/>',
+  // The special orbs, as they look in the sky (js/render.js).
+  // Crystal orb: the orb in a cut hexagon, in a frosted hexagon frame.
+  shell: '<path d="' + hexagon(10.8) + '"/>'
+    + '<path class="l" style="stroke-width:.7" d="' + spokes(6, 7.2, 10.8) + '"/>'
+    + '<path class="l" style="stroke-width:1" d="' + hexagon(7.2) + '"/>'
+    + '<circle class="a" cx="12" cy="12" r="4.3"/>'
+    + '<path class="l" style="stroke-width:.8" d="M9.7 10.9a2.6 2.6 0 0 1 1.6-1.7"/>',
+  // Thorns: a bramble wreath round the orb, thorns out, a rosebud on it.
+  wreath: '<circle class="a" cx="12" cy="12" r="5.6"/>'
+    + '<path class="f" style="stroke:var(--ic-ink);stroke-width:.4" d="' + thornsAround(9, 8.6, 11.7, 10) + '"/>'
+    + '<circle class="l" style="stroke-width:2.8" cx="12" cy="12" r="8.4"/>'
+    + '<circle class="l" style="stroke:var(--ic-ink);stroke-width:.7;stroke-dasharray:1.7 1.5" cx="12" cy="12" r="8.4"/>'
+    + '<circle class="a" cx="18.2" cy="6" r="2"/><path class="k" d="M17.4 5.4a1 1 0 0 1 1.4 1"/>',
+  // Veiled orb: smoke glass with a colour drifting in it, and a twinkle.
+  veil: '<circle class="j" style="stroke:var(--ic-line)" cx="12" cy="12" r="9"/>'
+    + '<g style="opacity:.9"><circle class="a" style="stroke:none" cx="10.2" cy="12.8" r="3.7"/><circle class="a" style="stroke:none" cx="14.3" cy="11.2" r="3.1"/><circle class="a" style="stroke:none" cx="13.2" cy="15" r="2.7"/></g>'
+    + '<circle style="fill:#fff;stroke:none;opacity:.22" cx="11.4" cy="11.2" r="2.2"/>'
+    + '<path class="l" style="stroke-width:.8" d="M7.4 8a5.6 5.6 0 0 1 3.1-2.3"/>'
+    + '<path class="f" d="' + star4(16.2, 6.8, 1.6, 0.36) + '"/>',
+  // Shifting orb: the orb, and the next colour waiting in its bubble.
+  shift: '<circle cx="13.8" cy="10.2" r="7.6"/>'
+    + '<circle class="l" style="stroke-width:.9" cx="13.8" cy="10.2" r="3.9"/><circle class="f" cx="13.8" cy="10.2" r="1.3"/>'
+    + '<circle class="a" cx="6.3" cy="17.7" r="4.1"/>'
+    + '<path class="l" style="stroke-width:.8" d="M4.4 16.6a2.3 2.3 0 0 1 1.5-1.3"/>'
+    + '<path class="f" style="stroke:var(--ic-ink);stroke-width:.4" d="M9.3 12.6l3.2-.9-.9 3.2z"/>',
+  // Hex orb: an eye with lashes above and below, watching.
+  hex: '<path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/>'
+    + '<circle class="a" cx="12" cy="12" r="3.8"/><circle class="j" cx="12" cy="12" r="1.6"/>'
+    + '<path class="l" style="stroke-width:1.1" d="M4.7 8.8L3.2 6.8M7.8 6.5L7 4.2M12 5.5V3M16.2 6.5l.8-2.3M19.3 8.8l1.5-2"/>'
+    + '<path class="l" style="stroke-width:.9" d="M6.3 16.4l-1 1.4M9.9 18.1l-.4 1.7M14.1 18.1l.4 1.7M17.7 16.4l1 1.4"/>',
+  // Cauldron: the iron pot on its feet, brew in its mouth, three pips.
+  cauldron: '<path class="f" d="M6.6 18.6l-1 3h2.6l.6-2.2zM17.4 18.6l1 3h-2.6l-.6-2.2z"/>'
+    + '<path class="l" style="stroke-width:1.1" d="M4.4 9.6c-2 .1-2.4 2.7-.5 3M19.6 9.6c2 .1 2.4 2.7.5 3"/>'
+    + '<path d="M4 9.2h16c.6 1.2 1 2.6 1 4 0 4.4-4 7.6-9 7.6s-9-3.2-9-7.6c0-1.4.4-2.8 1-4z"/>'
+    + '<ellipse cx="12" cy="8.8" rx="9" ry="2.6"/><ellipse class="a" style="stroke:none" cx="12" cy="8.9" rx="7" ry="1.5"/>'
+    + '<circle class="l" style="stroke-width:.9" cx="8.2" cy="14.6" r="1.3"/><circle class="l" style="stroke-width:.9" cx="12" cy="15.3" r="1.3"/><circle class="l" style="stroke-width:.9" cx="15.8" cy="14.6" r="1.3"/>',
+  // Lunar mirror: the moon's glass in a beaded foil frame.
+  lunar: '<circle class="f" style="stroke:var(--ic-ink);stroke-width:.5" cx="12" cy="12" r="10.4"/>'
+    + dotsAround(12, 8.8, 0.6, 'j', 15)
+    + '<circle style="fill:#cdc6ea;stroke:var(--ic-ink);stroke-width:.6" cx="12" cy="12" r="7"/>'
+    + '<path class="j" d="M5.1 13.3a7 7 0 0 0 13.8 0c-2.2-1.1-4.5-1.6-6.9-1.6s-4.7.5-6.9 1.6z"/>'
+    + '<path style="fill:#fff;stroke:none" d="' + star4(9.2, 8.7, 1.4, 0.32) + '"/>'
+    + '<path style="fill:none;stroke:#fff;stroke-width:.9;opacity:.8" d="M13.4 6.6l3 3"/>',
+  // Nightshade: a lacquered seal with its foil sprig, berries and a ring of dots.
+  shade: '<circle cx="12" cy="12" r="10"/>'
+    + dotsAround(16, 8.6, 0.48)
+    + '<path class="l" style="stroke-width:1.1" d="M11.2 18.6c.5-3.2 1.6-5.6 1.2-9.2"/>'
+    + '<path class="f" d="M11.7 15.2c-2-.1-3.5-1.2-4-3 2 0 3.5 1.1 4 3zM12.4 13.4c1.5-1.1 3.3-1.3 4.6-.6-1.1 1.3-2.9 1.5-4.6.6z"/>'
+    + '<circle class="a" cx="10.3" cy="7.6" r="1.5"/><circle class="a" cx="14.2" cy="7.2" r="1.5"/><circle class="a" cx="12.3" cy="9.3" r="1.5"/>',
+  // Tombstone: a standing runestone with its carved mark, grass at its foot.
+  runestone: '<path d="M6.7 21.2L6.1 10.6 7.9 5.6 11 3.6h2.6l3.3 2.2 1.1 4.5-.6 10.9z"/>'
+    + '<path class="a" d="' + star4(12, 12.4, 3.6, 0.8) + '"/>'
+    + '<path class="k" d="M8.2 7.2l1.3-1.6M15.6 15.6l.6 2.4"/>'
+    + '<path class="l" d="M4 21.2h16"/>',
   eye: '<path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle class="a" cx="12" cy="12" r="3.8"/><circle class="j" cx="12" cy="12" r="1.6"/>',
-  mirror: '<ellipse cx="12" cy="9.5" rx="6.2" ry="7"/><path d="M10.6 16.4h2.8l.4 5h-3.6z"/><ellipse class="l" style="stroke-width:1" cx="12" cy="9.5" rx="4" ry="4.8"/><path class="f" d="' + star4(10.4, 7.6, 2) + '"/>',
-  mushroom: '<path d="M9.6 12.5h4.8l.9 8H8.7z"/><path class="a" d="M2.8 12.5a9.2 8.2 0 0 1 18.4 0z"/><circle class="f" cx="8" cy="9" r="1.2"/><circle class="f" cx="13" cy="6.6" r="1.1"/><circle class="f" cx="16.4" cy="10" r="1"/>',
   bat: '<path d="M12 8.2l.9-1.4.5 1.8c1.8-.2 4.6-1.6 6.6-3.6.4 2.6 1.3 4.8 2.5 6.2-1.4-.5-2.9-.3-3.8.5-.6-.9-1.8-1.4-2.9-1.1.1 1.7-1.1 3.6-3.8 5-2.7-1.4-3.9-3.3-3.8-5-1.1-.3-2.3.2-2.9 1.1-.9-.8-2.4-1-3.8-.5 1.2-1.4 2.1-3.6 2.5-6.2 2 2 4.8 3.4 6.6 3.6l.5-1.8z"/><circle class="a" cx="11.1" cy="9.8" r=".7"/><circle class="a" cx="12.9" cy="9.8" r=".7"/>',
   orbit: '<g transform="rotate(-20 12 12)"><path class="l" style="stroke-width:1" d="M1.5 12a10.5 3.4 0 0 1 21 0"/></g><circle cx="12" cy="12" r="6.4"/><g transform="rotate(-20 12 12)"><path class="l" style="stroke-width:1.4" d="M1.5 12a10.5 3.4 0 0 0 21 0"/><circle class="f" cx="17.6" cy="14.9" r="1.9"/></g>',
   eclipse: '<path class="l" style="stroke-width:1.2" d="' + spokes(8, 9.4, 11.6) + '"/><circle class="j" style="stroke:var(--ic-line);stroke-width:1.5" cx="12" cy="12" r="7.4"/><path class="f" d="M5.6 9.2a7.4 7.4 0 0 1 4.4-4.3 6.6 6.6 0 0 0-4.4 4.3z"/>',
@@ -152,8 +230,8 @@ const ICON_EMOJI = {
   '📖': 'book', '🐾': 'paw', '🏆': 'trophy', '🔥': 'flame', '⭐': 'star', '🌟': 'great', '🫧': 'bubbles',
   '🌠': 'shoot', '🌙': 'crescent', '🎲': 'dice', '🌅': 'sunrise', '🕯️': 'candle', '🕯': 'candle', '✦': 'spark',
   '🎯': 'target', '🏠': 'home', '🔊': 'sound', '🎵': 'music', '📳': 'phone', '📲': 'phone', '❄️': 'snow',
-  '🔒': 'lock', '☸️': 'wheel', '⏳': 'hourglass', '💎': 'crystal', '🌿': 'thorns', '🌫️': 'fog', '🌫': 'fog',
-  '🧿': 'eye', '🪞': 'mirror', '🍄': 'mushroom', '🦇': 'bat', '🪐': 'orbit', '🌑': 'eclipse', '🌌': 'stars', '🗼': 'tower',
+  '🔒': 'lock', '☸️': 'wheel', '⏳': 'hourglass', '💎': 'shell', '🌿': 'wreath', '🌫️': 'veil', '🌫': 'veil',
+  '🧿': 'hex', '🪞': 'lunar', '🍄': 'shade', '🦇': 'bat', '🪐': 'orbit', '🌑': 'eclipse', '🌌': 'stars', '🗼': 'tower',
   '🧹': 'broom', '🥚': 'egg', '🌻': 'sunflower', '🌾': 'wheat', '🍎': 'apple', '🎃': 'pumpkin', '☀️': 'sun',
   '🌸': 'blossom', '🍪': 'soulcake', '💣': 'bomb',
   '🏁': 'flag', '👑': 'crown', '👥': 'people', '🔗': 'link',
@@ -161,6 +239,9 @@ const ICON_EMOJI = {
 };
 // An emoji, or a familiar's mark (Icons.mark).
 const ICON_RE = new RegExp(`(${Object.keys(ICON_EMOJI).sort((a, b) => b.length - a.length).map(k => k.replace(/[*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\uFE0F?|\uE000([a-z]+)\uE001`, 'u');
+// For the canvas (Icons.paint): each icon's shapes, and each deck's colours.
+const ICON_SHAPES = new Map();
+const ICON_COLORS = new WeakMap();
 const escHtml = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const Icons = {
@@ -216,6 +297,142 @@ const Icons = {
   setText(node, text) {
     if (Icons.has(text)) node.replaceChildren(...Icons.nodes(text));
     else node.textContent = text;
+  },
+
+  // ---- On a canvas: the board and the lessons ----
+  // The same icons drawn with a canvas, coloured as .ic in css/style.css
+  // colours them, from a deck's colours (Icons.colors). Each icon's art is
+  // read once into shapes.
+  colors(ui, off = false) {
+    const key = off ? 'off' : 'on';
+    const memo = (ICON_COLORS.get(ui) || ICON_COLORS.set(ui, {}).get(ui));
+    if (memo[key]) return memo[key];
+    const mix = (a, b, t) => {
+      const [p, q] = [a, b].map(h => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; });
+      return `rgb(${p.map((v, i) => Math.round(v * (1 - t) + q[i] * t)).join(',')})`;
+    };
+    // Off (.ic.off; an unlit flame): the seal turns to card, the foil to its dim rule.
+    const line = off ? mix(ui.foil, ui.card, 0.56) : ui.foil;
+    memo[key] = { body: ui.card2, line, acc: off ? ui.card2 : ui.seal, ink: mix(ui.card, '#000000', 0.65), text: ui.text, hot: off ? ui.card2 : mix(line, '#ffffff', 0.5) };
+    if (!off) memo[key].off = this.colors(ui, true);
+    return memo[key];
+  },
+
+  // An icon's shapes, each { path, cls, at (a circle's centre), fill, stroke,
+  // width, dash, opacity, fx, vars (its --custom properties) }.
+  // fill and stroke name a colour in Icons.colors, or are a colour themselves.
+  shapes(name) {
+    if (ICON_SHAPES.has(name)) return ICON_SHAPES.get(name);
+    const doc = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${ICON_SET[name].replaceAll('@', '-c')}</svg>`, 'image/svg+xml');
+    const list = [];
+    const VAR = { 'var(--ic-body)': 'body', 'var(--ic-line)': 'line', 'var(--ic-acc)': 'acc', 'var(--ic-ink)': 'ink' };
+    const walk = (node, m, fx, opacity) => {
+      for (const el of node.children) {
+        const tag = el.tagName;
+        if (tag === 'clipPath' || tag === 'defs') continue;
+        const cls = (el.getAttribute('class') || '').split(/\s+/).filter(Boolean);
+        const style = Object.fromEntries((el.getAttribute('style') || '').split(';').map(d => d.split(':').map(t => t.trim())).filter(d => d[0]));
+        const tr = /rotate\(([-\d.]+) ([-\d.]+) ([-\d.]+)\)/.exec(el.getAttribute('transform') || '');
+        const mm = tr ? m.translate(+tr[2], +tr[3]).rotate(+tr[1]).translate(-tr[2], -tr[3]) : m;
+        const isFx = fx || cls.includes('cfx');
+        const op = opacity * (style.opacity ? Number(style.opacity) : 1);
+        if (tag === 'g') { walk(el, mm, isFx, op); continue; }
+        const n = k => Number(el.getAttribute(k) || 0);
+        const shape = new Path2D();
+        if (tag === 'path') shape.addPath(new Path2D(el.getAttribute('d')));
+        else if (tag === 'circle') shape.arc(n('cx'), n('cy'), n('r'), 0, Math.PI * 2);
+        else if (tag === 'ellipse') shape.ellipse(n('cx'), n('cy'), n('rx'), n('ry'), 0, 0, Math.PI * 2);
+        else if (tag === 'rect') shape.roundRect(n('x'), n('y'), n('width'), n('height'), n('rx'));
+        else continue;
+        const path = new Path2D();
+        path.addPath(shape, mm);
+        // The page's rules, in their order (later ones win), then the shape's own style.
+        const s = { fill: 'body', stroke: 'line', width: 1.5 };
+        const RULES = { l: { fill: 'none' }, a: { fill: 'acc' }, f: { fill: 'line', stroke: 'none' }, k: { fill: 'none', stroke: 'ink', width: 0.75 }, j: { fill: 'ink', stroke: 'none' }, c: { fill: 'current', stroke: 'none' }, hot: { fill: 'hot', stroke: 'none' } };
+        for (const k of Object.keys(RULES)) if (cls.includes(k)) Object.assign(s, RULES[k]);
+        if (style.fill) s.fill = VAR[style.fill] || style.fill;
+        if (style.stroke) s.stroke = VAR[style.stroke] || style.stroke;
+        if (style['stroke-width']) s.width = Number(style['stroke-width']);
+        const at = tag === 'circle' ? [n('cx'), n('cy')] : null; // where an ember rises from
+        const vars = Object.fromEntries(Object.entries(style).filter(([k]) => k.startsWith('--')).map(([k, v]) => [k.slice(2), parseFloat(v)]));
+        list.push({ path, cls, at, ...s, dash: style['stroke-dasharray'] ? style['stroke-dasharray'].split(/\s+/).map(Number) : null, opacity: op, fx: isFx, vars });
+      }
+    };
+    walk(doc.documentElement, new DOMMatrix(), false, 1);
+    ICON_SHAPES.set(name, list);
+    return list;
+  },
+
+  // Draw an icon size pixels square, centred on (x, y). colors: Icons.colors.
+  // fx: the effects a reward chip shows (.cfx). move(shape, i): a shape's
+  // motion just now, { sx, sy, skew (radians), ox, oy, dx, dy, alpha },
+  // its scale and skew taken about (ox, oy), as CSS's transform-origin.
+  paint(g, name, x, y, size, { colors, fx = false, alpha = 1, move = null } = {}) {
+    const [base, ...mods] = name.split(' ');
+    if (typeof Familiars !== 'undefined' && Familiars.ART[base]) {
+      g.save(); g.globalAlpha *= alpha;
+      Familiars.draw(g, base, x, y, size);
+      g.restore();
+      return;
+    }
+    const off = mods.includes('off');
+    if (off && colors.off) colors = colors.off;
+    const k = size / 24, current = g.fillStyle;
+    g.save();
+    g.translate(x - size / 2, y - size / 2);
+    g.scale(k, k);
+    g.lineJoin = 'round'; g.lineCap = 'round';
+    this.shapes(base).forEach((s, i) => {
+      if ((s.fx && !fx) || (off && s.cls.includes('star'))) return;
+      const m = move && move(s, i);
+      if (m && m.alpha <= 0) return;
+      g.save();
+      if (m) {
+        g.translate((m.ox || 0) + (m.dx || 0), (m.oy || 0) + (m.dy || 0));
+        g.transform(m.sx ?? 1, 0, (m.sx ?? 1) * Math.tan(m.skew || 0), m.sy ?? 1, 0, 0);
+        g.translate(-(m.ox || 0), -(m.oy || 0));
+      }
+      g.globalAlpha *= alpha * s.opacity * (m?.alpha ?? 1);
+      const c = v => (v === 'current' ? current : colors[v] || v);
+      if (s.fill !== 'none') { g.fillStyle = c(s.fill); g.fill(s.path); }
+      if (s.stroke !== 'none') {
+        g.strokeStyle = off && s.cls.includes('rb') ? colors.line : c(s.stroke); g.lineWidth = s.width;
+        if (s.dash) g.setLineDash(s.dash);
+        g.stroke(s.path);
+      }
+      g.restore();
+    });
+    g.restore();
+  },
+
+  // Words on a canvas with their emoji drawn as icons ('+3 ✨'), placed as
+  // fillText places them by the canvas's textAlign, with textBaseline
+  // 'middle'. The icons stand 1.2 times the font size, as .ic does beside
+  // text. stroke: outline the words first, with the canvas's strokeStyle;
+  // fill: false outlines only the words (a drop shadow under them).
+  text(g, str, x, y, size, { colors, stroke = false, fill = true } = {}) {
+    const parts = this.split(str);
+    if (!parts.some(p => typeof p !== 'string')) {
+      if (stroke) g.strokeText(str, x, y);
+      if (fill) g.fillText(str, x, y);
+      return;
+    }
+    // The spark stands smaller, as .ic-spark does: a star among the letters.
+    const icon = size * 1.2, side = p => (p.icon === 'spark' ? size * 0.8 : icon);
+    const widths = parts.map(p => (typeof p === 'string' ? g.measureText(p).width : side(p)));
+    const total = widths.reduce((a, b) => a + b, 0), align = g.textAlign;
+    const from = align === 'left' || align === 'start' ? x : align === 'right' || align === 'end' ? x - total : x - total / 2;
+    const at = widths.map((w, i) => from + widths.slice(0, i).reduce((a, b) => a + b, 0));
+    g.textAlign = 'left';
+    // Every outline first, so no word's outline falls over its neighbour.
+    if (stroke) parts.forEach((p, i) => { if (typeof p === 'string') g.strokeText(p, at[i], y); });
+    if (fill) {
+      parts.forEach((p, i) => {
+        if (typeof p === 'string') g.fillText(p, at[i], y);
+        else this.paint(g, p.icon, at[i] + side(p) / 2, y, side(p), { colors });
+      });
+    }
+    g.textAlign = align;
   },
 
   // Static markup: <span data-icon="map"></span> and text with emoji.

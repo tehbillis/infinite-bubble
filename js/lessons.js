@@ -159,6 +159,13 @@ const STAGE = { W: 260, H: 172, LX: 130, LY: 140 };
 const SIDE = [STAGE.LX - 46, STAGE.LY + 12];
 const span = (t, a, b) => U.clamp((t - a) / (b - a), 0, 1);
 const smooth = k => k * k * (3 - 2 * k);
+// The Lucky Streak's flame licking up from its base, as flameLick in
+// css/style.css: its scale and skew at k (0 to 1) of one lick.
+const LICK = [[0, 1, 1, 0], [1 / 3, 0.94, 1.14, -4], [2 / 3, 1.03, 0.95, 3], [1, 1, 1, 0]];
+const lick = k => {
+  const i = k < 1 / 3 ? 0 : k < 2 / 3 ? 1 : 2, [a0, x0, y0, w0] = LICK[i], [a1, x1, y1, w1] = LICK[i + 1], e = smooth((k - a0) / (a1 - a0));
+  return { sx: U.lerp(x0, x1, e), sy: U.lerp(y0, y1, e), skew: (U.lerp(w0, w1, e) * Math.PI) / 180, ox: 12, oy: 21.5 };
+};
 const grow = k => (k <= 0 ? 0 : U.easeOutBack(Math.min(1, k)));
 const hx = (c, r) => [30 + c * GRID.D + (r & 1 ? GRID.R : 0), 24 + r * GRID.RH];
 const orb = (color, more) => ({ kind: 'n', color, ph: color * 1.7 + 0.4, ...more });
@@ -232,9 +239,8 @@ const KIT = {
     g.translate(x, y - k * 20);
     g.scale(pop, pop);
     g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = 'rgba(20,0,40,0.7)';
-    g.strokeText(str, 0, 0);
     g.fillStyle = color;
-    g.fillText(str, 0, 0);
+    Icons.text(g, str, 0, 0, size, { colors: Icons.colors(this.theme.ui), stroke: true });
     g.restore();
   },
 
@@ -402,19 +408,24 @@ const KIT = {
     g.save(); g.translate(x, y); g.scale(sx, sy); this.put(o, 0, 0); g.restore();
   },
 
-  flame(x, y, sc, lit) {
-    const g = this.ctx;
-    g.save();
-    g.translate(x, y); g.scale(sc, sc);
-    g.beginPath();
-    g.moveTo(0, -11); g.bezierCurveTo(8, -3, 8, 6, 0, 9); g.bezierCurveTo(-8, 6, -8, -3, 0, -11); g.closePath();
-    if (lit) {
-      const f = g.createLinearGradient(0, -11, 0, 9);
-      f.addColorStop(0, '#ffe066'); f.addColorStop(1, '#ff6a3c');
-      g.fillStyle = f;
-    } else g.fillStyle = 'rgba(255,255,255,0.14)';
-    g.fill();
-    g.restore();
+  // The Lucky Streak's flame (the streak icon), as on the home screen: lit,
+  // its three layers lick up from the base, each at its own speed (i: which
+  // flame of the three, so they don't lick in step), and a full streak sheds
+  // embers. The times are the home card's (.flames in css/style.css).
+  flame(x, y, sc, lit, i = 0, full = false) {
+    const t = this.t, d = -0.5 * i;
+    const loop = (delay, dur) => ((((t - delay) / dur) % 1) + 1) % 1;
+    Icons.paint(this.ctx, 'streak', x, y, 28 * sc, {
+      colors: Icons.colors(this.theme.ui, !lit), fx: lit && full,
+      move: !lit ? null : s => {
+        if (s.fx) {
+          const k = loop(d + (s.vars.e || 0), s.vars.u || 1.3), e = 1 - (1 - k) ** 2, size = 1 - 0.65 * e;
+          return { ox: s.at[0], oy: s.at[1], dx: (s.vars.dx || 0) * e, dy: -7 * e, sx: size, sy: size, alpha: k < 0.15 ? k / 0.15 : 1 - (k - 0.15) / 0.85 };
+        }
+        const hot = s.cls.includes('hot'), mid = s.cls.includes('mid');
+        return lick(loop(hot ? d - 0.5 : mid ? d - 0.3 : d, hot ? 0.8 : mid ? 1.1 : 1.6));
+      },
+    });
   },
 
   label(str, x, y, color, size = 13, a = 1) {
@@ -425,9 +436,8 @@ const KIT = {
     g.font = `800 ${size}px Nunito, system-ui, sans-serif`;
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = 'rgba(20,0,40,0.6)';
-    g.strokeText(str, x, y);
     g.fillStyle = color;
-    g.fillText(str, x, y);
+    Icons.text(g, str, x, y, size, { colors: Icons.colors(this.theme.ui), stroke: true });
     g.restore();
   },
 };
@@ -490,10 +500,12 @@ function words(s, str, x, y, size, color, font = SANS, weight = 800) {
   const g = s.ctx;
   g.font = `${weight} ${size}px ${font}`;
   g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(str, x, y);
+  Icons.text(g, str, x, y, size, { colors: Icons.colors(s.theme.ui) });
 }
 function forgeHome(s, scroll, lit, pressed) {
   const g = s.ctx, ui = s.theme.ui, dim = 'rgba(255,255,255,0.22)';
+  // A tile's icon line: its hue, a fifth of the way to white (.tile-icon .ic).
+  const tint = hex => { const n = parseInt(hex.slice(1), 16); return `rgb(${[16, 8, 0].map(b => Math.round(((n >> b) & 255) * 0.8 + 51)).join(',')})`; };
   g.save();
   g.translate(0, -scroll);
   words(s, 'Infinite Bubble', 130, 13, 14, ui.foil, SERIF, 400);
@@ -502,12 +514,15 @@ function forgeHome(s, scroll, lit, pressed) {
   words(s, 'Play', 130, 41, 17, '#1b1208', SERIF, 400);
   words(s, 'Level 16', 130, 56, 8, '#1b1208');
   panel(s, 12, 74, 236, 36, ui.foil); bars(s, 22, 83, [110, 190, 150]);
-  panel(s, 12, 116, 114, 32, ui.accent); bars(s, 20, 125, [60, 80]);
-  panel(s, 134, 116, 114, 32, ui.seal); bars(s, 142, 125, [50, 70]);
-  panel(s, 12, 154, 236, 44, '#5d7fc4'); bars(s, 22, 163, [70, 150, 150, 150]);
-  panel(s, 12, 204, 236, 24, ui.accent2); bars(s, 22, 212, [90, 130]);
-  const tiles = [[['Star Map', '#5fb8c9'], ['Star Forge', ui.foil], ['Fortune', ui.accent2]], [['Apothecary', '#6fbf73'], ['Themes', '#d36fa0'], ['Settings', dim]]];
-  tiles.forEach((row, r) => row.forEach(([name, edge], c) => {
+  // The Lucky Streak's card, its flames lit, and the Astral Chest beside it.
+  panel(s, 12, 116, 114, 32, '#ff8a3d'); bars(s, 20, 124, [50]);
+  for (let i = 0; i < 3; i++) s.flame(24 + i * 12, 138, 0.42, true, i);
+  Icons.paint(g, 'chest', 191, 131, 36, { colors: Icons.colors(ui) });
+  panel(s, 12, 154, 236, 44, '#6fb6ff'); bars(s, 22, 163, [70, 150, 150, 150]);
+  panel(s, 12, 204, 236, 24, '#a98bff'); bars(s, 22, 212, [90, 130]);
+  // The menu's tiles, each in its hue (#mapButton… in css/style.css) with its icon.
+  const tiles = [[['Star Map', '#5ec8ff', 'map'], ['Star Forge', '#ff9a4d', 'ball'], ['Fortune', '#c58cff', 'card']], [['Apothecary', '#7ee08a', 'potion'], ['Themes', '#ff8cc6', 'palette'], ['Settings', dim, 'gear']]];
+  tiles.forEach((row, r) => row.forEach(([name, edge, icon], c) => {
     const x = 12 + c * 81, y = 234 + r * 56, cx = x + 37, forge = r === 0 && c === 1;
     g.save();
     if (forge && pressed > 0) { g.translate(cx, y + 25); g.scale(1 - 0.06 * pressed, 1 - 0.06 * pressed); g.translate(-cx, -y - 25); }
@@ -517,8 +532,7 @@ function forgeHome(s, scroll, lit, pressed) {
       rrect(g, x, y, 74, 50, 6); g.strokeStyle = ui.foil; g.lineWidth = 2.5; g.stroke(); g.restore();
     }
     panel(s, x, y, 74, 50, edge, ui.card2);
-    g.beginPath(); g.arc(cx, y + 19, 10, 0, Math.PI * 2); g.strokeStyle = edge; g.lineWidth = 1.2; g.stroke();
-    if (forge) s.put(orb(3), cx, y + 19, 0.38);
+    Icons.paint(g, icon, cx, y + 19, 22, { colors: { ...Icons.colors(ui), line: edge === dim ? ui.foil : tint(edge) } });
     words(s, name, cx, y + 41, 8, ui.text);
     g.restore();
   }));
@@ -693,8 +707,8 @@ const SCENES = {
 
   streak: { len: 5.2, still: 3.3, draw(s, t) {
     const lit = [0.4, 1.4, 2.4], off = t >= 4.6;
-    lit.forEach((at, i) => s.flame(100 + i * 30, 30, 1.2 * (t >= at && !off ? 1 + 0.25 * Math.sin(Math.min(1, (t - at) / 0.3) * Math.PI) : 1), t >= at && !off));
     const n = off ? 0 : lit.filter(at => t >= at).length;
+    lit.forEach((at, i) => s.flame(100 + i * 30, 30, 1.2 * (t >= at && !off ? 1 + 0.25 * Math.sin(Math.min(1, (t - at) / 0.3) * Math.PI) : 1), t >= at && !off, i, n === 3));
     if (n) s.label(`Lucky Streak ×${n}`, 130, 60, s.theme.ui.foil, 14);
     const m = (0.25 * smooth(span(t, 0.6, 1.0)) + 0.25 * smooth(span(t, 1.6, 2.0)) + 0.49 * smooth(span(t, 2.6, 3.0))) * (1 - smooth(span(t, 4.4, 5.0)));
     s.launcher(m);
