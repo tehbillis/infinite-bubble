@@ -106,7 +106,7 @@ Opening `index.html` directly also works.
 
 ## <img src=".github/media/icons/phone.svg" height="26" alt=""> Install it on your phone
 
-Infinite Bubble is a Progressive Web App (PWA), so you can install it from https://infinitebubble.williamgreen.dev/ or https://tehbillis.github.io/infinite-bubble/ and it opens full screen like a normal app, even offline. Both are the same game and race together on one server. Each keeps its own players and progress on the phone, though, as every web address has its own storage.
+Infinite Bubble is a Progressive Web App (PWA), so you can install it from https://infinitebubble.williamgreen.dev/ or https://tehbillis.github.io/infinite-bubble/ and it opens full screen like a normal app, even offline. Both are the same game and race together on one server. Each keeps its own players and progress on the phone, though, as every web address has its own storage: to move a player from one to the other, export and import them (see *Players* below).
 
 - **Android (Chrome):** tap <img src=".github/media/icons/gear.svg" height="20" alt=""> Settings → <img src=".github/media/icons/phone.svg" height="20" alt=""> Install app, or use the browser menu → *Install app*.
 - **iPhone / iPad (Safari):** tap Share → *Add to Home Screen*. Settings → <img src=".github/media/icons/phone.svg" height="20" alt=""> Install app shows the same steps.
@@ -194,6 +194,8 @@ Installed copies update themselves: when a new version is live, a "New version r
   For the race, only names, signs and race numbers are sent: no email or password. Each player gets a random key stored on the phone. If the server isn't set up or can't be reached, nothing about the race shows and the game plays as before; numbers are kept on the phone and sent when it's back.
 - **Players.** Like Memory Snap 2: pick who's playing, or create a player with a name and a zodiac sign. Progress is saved in the browser (`localStorage`).
 
+  To take a player to another phone or browser, Settings → <img src=".github/media/icons/phone.svg" height="20" alt=""> Export gives a code to copy (`IBP1.…`, about 1,500 characters around level 60) or a file to save; on the other one, **Import a player** (on the player picker, the new-player form or in Settings) takes either, shows who it is, and asks before replacing a player who is already there. It's a copy: the player stays where they were too. A Star Race place can't travel, so a racer leaves the race before exporting and joins again on the new device. Each device keeps its own anonymous tuning id and its own play-data switch.
+
 ## <img src=".github/media/icons/flag.svg" height="26" alt=""> The Star Race server
 
 The race runs on PHP 7.4+ and MySQL/MariaDB, so ordinary shared hosting (cPanel) works:
@@ -224,7 +226,7 @@ To balance and fix the game, phones also send how it really plays (`js/tuning.js
 
   A lost level that's continued updates its record rather than adding one.
 - **Stardust:** each day's total earned from each source (wins, first wins, sky bonuses, chests, festivals, the Grimoire, Moon Tasks, fortunes) and spent on each thing (lives, continues, each powerup in the shop or mid-level).
-- **Feature use:** how often each day a player opens the game, visits each screen, starts each kind of level, uses each powerup, changes theme, draws a fortune, claims a Moon Task, opens the Grimoire or Settings, reads How to Play, or runs out of lives.
+- **Feature use:** how often each day a player opens the game, visits each screen, starts each kind of level, uses each powerup, changes theme, draws a fortune, claims a Moon Task, opens the Grimoire or Settings, reads How to Play, exports or imports a player, or runs out of lives.
 - **Where:** which published address a player opens the game from, counted with feature use as `site:github_pages` or `site:williamgreen_dev`.
 - **Progress:** each player's furthest level, stars, stardust and powerups held, the device (e.g. `Android · Chrome 131 · phone`), and whether they play from the installed app.
 - **Errors:** script errors with where they happened (file, line, screen, release, device), one row per error a day with a count. Kept 180 days.
@@ -320,6 +322,7 @@ The upload keeps a record of what it sent (`.ftp-deploy-sync-state.json`, refuse
 | `js/grimoire.js` | Grimoire sigils, their tiers and goals |
 | `js/race.js` | The Star Race: weeks, the Weekly Sky, counting, and talking to the race server |
 | `js/tuning.js` | Tuning data: attempts at levels, stardust, feature use, progress and errors, sent anonymously |
+| `js/transfer.js` | Moving a player to another phone or browser: codes and files out, and checked on the way back in |
 | `js/audio.js` | Synthesised sound effects and music (Web Audio, no files) |
 | `js/content.js` | Horoscopes, tarot fortunes and Moon Tasks |
 | `js/lessons.js` | What is introduced when, and the looping pictures that show it (drawn with js/game.js's own orb code) |

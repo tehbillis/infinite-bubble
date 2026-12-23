@@ -374,6 +374,12 @@ function renderPlayers() {
     el('span', { class: 'player-new-plus', text: '+' }),
     el('span', { class: 'player-name', text: 'New player' }),
   ]));
+  // Played before on another phone or browser: bring that player here (js/transfer.js).
+  grid.append(el('button', { type: 'button', class: 'player-new player-import', onclick: () => { Sound.click(); importPlayer(); } }, [
+    el('span', { class: 'player-new-plus', text: '📲' }),
+    el('span', { class: 'player-name', text: 'Import a player' }),
+    el('span', { class: 'player-meta', text: 'from another device' }),
+  ]));
 }
 
 function confirmDelete(p) {
@@ -432,6 +438,7 @@ $('newPlayerForm').addEventListener('submit', e => {
   $('playerName').focus();
 });
 $('cancelNewPlayer').addEventListener('click', goToPlayers);
+$('importInstead').addEventListener('click', () => { Sound.click(); importPlayer(); });
 
 function welcomeModal(p) {
   const sign = findSign(p.sign);
@@ -2150,6 +2157,11 @@ function openSettings() {
         ]),
       ]),
       el('p', { class: 'panel-hint', text: 'Helps balance and fix the game: how levels go, stardust earned and spent, what gets used, and errors. No names, except a Star Race name while you race. For everyone on this phone.' }),
+      el('div', { class: 'button-row transfer-buttons' }, [
+        el('button', { type: 'button', class: 'btn btn-small btn-ghost', onclick: () => { Sound.click(); exportPlayer(p); } }, '📲 Export'),
+        el('button', { type: 'button', class: 'btn btn-small btn-ghost', onclick: () => { Sound.click(); importPlayer(); } }, 'Import'),
+      ]),
+      el('p', { class: 'panel-hint', text: `Take ${p.name} to another phone or browser, or bring a player here from one.` }),
       el('div', { class: 'result-lines', style: { marginTop: '16px' } }, [
         el('div', { class: 'result-line' }, ['Levels won', el('b', { text: U.fmtNum(s.wins) })]),
         el('div', { class: 'result-line' }, ['Orbs popped', el('b', { text: U.fmtNum(s.popped + s.dropped) })]),
@@ -2164,6 +2176,235 @@ function openSettings() {
       { label: 'Done', primary: true },
     ].filter(Boolean),
   });
+}
+
+// ---------- Moving a player (js/transfer.js) ----------
+// Export, from Settings: the player as a code to copy or a file to save.
+// A racer leaves the Star Race first. Their place can't travel (its key
+// belongs to this device), and leaving is the only way the old place comes
+// off the boards; on the new device they join again.
+function exportPlayer(p) {
+  Tuning.use(p, 'export');
+  if (Race.joined(p)) raceExportWarning(p);
+  else showExport(p);
+}
+
+// What leaving the race costs, as far as this phone knows: the groups this
+// player made (deleted for everyone in them), and a Together reward waiting.
+function raceLeaveCosts(p) {
+  const groups = Race.cached(p, 'groups');
+  const mine = (groups || []).filter(g => g.owner).map(g => `“${g.name}”`);
+  const one = mine.length === 1;
+  let made = null; // known to have made none: nothing to say
+  if (!groups) made = 'Groups you made are deleted for everyone in them, with their boards, Together goals and invites.';
+  else if (mine.length) made = `${mine.join(', ')} ${one ? 'is' : 'are'} deleted for everyone in ${one ? 'it, with its board, Together goal and invite' : 'them, with their boards, Together goals and invites'}.`;
+  return [
+    'You come off every board, with this week’s stars and scores.',
+    'You leave your groups, and your familiars stop counting towards their Together goals.',
+    made,
+    groups && Race.chestReady(p, groups) ? 'A Together reward is waiting for you: claim it on the race screen first, or it’s lost.' : null,
+  ].filter(Boolean);
+}
+
+function raceExportWarning(p) {
+  // A copy of the game with no race server (Race.api() is '') can't take
+  // the place off the boards: it can only leave it behind.
+  if (!Race.api()) {
+    openModal({
+      title: '🏁 A race place stays behind',
+      body: el('div', { class: 'transfer' }, [
+        el('p', { text: `${p.name} has a Star Race place, but this copy of the game can’t reach the race to take it off the boards. The export leaves it behind.` }),
+        el('p', { class: 'panel-hint', text: 'To take it off, leave the race where you joined it. Once imported, join the race again on the new device or browser.' }),
+      ]),
+      actions: [{ label: 'Not now' }, { label: 'Export without it', primary: true, onClick: () => showExport(p) }],
+    });
+    return;
+  }
+  openModal({
+    title: '🏁 Leave the Star Race first',
+    body: el('div', { class: 'transfer' }, [
+      el('p', { text: `${p.name} is in the Star Race. A race place can’t travel in an export, so leave the race here before you export.` }),
+      el('ul', { class: 'race-join-list' }, raceLeaveCosts(p).map(t => el('li', { text: t }))),
+      el('p', { text: 'Your game itself comes with you: levels, stars, stardust and powerups. Once it’s imported, join the race again on the new device or browser.' }),
+    ]),
+    actions: [{ label: 'Not now' }, { label: 'Leave the race and export', primary: true, onClick: () => confirmLeaveForExport(p) }],
+  });
+}
+
+function confirmLeaveForExport(p) {
+  openModal({
+    title: 'Leave the Star Race now?',
+    body: 'This can’t be undone. You come off the boards and out of your groups, and groups you made are deleted. Then your export is ready.',
+    actions: [{ label: 'Stay' }, { label: 'Leave and export', primary: true, onClick: () => leaveThenExport(p) }],
+  });
+}
+
+// Export only once the race has let them go: if it can't be reached, they
+// are still on its boards, and nothing is exported.
+async function leaveThenExport(p) {
+  openModal({ title: 'Leaving the Star Race…', body: 'One moment.', dismissable: false });
+  try {
+    await Race.leave(p);
+  } catch (e) {
+    // A server that no longer knows them has forgotten them here too
+    // (Race.call): they are off the boards already, so the export goes on.
+    if (Race.joined(p)) {
+      openModal({
+        title: 'Still in the Star Race',
+        body: e.code === 'offline' ? `${RACE_ERRORS.offline} You’re still in it, so nothing was exported. Try again when you’re online.` : `${raceError(e)} Nothing was exported.`,
+        actions: [{ label: 'Not now' }, { label: 'Try again', primary: true, onClick: () => leaveThenExport(p) }],
+      });
+      return;
+    }
+  }
+  if (App.screen === 'homeScreen') renderRaceCard();
+  toast('You left the Star Race.');
+  showExport(p);
+}
+
+async function showExport(p) {
+  let code;
+  try { code = await Transfer.code(p); } catch { toast('Something went wrong. Try again in a moment.'); return; }
+  const box = el('textarea', { class: 'text-input transfer-code', readonly: true, rows: 4, spellcheck: 'false', 'aria-label': `${p.name}’s code`, onfocus: e => e.target.select() });
+  box.value = code;
+  openModal({
+    title: `📲 Export ${p.name}`,
+    body: el('div', { class: 'transfer' }, [
+      el('p', { text: 'Copy this code, or save it as a file. Then, on the other phone or browser, choose Import a player.' }),
+      box,
+      el('div', { class: 'button-row' }, [
+        el('button', { type: 'button', class: 'btn btn-small btn-primary transfer-copy', onclick: () => copyCode(box) }, 'Copy code'),
+        el('button', { type: 'button', class: 'btn btn-small btn-ghost transfer-save', onclick: () => saveExportFile(p) }, 'Save as a file'),
+      ]),
+      el('p', { class: 'panel-hint', text: `It’s a copy: ${p.name} stays here too.` }),
+    ]),
+    actions: [{ label: 'Done' }],
+  });
+}
+
+async function copyCode(box) {
+  Sound.click();
+  try {
+    await navigator.clipboard.writeText(box.value);
+    toast('Copied! Paste it on the other device.');
+  } catch {
+    // No clipboard here (or it said no): select the code to copy by hand.
+    box.focus();
+    box.setSelectionRange(0, box.value.length);
+    toast('The code is selected: copy it from there.');
+  }
+}
+
+// A download from a Blob: the installed Android app saves it to Downloads.
+function saveExportFile(p) {
+  Sound.click();
+  const { name, text } = Transfer.file(p);
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const a = el('a', { href: url, download: name, hidden: true });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000); // the download may read it after the click returns
+  toast(`Saved ${name}`);
+}
+
+// Import: from where players are picked or made, and from Settings. A code
+// pasted (or typed), or the file chosen; then a look at the player first.
+function importPlayer() {
+  const box = el('textarea', { class: 'text-input transfer-code', rows: 4, spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off', placeholder: 'IBP1.d.…', 'aria-label': 'Player code' });
+  const error = el('p', { class: 'form-error', role: 'alert' });
+  const go = async text => {
+    error.textContent = '';
+    let got;
+    try { got = await Transfer.read(text); } catch (e) { error.textContent = e instanceof TransferError ? e.message : 'Something went wrong. Try again in a moment.'; return; }
+    previewImport(got);
+  };
+  const file = el('input', {
+    type: 'file', accept: '.json,application/json,.txt,text/plain', hidden: true,
+    onchange: async () => {
+      const f = file.files[0];
+      file.value = '';
+      if (!f) return;
+      if (f.size > TRANSFER.MAX_TEXT) { error.textContent = TRANSFER.ERRORS.not_ours; return; }
+      go(await f.text());
+    },
+  });
+  // The browser may ask before it lets the game read the clipboard: a no means a long press instead.
+  const paste = async () => {
+    Sound.click();
+    try { box.value = await navigator.clipboard.readText(); } catch { error.textContent = 'Long-press the box and choose Paste.'; return; }
+    go(box.value);
+  };
+  openModal({
+    title: '📲 Import a player',
+    body: el('div', { class: 'transfer' }, [
+      el('p', { text: 'Paste the code from Export on the other phone or browser, or choose the file you saved there.' }),
+      box,
+      el('div', { class: 'button-row' }, [
+        navigator.clipboard?.readText ? el('button', { type: 'button', class: 'btn btn-small btn-ghost transfer-paste', onclick: paste }, 'Paste') : null,
+        el('button', { type: 'button', class: 'btn btn-small btn-ghost transfer-file', onclick: () => { Sound.click(); file.click(); } }, 'Choose a file'),
+      ]),
+      file,
+      error,
+    ]),
+    actions: [{ label: 'Cancel' }, { label: 'Import ✦', primary: true, keepOpen: true, onClick: () => go(box.value) }],
+  });
+}
+
+// got: Transfer.read's answer. Nothing is on this device until it's confirmed.
+function previewImport({ player: p, saved }) {
+  const here = Transfer.clash(p);
+  const twin = !here && Store.findPlayer(p.name); // another player who shares the name
+  const line = (label, value) => el('div', { class: 'result-line' }, [label, el('b', { text: value })]);
+  openModal({
+    title: `Import ${p.name}?`,
+    body: el('div', { class: 'transfer' }, [
+      el('div', { class: 'transfer-who' }, [avatarEl(p.sign), el('div', {}, [el('b', { plain: p.name }), el('span', { class: 'transfer-sign', text: findSign(p.sign).name })])]),
+      el('div', { class: 'result-lines' }, [
+        line('Star Map', `Level ${p.unlocked}`),
+        line('Stars', `★ ${U.fmtNum(Store.totalStars(p))}`),
+        line('Stardust', `✨ ${U.fmtNum(p.stardust)}`),
+      ]),
+      saved ? el('p', { class: 'panel-hint', text: `Saved ${saved.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}.` }) : null,
+      twin ? el('p', { class: 'panel-hint', text: `There’s already a ${twin.name} here, at level ${twin.unlocked}. This one comes in beside them.` }) : null,
+    ]),
+    actions: [{ label: 'Cancel' }, { label: 'Import ✦', primary: true, onClick: () => (here ? importClash(p, here) : finishImport(Transfer.add(p))) }],
+  });
+}
+
+// The same player is here already: from this device before, or an earlier export.
+function importClash(p, here) {
+  const line = (label, x) => el('div', { class: 'result-line' }, [label, el('b', { text: `Level ${x.unlocked} · ★ ${U.fmtNum(Store.totalStars(x))}` })]);
+  const ahead = here.unlocked > p.unlocked || Store.totalStars(here) > Store.totalStars(p);
+  openModal({
+    title: `${here.name} is already here`,
+    body: el('div', { class: 'transfer' }, [
+      el('p', { text: `This device has ${here.name} too. Replace them with the import, or keep both?` }),
+      el('div', { class: 'result-lines' }, [line('Here now', here), line('Importing', p)]),
+      el('p', { class: 'transfer-warn', text: ahead ? 'Replacing overwrites the progress here, and the one here is further along!' : 'Replacing overwrites the progress here, for good.' }),
+      Race.joined(here) ? el('p', { class: 'panel-hint', text: 'Their Star Race place here stays with them.' }) : null,
+    ]),
+    // The safer choice is the one to hand when the one here has gone further.
+    actions: [
+      { label: 'Cancel', small: true },
+      { label: 'Keep both', primary: ahead, onClick: () => finishImport(Transfer.add(p, 'both')) },
+      { label: 'Replace', primary: !ahead, onClick: () => finishImport(Transfer.add(p, 'replace')) },
+    ],
+  });
+}
+
+function finishImport(p) {
+  Tuning.use(p, 'import');
+  selectPlayer(p);
+  openModal({
+    title: `Welcome back, ${p.name}`,
+    body: el('div', {}, [
+      el('p', { text: `Your stars made it across: level ${p.unlocked}, ★ ${U.fmtNum(Store.totalStars(p))} and ✨ ${U.fmtNum(p.stardust)}.` }),
+      !Race.api() ? null : el('p', { class: 'panel-hint', style: { marginTop: '10px' }, text: Race.joined(p) ? 'You’re still in the Star Race here.' : 'Join the Star Race again whenever you like, from its card on the home screen.' }),
+    ]),
+    actions: [{ label: 'Let’s play! ✦', primary: true }],
+  });
+  Sound.powerup();
 }
 
 // ---------- Update-ready message ----------
