@@ -234,6 +234,24 @@ h1, h2, h3, p { margin: 0; }
   position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 50%;
   background: var(--card); color: var(--muted); font-size: 1.1rem; line-height: 1;
 }
+.player-import .player-new-plus { font-size: 1.9rem; }
+.import-instead { margin-top: 18px; text-align: center; color: var(--muted); font-size: 0.92rem; line-height: 1.5; }
+.link-button { color: var(--foil); font-weight: 900; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Moving a player to another device (js/transfer.js): its windows. */
+.transfer { display: flex; flex-direction: column; gap: 10px; text-align: left; }
+.transfer .button-row, .transfer .result-lines { margin: 0; }
+.transfer .form-error { margin: 0; }
+.transfer-code {
+  font-family: ui-monospace, "Cascadia Mono", "Roboto Mono", monospace; font-size: 0.74rem; font-weight: 600; line-height: 1.35;
+  padding: 10px 12px; resize: none; word-break: break-all;
+}
+.transfer-who { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.transfer-who .avatar { --size: 48px; }
+.transfer-who b { display: block; font-size: 1.2rem; }
+.transfer-sign { color: var(--muted); font-size: 0.9rem; }
+.transfer-warn { color: var(--danger); font-weight: 800; }
+.transfer-buttons { margin-top: 14px; }
 
 /* A sign's avatar: an orb in its element's colour, the glyph printed in black. */
 .avatar {
