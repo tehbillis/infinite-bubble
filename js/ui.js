@@ -288,16 +288,43 @@ function grant(p, r, why) {
   if (r.lives) { Store.refreshLives(p); p.lives = Math.min(CONFIG.MAX_LIVES, p.lives + r.lives); Store.save(); }
 }
 
-// Open a full Astral Chest and pay it out. Returns the reward, or null.
+// Open a full Astral Chest and pay it out, there and then: the rewards are
+// the player's as the chest starts to open, so leaving partway through its
+// opening loses nothing. Returns the reward, or null when no chest is full
+// (Store.openChest pays each full chest once, so none opens twice).
 function openStarChest(p) {
   const nth = Store.openChest(p);
   if (!nth) return null;
   const reward = starChestReward(nth);
   grant(p, reward, 'star_chest');
+  return reward;
+}
+
+// A chest's lid flying open (AstralChest.open's onLid).
+function chestSound(big) {
   Sound.powerup();
   Sound.coin(2);
-  Haptics.buzz([20, 40, 60]);
-  return reward;
+  Haptics.buzz(big ? [30, 50, 30, 50, 90] : [20, 40, 60]);
+}
+
+// The rewards rise out of an opened chest: each chip starts small at the
+// chest's mouth and comes up to its place, one after another. Their places
+// are laid out already, hidden (.loot-wait). fast: they are just there.
+function lootRise(art, loot, fast = false) {
+  const chips = [...loot.querySelectorAll('.reward-chip')];
+  for (const c of chips) c.style.animation = 'none'; // measured where they end, not mid-entrance
+  loot.classList.remove('loot-wait');
+  if (fast || U.reducedMotion()) return;
+  const m = AstralChest.mouth(art);
+  const from = chips.map(c => { const r = c.getBoundingClientRect(); return [m.x - (r.left + r.width / 2), m.y - (r.top + r.height / 2)]; });
+  chips.forEach((c, i) => {
+    c.style.animation = '';
+    c.style.setProperty('--rx', `${from[i][0]}px`);
+    c.style.setProperty('--ry', `${from[i][1]}px`);
+    c.classList.add('ac-rise');
+    c.style.animationDelay = `${i * 0.12}s`;
+    settle(c);
+  });
 }
 
 const STREAK_TEXT = ['Win a level to start a streak', 'Next level: Cosmic Meter ¼ full', 'Next level: Cosmic Meter ½ full', 'Next level: Cosmic Charge almost ready'];
@@ -992,41 +1019,85 @@ function sigilModal(s, list = [s], { over = false, fresh, onChange } = {}) {
 function renderProgressRow() {
   const p = App.player;
   const tier = Store.streakTier(p);
-  const chest = Store.chest(p);
   const streakCard = el('div', { class: `prog-card streak${tier ? ' hot' : ''}` }, [
     el('p', { class: 'prog-title' }, ['Lucky Streak', flamesEl(tier)]),
     el('p', { class: 'prog-sub', text: tier >= 3 ? `×${p.winStreak} wins! ${STREAK_TEXT[3]}` : STREAK_TEXT[tier] }),
   ]);
-  const chestCard = el('div', { class: `prog-card chest${chest.ready ? ' ready' : ''}` }, [
-    el('p', { class: 'prog-title', text: 'Astral Chest' }),
-    el('div', { class: 'chest-home' }, [
-      AstralChest.node(chest.ready ? 'ready' : ''),
-      chest.ready
-        ? el('button', { type: 'button', class: 'btn btn-small btn-primary', onclick: homeChest }, 'Open! ✦')
-        : el('div', { class: 'chest-meter' }, [
-          el('div', { class: 'quest-bar' }, el('div', { class: 'quest-fill', style: { width: `${(chest.have / chest.goal) * 100}%` } })),
-          el('span', { class: 'prog-sub', text: `${chest.have}/${chest.goal} ★` }),
-        ]),
-    ]),
-  ]);
+  const chestCard = homeChestCard(p);
   // A streak only charges the Cosmic Meter: no streak before the meter opens.
   $('progressRow').replaceChildren(...(Store.opens(p, 'meter') ? [streakCard, chestCard] : [chestCard]));
 }
 
-function homeChest(e) {
-  const p = App.player;
-  const reward = openStarChest(p);
-  if (!reward) return;
-  flyRewards(e.currentTarget, 'dustPill', '✨', 10);
-  openModal({
-    title: reward.big ? 'Grand Astral Chest!' : 'Astral Chest',
-    body: el('div', {}, [
-      el('p', { class: 'chest-burst', 'aria-hidden': 'true', text: '🎁' }),
-      el('p', { text: reward.big ? 'Every third chest overflows. Look at all this:' : `${CONFIG.STAR_CHEST} stars gathered. The chest creaks open:` }),
-      rewardChips(reward),
-    ]),
-    actions: [{ label: 'Wonderful ✦', primary: true, onClick: renderHome }],
-    onClose: renderHome,
+// A full chest on the home screen (left full on the win screen, say) opens by
+// itself in its card once no window is in front of it, and pays out as it
+// starts to open. It waits HOME_CHEST_WAIT first, longer than home takes to
+// open a window of its own (a festival greeting, a lesson, the Grimoire's
+// awakening), so none of them covers it as it opens. Home is drawn again
+// often (a window closing, a Moon Task claimed), so a chest waiting or
+// opening keeps its card through that until its rewards have had their
+// moment (HOME_CHEST_HOLD); then the card shows the next chest filling. It
+// can't open twice: openStarChest pays only a full chest, and only the
+// card's own chest (homeChest) is opened.
+let homeChest = null; // { p, card, art, meter, opened, until }
+const HOME_CHEST_WAIT = 1600, HOME_CHEST_HOLD = 4000;
+
+function homeChestCard(p) {
+  const chest = Store.chest(p);
+  const s = homeChest;
+  if (s?.p === p && (s.opened ? performance.now() < s.until : chest.ready)) {
+    if (!s.opened) whenHomeFree(p, () => openHomeChest(s), HOME_CHEST_WAIT);
+    return s.card;
+  }
+  homeChest = null;
+  const art = AstralChest.node(chest.ready ? 'ready' : '');
+  const meter = el('div', { class: 'chest-meter' }, [
+    el('div', { class: 'quest-bar' }, el('div', { class: 'quest-fill', style: { width: `${(Math.min(chest.have, chest.goal) / chest.goal) * 100}%` } })),
+    el('span', { class: 'prog-sub', text: `${Math.min(chest.have, chest.goal)}/${chest.goal} ★` }),
+  ]);
+  const card = el('div', { class: `prog-card chest${chest.ready ? ' ready' : ''}` }, [
+    el('p', { class: 'prog-title', text: 'Astral Chest' }),
+    el('div', { class: 'chest-home' }, [el('span', { class: 'chest-stage' }, art), meter]),
+  ]);
+  if (chest.ready) {
+    const fresh = homeChest = { p, card, art, meter, opened: false, until: Infinity };
+    whenHomeFree(p, () => openHomeChest(fresh), HOME_CHEST_WAIT);
+  }
+  return card;
+}
+
+// A chest's rewards in short, for the home card: icons and numbers (a grand
+// one says so: its name won't fit the card's title), and the same in words
+// for a screen reader.
+function lootChips(r) {
+  const words = [], chips = r.big ? [el('span', { class: 'loot-grand', 'aria-hidden': 'true', text: '✦ Grand!' })] : [];
+  const add = (text, said) => { chips.push(el('span', { class: 'reward-chip mini', 'aria-hidden': 'true', text })); words.push(said); };
+  if (r.stardust) add(`✨${r.stardust}`, `${r.stardust} stardust`);
+  for (const [id, n] of Object.entries(r.powerups || {})) if (n) add(`${POWERUPS[id].icon}×${n}`, `${POWERUPS[id].name} ×${n}`);
+  if (r.lives) add(`💜${r.lives}`, `${r.lives} ${r.lives === 1 ? 'life' : 'lives'}`);
+  return [...chips, el('span', { class: 'sr-only', plain: `${r.big ? 'Grand Astral Chest' : 'Astral Chest'} opened: ${words.join(', ')}` })];
+}
+
+function openHomeChest(s) {
+  if (s !== homeChest || s.opened || !s.card.isConnected) return;
+  const reward = openStarChest(s.p);
+  if (!reward) { homeChest = null; renderProgressRow(); return; }
+  s.opened = true;
+  const loot = el('div', { class: 'chest-loot loot-wait', role: 'status' }, lootChips(reward));
+  s.meter.replaceWith(loot);
+  s.card.classList.add('opened');
+  AstralChest.open(s.art, { onLid: () => chestSound(reward.big) }).then(() => {
+    lootRise(s.art, loot);
+    updateResources();
+    if (!modalOpen()) {
+      flyRewards(s.art, 'dustPill', '✨', 8);
+      if (reward.lives) flyRewards(s.art, 'livesPill', '💜', 4);
+    }
+    s.until = performance.now() + HOME_CHEST_HOLD;
+    setTimeout(() => {
+      if (homeChest !== s) return;
+      homeChest = null;
+      if (App.screen === 'homeScreen' && App.player === s.p) renderProgressRow();
+    }, HOME_CHEST_HOLD);
   });
 }
 
@@ -1789,11 +1860,13 @@ function countUp(node, to, ms) {
 // count up; then each reward zooms in from a point in the middle of its place,
 // one at a time, a bar on it (row.play) filling before the next comes, and a
 // row's sound (row.shown) as it appears, scrolled into view if it comes in
-// below the fold. A tap on the window away from its
-// buttons shows the rest at once, as it does for a player who asks for less
-// motion. Under another window (a reward opened partway), it waits; closed, it
-// stops.
-const WIN_PACE = { turn: 450, flip: 560, zoom: 330, gap: 180, bar: 900 }; // bar: a reward bar's fill (.chest-row .quest-fill)
+// below the fold. A tap on the window away from its buttons shows the rest at
+// once (a row still playing finishes there and then: row.hurry), as it does
+// for a player who asks for less motion. Under another window (a reward
+// opened partway), it waits; closed, it stops.
+// bar: a reward bar's fill (.chest-row .quest-fill); wake: a full Astral
+// Chest's moment, waiting, before it opens.
+const WIN_PACE = { turn: 450, flip: 560, zoom: 330, gap: 180, bar: 900, wake: 450 };
 // onHurry: a tap asked for it all now (the stars and score too). onDone:
 // everything is in (at once, after such a tap).
 function playWin(box, start, cards, rewards, onHurry, onDone) {
@@ -1832,6 +1905,7 @@ function playWin(box, start, cards, rewards, onHurry, onDone) {
     if (fast || e.target.closest('button')) return;
     fast = true;
     onHurry?.();
+    for (const node of rewards) node.hurry?.();
     clearTimeout(timer);
     next();
   });
@@ -1849,46 +1923,86 @@ function teaser(next) {
   return null;
 }
 
-// The Astral Chest bar on the win screen: it fills with the stars just won, and
-// a full chest opens right there.
+// The Astral Chest bar on the win screen: it fills with the stars just won,
+// and a full chest opens by itself, there and then: it grows as it comes to
+// the middle of its row, opens, and its rewards rise out of it. They are paid
+// as it starts to open, so leaving early loses nothing; a player who leaves
+// before its turn finds it opening on the home screen instead.
 function winChestRow(p, before) {
   const chest = Store.chest(p);
   const pct = n => `${(Math.min(n, chest.goal) / chest.goal) * 100}%`;
   const fill = el('div', { class: 'quest-fill', style: { width: pct(before) } });
   const count = el('span', { class: 'chest-count', text: `${Math.min(before, chest.goal)}/${chest.goal} ★` });
   const art = AstralChest.node();
+  const stage = el('span', { class: 'chest-stage' }, art);
   const row = el('div', { class: 'chest-row' }, [
-    art,
+    stage,
     el('div', { class: 'chest-main' }, [el('p', { class: 'chest-title', text: 'Astral Chest' }), el('div', { class: 'quest-bar' }, fill)]),
     count,
   ]);
   if (chest.have === before && !chest.ready) return row;
-  // In its turn on the win screen (see playWin): the bar fills, then a full chest can be opened.
+  const timers = [];
+  let started = false, opened = false;
+  // In its turn on the win screen (see playWin): the bar fills, and a full
+  // chest wakes (WIN_PACE.wake) and opens.
   row.play = fast => {
+    started = true;
     fill.style.width = pct(chest.have);
     count.textContent = `${Math.min(chest.have, chest.goal)}/${chest.goal} ★`;
     if (!chest.ready) return WIN_PACE.bar;
-    if (fast) ready(); else setTimeout(ready, WIN_PACE.bar);
-    return fast ? 0 : WIN_PACE.bar + 300;
+    if (fast) { open(true); return 0; }
+    timers.push(setTimeout(wake, WIN_PACE.bar), setTimeout(() => open(false), WIN_PACE.bar + WIN_PACE.wake));
+    return WIN_PACE.bar + WIN_PACE.wake + AstralChest.at(art, '--ac-rise-at', 1200) + WIN_PACE.zoom;
   };
-  const ready = () => {
+  // A tap for everything now, in its turn: the chest is open at once, its rewards out.
+  row.hurry = () => {
+    if (!started || !chest.ready) return;
+    timers.forEach(clearTimeout);
+    if (opened) AstralChest.finish(art); else open(true);
+  };
+  const wake = () => {
     row.classList.add('ready');
     AstralChest.set(art, 'ready');
     Sound.chime(4);
-    count.replaceWith(el('button', {
-      type: 'button', class: 'btn btn-small btn-primary',
-      onclick: () => {
-        const reward = openStarChest(p);
-        if (!reward) return;
-        row.classList.remove('ready');
-        row.replaceChildren(el('div', { class: 'chest-opened' }, [
-          el('p', { class: 'chest-title', text: reward.big ? '🎁 Grand Astral Chest opened!' : '🎁 Astral Chest opened!' }),
-          rewardChips(reward),
-        ]));
-      },
-    }, 'Open! ✦'));
+  };
+  const open = fast => {
+    if (opened) return;
+    opened = true;
+    const reward = openStarChest(p);
+    if (!reward) { row.classList.remove('ready'); AstralChest.set(art, ''); return; } // opened already, elsewhere
+    const loot = rewardChips(reward);
+    const title = el('p', { class: 'chest-title', text: reward.big ? 'Grand Astral Chest opened!' : 'Astral Chest opened!' });
+    const prize = el('div', { class: 'chest-prize loot-wait' }, [title, loot]);
+    const from = stage.getBoundingClientRect();
+    row.classList.remove('ready');
+    row.classList.add('opened');
+    row.replaceChildren(stage, prize);
+    if (!fast) { glide(stage, from); bringIntoView(row); }
+    AstralChest.open(art, { fast, onLid: () => chestSound(reward.big) }).then(() => {
+      prize.classList.remove('loot-wait');
+      settle(title);
+      lootRise(art, loot, fast);
+    });
   };
   return row;
+}
+
+// Slide a node from where it was (a box read before the page changed) to
+// where it is now, growing or shrinking on the way.
+function glide(node, from, ms = 420) {
+  const to = node.getBoundingClientRect();
+  if (!to.width || !from.width || !node.animate || U.reducedMotion()) return;
+  node.animate([
+    { transformOrigin: '0 0', transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width})` },
+    { transformOrigin: '0 0', transform: 'none' },
+  ], { duration: ms, easing: 'cubic-bezier(.2, .9, .3, 1.1)' });
+}
+
+// Scroll the win screen so all of a node that has grown shows.
+function bringIntoView(node) {
+  const sc = $('modalScroll');
+  const over = node.getBoundingClientRect().bottom + 16 - sc.getBoundingClientRect().bottom;
+  if (over > 0) sc.scrollBy({ top: over, behavior: 'smooth' });
 }
 
 function loseModal(result) {
@@ -2733,26 +2847,31 @@ function togetherReward(steps) {
   return r;
 }
 
+// The Together rewards, claimed: paid at once and shown in a window. When
+// they hold an Astral Chest, it opens there by itself and the rewards rise
+// out of it.
 function claimTogether(p, g) {
   const steps = Race.claimTogether(p);
   if (!steps.length) return;
   const reward = togetherReward(steps);
   const grand = steps.some(s => s.grand);
   grant(p, reward, 'together_chest');
-  Sound.powerup();
-  Sound.coin(2);
-  Haptics.buzz(grand ? [30, 50, 30, 50, 90] : [20, 40, 60]);
   updateResources();
+  const art = steps.some(s => s.chest) ? AstralChest.node('ready') : null;
+  const loot = rewardChips(reward);
+  if (art) loot.classList.add('loot-wait'); else chestSound(grand);
   const freed = U.fmtNum(Race.together(g).freed);
   openModal({
     title: grand ? '👑 The grand reward!' : '🎁 Together rewards!',
     body: el('div', {}, [
-      el('p', { class: 'chest-burst', 'aria-hidden': 'true', text: grand ? '👑' : '🎁' }),
+      art ? el('div', { class: 'chest-burst' }, art) : el('p', { class: 'chest-burst', 'aria-hidden': 'true', text: grand ? '👑' : '🎁' }),
       el('p', { plain: grand ? `${g.name} freed ${freed} familiars between you and reached the grand goal. For everyone in it:` : `${g.name} has freed ${freed} familiars between you this week. Your share:` }),
-      rewardChips(reward),
+      loot,
     ]),
     actions: [{ label: 'Wonderful ✦', primary: true }],
   });
+  // Once the window is up: the chest opens.
+  if (art) setTimeout(() => AstralChest.open(art, { onLid: () => chestSound(grand) }).then(() => lootRise(art, loot)), 400);
   if (App.screen === 'raceScreen') renderRace();
 }
 
