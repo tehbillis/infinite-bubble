@@ -24,9 +24,9 @@ Built mobile-first for phones, and it plays just as well on tablets and desktops
 ## <img src=".github/media/icons/spark.svg" height="26" alt=""> Highlights
 
 - <img src=".github/media/icons/stars.svg" height="20" alt=""> **Endless campaign.** Every ten levels is a zodiac constellation ending in a *Full Moon* boss, and after Pisces the wheel turns again, so the levels never run out.
-- <img src=".github/media/icons/crystal.svg" height="20" alt=""> **Eleven kinds of obstacle**: crystal shells, thorns, veils, shifting colours, hourglasses, hexes, cauldrons, lunar mirrors, spreading nightshade, wandering orbs and eclipses that darken the sky.
+- <img src=".github/media/icons/shell.svg" height="20" alt=""> **Eleven kinds of obstacle**: crystal shells, thorns, veils, shifting colours, hourglasses, hexes, cauldrons, lunar mirrors, spreading nightshade, wandering orbs and eclipses that darken the sky.
 - <img src=".github/media/icons/hand.svg" height="20" alt=""> **A gentle pace.** Something new arrives every few levels, each with its own little animated lesson.
-- <img src=".github/media/icons/trophy.svg" height="20" alt=""> **The Star Race.** Weekly races with friends and everyone else: stars won, a shared Weekly Sky, and a goal your group reaches together.
+- <img src=".github/media/icons/flag.svg" height="20" alt=""> **The Star Race.** Weekly races with friends and everyone else: stars won, a shared Weekly Sky, and a goal your group reaches together.
 - <img src=".github/media/icons/moon.svg" height="20" alt=""> **The real sky counts.** Tonight's moon phase shines in the background, full moons pay bonus stardust, and the eight festivals of the Wheel of the Year bring their own themes.
 - <img src=".github/media/icons/book.svg" height="20" alt=""> **Long-term goals.** Sixteen sigils in the Grimoire, a Lucky Streak, Astral Chests, daily Moon Tasks and a tarot card a day.
 - <img src=".github/media/icons/ball.svg" height="20" alt=""> **Star Forge.** Build random skies at four difficulties and share them with a five-letter cosmic code.
@@ -70,20 +70,20 @@ Tombstones and special orbs arrive one constellation at a time, each with a less
 
 <table>
   <tr>
-    <td align="center" width="25%"><img src=".github/media/lessons/stones.avif" width="200" alt="Lesson: a tombstone, a runestone carved with the deck's own mark, drops when the orbs holding it up pop"><br><sub>Tombstones</sub></td>
-    <td align="center" width="25%"><img src=".github/media/lessons/crystal.avif" width="200" alt="Lesson: casts land beside a crystal orb, the first knocking off its frosted frame and the second shattering the cut hexagon inside"><br><sub><img src=".github/media/icons/crystal.svg" height="18" alt=""> Crystal shells</sub></td>
-    <td align="center" width="25%"><img src=".github/media/lessons/locks.avif" width="200" alt="Lesson: a pop beside a thorn-locked orb breaks its bramble wreath"><br><sub><img src=".github/media/icons/thorns.svg" height="18" alt=""> Thorns</sub></td>
-    <td align="center" width="25%"><img src=".github/media/lessons/veil.avif" width="200" alt="Lesson: a pop beside a veiled orb clears its coloured smoke and shows its true colour"><br><sub><img src=".github/media/icons/fog.svg" height="18" alt=""> Veiled orbs</sub></td>
+    <td align="center" width="25%"><img src=".github/media/lessons/stones.avif" width="200" alt="Lesson: a tombstone, a runestone carved with the deck's own mark, drops when the orbs holding it up pop"><br><sub><img src=".github/media/icons/runestone.svg" height="18" alt=""> Tombstones</sub></td>
+    <td align="center" width="25%"><img src=".github/media/lessons/crystal.avif" width="200" alt="Lesson: casts land beside a crystal orb, the first knocking off its frosted frame and the second shattering the cut hexagon inside"><br><sub><img src=".github/media/icons/shell.svg" height="18" alt=""> Crystal shells</sub></td>
+    <td align="center" width="25%"><img src=".github/media/lessons/locks.avif" width="200" alt="Lesson: a pop beside a thorn-locked orb breaks its bramble wreath"><br><sub><img src=".github/media/icons/wreath.svg" height="18" alt=""> Thorns</sub></td>
+    <td align="center" width="25%"><img src=".github/media/lessons/veil.avif" width="200" alt="Lesson: a pop beside a veiled orb clears its coloured smoke and shows its true colour"><br><sub><img src=".github/media/icons/veil.svg" height="18" alt=""> Veiled orbs</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src=".github/media/lessons/shift.avif" width="200" alt="Lesson: a shifting orb turns to the colour waiting in its little bubble after each cast, until a cast of that colour pops it"><br><sub><img src=".github/media/icons/prism.svg" height="18" alt=""> Shifting orbs</sub></td>
+    <td align="center"><img src=".github/media/lessons/shift.avif" width="200" alt="Lesson: a shifting orb turns to the colour waiting in its little bubble after each cast, until a cast of that colour pops it"><br><sub><img src=".github/media/icons/shift.svg" height="18" alt=""> Shifting orbs</sub></td>
     <td align="center"><img src=".github/media/lessons/timer.avif" width="200" alt="Lesson: stone blight spreads over an hourglass orb with each cast until a pop frees it for three more casts"><br><sub><img src=".github/media/icons/hourglass.svg" height="18" alt=""> Hourglass orbs</sub></td>
-    <td align="center"><img src=".github/media/lessons/hex.avif" width="200" alt="Lesson: a hex orb watches the launcher, and landing beside it without a pop curses the next orb"><br><sub><img src=".github/media/icons/eye.svg" height="18" alt=""> Hex orbs</sub></td>
-    <td align="center"><img src=".github/media/lessons/cauldron.avif" width="200" alt="Lesson: three orbs popped beside an iron cauldron fill it until it boils over into a free Prism Orb"><br><sub><img src=".github/media/icons/potion.svg" height="18" alt=""> Cauldrons</sub></td>
+    <td align="center"><img src=".github/media/lessons/hex.avif" width="200" alt="Lesson: a hex orb watches the launcher, and landing beside it without a pop curses the next orb"><br><sub><img src=".github/media/icons/hex.svg" height="18" alt=""> Hex orbs</sub></td>
+    <td align="center"><img src=".github/media/lessons/cauldron.avif" width="200" alt="Lesson: three orbs popped beside an iron cauldron fill it until it boils over into a free Prism Orb"><br><sub><img src=".github/media/icons/cauldron.svg" height="18" alt=""> Cauldrons</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src=".github/media/lessons/mirror.avif" width="200" alt="Lesson: a cast glances off a framed lunar mirror"><br><sub><img src=".github/media/icons/mirror.svg" height="18" alt=""> Lunar mirrors</sub></td>
-    <td align="center"><img src=".github/media/lessons/shade.avif" width="200" alt="Lesson: nightshade, a violet tarot seal, spreads into a neighbouring orb, then withers when orbs pop beside it"><br><sub><img src=".github/media/icons/mushroom.svg" height="18" alt=""> Nightshade</sub></td>
+    <td align="center"><img src=".github/media/lessons/mirror.avif" width="200" alt="Lesson: a cast glances off a framed lunar mirror"><br><sub><img src=".github/media/icons/lunar.svg" height="18" alt=""> Lunar mirrors</sub></td>
+    <td align="center"><img src=".github/media/lessons/shade.avif" width="200" alt="Lesson: nightshade, a violet tarot seal, spreads into a neighbouring orb, then withers when orbs pop beside it"><br><sub><img src=".github/media/icons/shade.svg" height="18" alt=""> Nightshade</sub></td>
     <td align="center"><img src=".github/media/lessons/wander.avif" width="200" alt="Lesson: an orb with a tiny moon in orbit hops to new spots"><br><sub><img src=".github/media/icons/orbit.svg" height="18" alt=""> Wandering orbs</sub></td>
     <td align="center"><img src=".github/media/lessons/eclipse.avif" width="200" alt="Lesson: the sky goes dark until a pop frees the glowing sun orb and the light returns"><br><sub><img src=".github/media/icons/eclipse.svg" height="18" alt=""> Eclipse</sub></td>
   </tr>
@@ -127,11 +127,11 @@ Installed copies update themselves: when a new version is live, a "New version r
   | 14 | Familiars to free (a lesson sky before the level) |
   | 16 | The Star Forge and the Weekly Sky, open from the start: once level 15 is won, a lesson on the home screen shows the way there (scroll down, tap the Star Forge, cast the sky) |
   | 17 | <img src=".github/media/icons/comet.svg" height="20" alt=""> Comet |
-  | 21 | The Cosmic Meter, and the Lucky Streak that charges it |
-  | 27 | Tombstones |
+  | 21 | The Cosmic Meter, and the <img src=".github/media/icons/streak.svg" height="20" alt=""> Lucky Streak that charges it |
+  | 27 | <img src=".github/media/icons/runestone.svg" height="20" alt=""> Tombstones |
   | 31 | <img src=".github/media/icons/prism.svg" height="20" alt=""> Prism Orb |
   | 34 | Tall skies |
-  | 41 | <img src=".github/media/icons/crystal.svg" height="20" alt=""> Crystal orbs, the first special orb (one more with each constellation, below) |
+  | 41 | <img src=".github/media/icons/shell.svg" height="20" alt=""> Crystal orbs, the first special orb (one more with each constellation, below) |
   | 47 | <img src=".github/media/icons/ball.svg" height="20" alt=""> Crystal Ball |
   | 58 | The sky descends |
   | 64 | Festivals and their themes (a welcome on the home screen) |
@@ -146,15 +146,15 @@ Installed copies update themselves: when a new version is live, a "New version r
 
   | From | Obstacle | How it works |
   | --- | --- | --- |
-  | 41 | <img src=".github/media/icons/crystal.svg" height="20" alt=""> Crystal | An icy shell stops the orb matching. Land a cast beside it to crack it (some take two hits). |
-  | 51 | <img src=".github/media/icons/thorns.svg" height="20" alt=""> Thorns | Can't match until a pop right beside it breaks the thorns. |
-  | 61 | <img src=".github/media/icons/fog.svg" height="20" alt=""> Veiled | Its colour is hidden until a pop beside it lifts the veil. |
-  | 71 | <img src=".github/media/icons/prism.svg" height="20" alt=""> Shifting | Changes to the next colour after every cast. |
+  | 41 | <img src=".github/media/icons/shell.svg" height="20" alt=""> Crystal | An icy shell stops the orb matching. Land a cast beside it to crack it (some take two hits). |
+  | 51 | <img src=".github/media/icons/wreath.svg" height="20" alt=""> Thorns | Can't match until a pop right beside it breaks the thorns. |
+  | 61 | <img src=".github/media/icons/veil.svg" height="20" alt=""> Veiled | Its colour is hidden until a pop beside it lifts the veil. |
+  | 71 | <img src=".github/media/icons/shift.svg" height="20" alt=""> Shifting | Changes to the next colour after every cast. |
   | 81 | <img src=".github/media/icons/hourglass.svg" height="20" alt=""> Hourglass | Pop or drop it within 8 casts for +3 casts, or it turns to stone. |
-  | 91 | <img src=".github/media/icons/eye.svg" height="20" alt=""> Hex | Land beside it without popping anything and your next orb changes colour. |
-  | 101 | <img src=".github/media/icons/potion.svg" height="20" alt=""> Cauldron | Each orb popped beside it adds to its brew; at three it boils over into a free Prism Orb. Dropped or blasted with brew in it, it tips over and gives the Prism anyway. |
-  | 111 | <img src=".github/media/icons/mirror.svg" height="20" alt=""> Lunar mirror | Shots glance off it. The aim guide shows the bounce. |
-  | 121 | <img src=".github/media/icons/mushroom.svg" height="20" alt=""> Nightshade | Spreads into a neighbouring orb after every cast; a pop right beside it withers just that nightshade. Walled in with nothing to take, it flowers, and if still walled in next cast it blooms, seeding nightshade in a random orb anywhere. |
+  | 91 | <img src=".github/media/icons/hex.svg" height="20" alt=""> Hex | Land beside it without popping anything and your next orb changes colour. |
+  | 101 | <img src=".github/media/icons/cauldron.svg" height="20" alt=""> Cauldron | Each orb popped beside it adds to its brew; at three it boils over into a free Prism Orb. Dropped or blasted with brew in it, it tips over and gives the Prism anyway. |
+  | 111 | <img src=".github/media/icons/lunar.svg" height="20" alt=""> Lunar mirror | Shots glance off it. The aim guide shows the bounce. |
+  | 121 | <img src=".github/media/icons/shade.svg" height="20" alt=""> Nightshade | Spreads into a neighbouring orb after every cast; a pop right beside it withers just that nightshade. Walled in with nothing to take, it flowers, and if still walled in next cast it blooms, seeding nightshade in a random orb anywhere. |
   | 131 | <img src=".github/media/icons/orbit.svg" height="20" alt=""> Wandering | Circled by a tiny moon. Flies up to 3 cells after every cast. Boxed in, it trades places with an orb; with no other move, it shakes orbs loose, which score nothing (walled in by tombstones and the like, it waits). |
   | 141 | <img src=".github/media/icons/eclipse.svg" height="20" alt=""> Eclipse | Every 7 casts the sky goes dark and the aim guide shrinks until you free the sun orb. |
 
@@ -187,7 +187,7 @@ Installed copies update themselves: when a new version is live, a "New version r
 - **The Star Race.** Weekly races against friends and everyone else, run from a small server (see *The Star Race server* below). Three races run each week, Monday to Sunday by the phone's date:
   - **Stars this week:** new Star Map stars won;
   - **The Weekly Sky:** one Mystic Star Forge level, the same for everyone, worked out from the week. Your best score counts;
-  - **Together:** each group shares a goal of familiars freed, 75 per member (at least two members' worth). Reaching it pays everyone an Astral Chest.
+  - **Together:** each group frees familiars toward one goal, 175 per member for a group of two (a group of one counts as two) and a little more per member for each member past two. Rewards come on the way: stardust at a tenth and a quarter of the goal, a powerup with it at 45%, an <img src=".github/media/icons/chest.svg" height="20" alt=""> Astral Chest at 70%, and at the goal three chests and 120 stardust. Past the goal each step pays 35 stardust, each a little longer than the last. The ladder lives in `RACE.TOGETHER_LADDER` (js/race.js).
 
   Players race in groups of friends (up to 30 each, joined by invite link or a 6-letter code) and on a global board, which also ranks how far along the Star Map everyone is. Groups get last week's winners crowned. Whoever makes a group can remove people (they can't rejoin with its invite), make a new invite code, delete the group, and choose whether members may share the invite. A player who leaves the Star Race, or is deleted, is removed from the server. Joining is opt-in for each player; the global board is optional too.
 
@@ -339,7 +339,9 @@ The upload keeps a record of what it sent (`.ftp-deploy-sync-state.json`, refuse
 | `tools/race-smoke.js` | End-to-end check of a Star Race server |
 | `tools/site.js` | Gathers the game's files to upload to its own address |
 | `tools/load.js` | Runs the logic files in Node, for the simulator and the tests |
-| `tools/demo.js` | Records this README's gameplay demo and lesson pictures, frame by frame (needs ffmpeg) |
+| `tools/demo.js` | Records this README's gameplay demo and lesson pictures frame by frame, and takes its screenshots (`--screens`; needs ffmpeg) |
+| `tools/readme-icons.js` | Writes this README's icons from the game's own art (js/icons.js) |
+| `tools/icons.js` | Renders the app's home-screen icons from `img/icon.svg` |
 | `tests/unit/` | Unit tests (`npm test`) |
 | `server/` | The Star Race server (PHP + MySQL) |
 | `tests/layout/` | Phone and desktop layout check in a real browser (`npm run test:layout`) |

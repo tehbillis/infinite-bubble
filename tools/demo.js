@@ -10,7 +10,11 @@
 //   node tools/demo.js --lessons aim    just these ones
 //   node tools/demo.js --still          the README's picture of a level, .github/media/play.webp
 //   options: --level 338 --seed 1 --aim 1.2 (radians, 1.57 straight up)
+//   node tools/demo.js --screens        the README's screenshots: home, map, grimoire,
+//                                       forge and race .webp, and themes.webp
+//   node tools/demo.js --screens home   just these ones
 //   --keep                              keep the frames, in the system's temp folder
+//   --frames DIR                        put them here instead (it is emptied first)
 //
 // Needs ffmpeg with libaom-av1 for the encoding.
 //
@@ -64,7 +68,7 @@ const CRF = Number(arg('crf', 24)); // AV1 quality: lower is better and bigger
 const DATE = arg('date', '2027-05-20');
 const DRY = process.argv.includes('--dry');
 const MEDIA = path.join(ROOT, '.github', 'media');
-const FRAMES = path.join(os.tmpdir(), 'infinite-bubble-demo');
+const FRAMES = path.resolve(arg('frames', path.join(os.tmpdir(), 'infinite-bubble-demo'))); // emptied first
 const FPS = 30;
 const STEPS = 2; // game updates per frame: 60 Hz
 const FADE = 0.3; // seconds of the fireworks fading into the empty sky
@@ -75,6 +79,11 @@ const LESSONS_ARG = process.argv.indexOf('--lessons');
 const LESSON_IDS = LESSONS_ARG < 0 ? null : process.argv.slice(LESSONS_ARG + 1).filter(a => /^[a-z]+$/.test(a));
 const LESSON_FADE = 0.4; // seconds of a lesson's end fading into its start
 const STILL = process.argv.includes('--still');
+const SCREENS_ARG = process.argv.indexOf('--screens');
+const SCREEN_IDS = SCREENS_ARG < 0 ? null : process.argv.slice(SCREENS_ARG + 1).filter(a => /^[a-z]+$/.test(a));
+// The screenshots' day: Yule's festival on its way, and a Monday's race week under way.
+const SCREENS_DATE = arg('date', '2026-12-08');
+const RACE_API = 'http://race.test/';
 
 // Installed before the game's scripts: the virtual clock and a seeded random.
 function virtualTime(seed) {
@@ -273,6 +282,120 @@ async function still(page) {
   console.log(`${path.relative(ROOT, out)}: level ${LEVEL}, ${(fs.statSync(out).size / 1e3).toFixed(0)} KB`);
 }
 
+// A stand-in Star Race server for the race screenshot: a group of two, its
+// board and its Together ladder part way up. No real server is asked.
+function raceStandIn(route) {
+  const body = JSON.parse(route.request().postData() || '{}');
+  const r = new URL(route.request().url()).searchParams.get('r');
+  const week = body.week || '2026-W50';
+  const racer = (id, name, sign, more) => ({ id, name, sign, level: 72, stars: 0, wins: 0, freed: 0, sky: 0, lastStars: 0, lastSky: 0, you: false, owner: false, ...more });
+  const me = racer(1, 'Willis', 'capricorn', { level: 72, stars: 21, wins: 9, freed: 64, sky: 18400, you: true, owner: true });
+  const rowan = racer(2, 'Rowan', 'aquarius', { level: 118, stars: 34, wins: 15, freed: 125, sky: 22150, lastStars: 41 });
+  const replies = {
+    ping: { week },
+    card: {},
+    tune: { saved: {} },
+    groups: { groups: [{ id: 5, name: 'Hollow Oak', owner: true, membersCanShare: true, code: 'K7Q2MX', members: [rowan, me] }] },
+    board: {
+      board: {
+        week,
+        stars: { top: [racer(9, 'Juniper', 'pisces', { value: 58 }), racer(2, 'Rowan', 'aquarius', { value: 34 }), racer(7, 'Ash', 'virgo', { value: 27 })].map((x, i) => ({ ...x, rank: i + 1 })), you: { value: 21, rank: 6 } },
+        sky: { top: [], you: { value: 18400, rank: 4 } },
+        level: { top: [], you: { value: 72, rank: 11 } },
+        totals: { racers: 24, stars: 412, wins: 196, freed: 1480, allTime: 31 },
+      },
+    },
+  };
+  return route.fulfill({
+    status: replies[r] ? 200 : 404,
+    contentType: 'application/json',
+    headers: { 'Access-Control-Allow-Origin': 'http://game.test' },
+    body: JSON.stringify(replies[r] ? { ok: true, ...replies[r] } : { ok: false, error: 'no_route' }),
+  });
+}
+
+// The README's screenshots, each a 540-wide WebP of the phone's screen, and
+// themes.webp: the top of one level in four decks, side by side.
+async function screens(page) {
+  const step = () => page.evaluate(() => window.__demo.step(1000 / 60));
+  const hold = async sec => { for (let i = Math.round(sec * 60); i > 0; i--) await step(); };
+  const webp = (png, out, width = 540) => {
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', png, '-vf', `scale=${width}:-1:flags=lanczos`, '-c:v', 'libwebp', '-quality', '88', out], { stdio: 'inherit' });
+    console.log(`${path.relative(ROOT, out)}: ${(fs.statSync(out).size / 1e3).toFixed(0)} KB`);
+  };
+  // A player well into the campaign: level 72 (Scorpio), a full Lucky Streak,
+  // an Astral Chest part full, a few sigils inscribed, in the race's group.
+  await page.evaluate(() => {
+    const p = Store.addPlayer('Willis', 'capricorn');
+    p.unlocked = 72;
+    for (let k = 1; k < 72; k++) p.levels[k] = { stars: k % 7 === 3 ? 2 : 3, score: 1000 };
+    p.chestBase = Store.totalStars(p) - 9;
+    p.winStreak = 3;
+    p.stardust = 240;
+    p.powerups = { comet: 2, bomb: 3, prism: 1, crystal: 2 };
+    Object.assign(p.stats, { spirits: 212, popped: 6240, dropped: 1830, wins: 71, goldens: 64, bestChain: 9, bestCombo: 5, bestDrop: 22, bestStreak: 6, moons: 2, bestDaily: 4, moonTasks: 5 });
+    Object.assign(p.settings, { sound: false, music: false, hints: false });
+    for (const l of LESSONS) p.tips[l.id] = true;
+    Grimoire.check(p);
+    const fest = Seasons.current();
+    if (fest) Store.festival(p, fest).greeted = true;
+    Object.assign(Race.ensure(p), { id: 1, key: 'a'.repeat(48), global: true });
+    Store.save();
+    selectPlayer(p);
+    Sprites.cache.clear(); // baked again with the webfonts in
+  });
+  await page.waitForFunction(() => Race.state !== 'checking', null, { polling: 50 });
+  await hold(0.5);
+  await page.evaluate(() => { while (modalOpen()) closeModal(); });
+  const want = id => !SCREEN_IDS.length || SCREEN_IDS.includes(id);
+  const shoot = async (id, open, settle = 1.2) => {
+    if (!want(id)) return;
+    await page.evaluate(open);
+    if (id === 'race') await page.waitForFunction(() => document.querySelector('#raceScreen .race-group, #raceScreen .race-together'), null, { polling: 50 });
+    await hold(settle);
+    await page.evaluate(() => { while (modalOpen()) closeModal(); });
+    const png = path.join(FRAMES, `${id}.png`);
+    await page.screenshot({ path: png });
+    webp(png, path.join(MEDIA, `${id}.webp`));
+  };
+  await shoot('home', () => { showScreen('homeScreen'); renderHome(); window.scrollTo(0, 0); }, 1.6);
+  await shoot('map', () => openMap());
+  await shoot('grimoire', () => openGrimoire());
+  await shoot('forge', () => openForge());
+  await shoot('race', () => openRace(), 1.5);
+  if (!want('themes')) return;
+  // Level 60, the Full Moon in Virgo, in four decks: the top of the screen,
+  // on the gameplay demo's day, with no festival on the orbs or in the bar.
+  await page.goto(`http://game.test/?date=${DATE}`);
+  await page.waitForFunction(() => typeof App !== 'undefined' && App.screen === 'playersScreen', null, { polling: 50 });
+  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(() => { selectPlayer(Store.findPlayer('Willis')); while (modalOpen()) closeModal(); });
+  await hold(0.5);
+  const parts = [];
+  for (const id of ['zodiac', 'haunted', 'tarot', 'bloodmoon']) {
+    await page.evaluate(id => {
+      const p = App.player;
+      if (!THEMES[id]) throw new Error(`no theme ${id}`);
+      p.theme = id;
+      Store.save();
+      applyPlayerSettings();
+      Sprites.cache.clear();
+      showScreen('homeScreen');
+      startCampaign(60);
+      closeModal();
+    }, id);
+    await page.evaluate(setUp);
+    await hold(2.2);
+    const png = path.join(FRAMES, `theme-${id}.png`);
+    await page.screenshot({ path: png, clip: { x: 0, y: 0, width: 390, height: 571 } });
+    parts.push(png);
+    await page.evaluate(() => { App.game.hooks.onEnd = () => {}; App.game.stop?.(); showScreen('homeScreen'); });
+  }
+  const out = path.join(MEDIA, 'themes.webp');
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...parts.flatMap(f => ['-i', f]), '-filter_complex', `${parts.map((_, i) => `[${i}:v]scale=360:527:flags=lanczos[s${i}]`).join(';')};${parts.map((_, i) => `[s${i}]`).join('')}hstack=inputs=${parts.length}`, '-c:v', 'libwebp', '-quality', '88', out], { stdio: 'inherit' });
+  console.log(`${path.relative(ROOT, out)}: ${(fs.statSync(out).size / 1e3).toFixed(0)} KB`);
+}
+
 // The lesson pictures: each lesson's window opened in turn, and its picture
 // recorded from LESSON_FADE seconds before the end of its loop for one loop
 // more. That first stretch is recorded twice, the scene at the same point
@@ -363,16 +486,19 @@ async function main() {
     await page.route('**/*', route => {
       const url = new URL(route.request().url());
       if (/^fonts\.(googleapis|gstatic)\.com$/.test(url.hostname)) return route.continue(); // the game's webfonts
+      if (url.hostname === 'race.test' && SCREEN_IDS) return raceStandIn(route);
       if (url.hostname !== 'game.test') return route.abort(); // no race, no tuning reports
       const file = path.join(ROOT, decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
       if (!fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
       return route.fulfill({ status: 200, body: fs.readFileSync(file), contentType: TYPES[path.extname(file)] || 'application/octet-stream' });
     });
     await page.addInitScript(virtualTime, SEED);
-    await page.goto(`http://game.test/?date=${DATE}`); // Seasons.now() reads the day from the address
+    if (SCREEN_IDS) await page.addInitScript(api => { window.IB_RACE_API = api; }, RACE_API);
+    await page.goto(`http://game.test/?date=${SCREEN_IDS ? SCREENS_DATE : DATE}`); // Seasons.now() reads the day from the address
     await page.waitForFunction(() => typeof App !== 'undefined' && App.screen === 'playersScreen', null, { polling: 50 });
     await page.evaluate(() => document.fonts.ready);
     if (STILL) await still(page);
+    else if (SCREEN_IDS) await screens(page);
     else if (LESSON_IDS) {
       const takes = await recordLessons(page);
       for (const take of takes) encode(take, path.join(MEDIA, 'lessons', `${take.id}.avif`));

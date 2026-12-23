@@ -2718,8 +2718,8 @@ function drawPreview(canvas, lvl, theme) {
 
 // ---------- Star Forge ----------
 const OBSTACLE_NAMES = {
-  crystal: '💎 Crystal', lock: '🌿 Thorns', veil: '🌫️ Veiled', shift: '🌈 Shifting', timer: '⏳ Hourglass',
-  hex: '🧿 Hex', cauldron: '🧪 Cauldron', mirror: '🪞 Mirrors', shade: '🍄 Nightshade', wander: '🪐 Wandering', eclipse: '🌑 Eclipse',
+  crystal: '💎 Crystal', lock: '🌿 Thorns', veil: '🌫️ Veiled', shift: `${Icons.mark('shift')} Shifting`, timer: '⏳ Hourglass',
+  hex: '🧿 Hex', cauldron: `${Icons.mark('cauldron')} Cauldron`, mirror: '🪞 Mirrors', shade: '🍄 Nightshade', wander: '🪐 Wandering', eclipse: '🌑 Eclipse',
 };
 // The Star Forge is open from the start (its lesson after level 15 shows the way).
 function openForge() {
@@ -2857,7 +2857,7 @@ function openFortune() {
       body: el('div', {}, [
         el('p', { text: 'The cards have spoken for today.' }),
         el('p', { class: 'result-score', text: U.fmtClock(midnight - now).replace(/^(\d+):/, (m, mins) => `${Math.floor(mins / 60)}h ${mins % 60}m `).replace(/ \d+$/, '') }),
-        el('p', { class: 'muted', text: `until your next reading · 🔥 ${p.daily.streak}-day streak` }),
+        el('p', { class: 'muted', text: `until your next reading · ${Icons.mark('streak')} ${p.daily.streak}-day streak` }),
       ]),
       actions: [{ label: 'OK', primary: true }],
     });
@@ -2892,7 +2892,7 @@ function openFortune() {
           el('p', { style: { fontFamily: 'var(--serif)', color: 'var(--accent)', fontSize: '1.15rem' }, text: card.name }),
           el('p', { class: 'muted', text: card.meaning }),
           rewardChips(reward),
-          el('p', { class: 'muted', style: { marginTop: '8px' }, text: `🔥 ${streak}-day streak${streak < 7 ? ' · come back tomorrow for more!' : ' · maximum magic!'}` }),
+          el('p', { class: 'muted', style: { marginTop: '8px' }, text: `${Icons.mark('streak')} ${streak}-day streak${streak < 7 ? ' · come back tomorrow for more!' : ' · maximum magic!'}` }),
         );
         $('modalActions').replaceChildren(el('button', { type: 'button', class: 'btn btn-primary', onclick: () => { closeModal(); renderHome(); } }, 'Wonderful ✦'));
       }, 750);
@@ -3117,7 +3117,7 @@ function raceTogether(p, g) {
   const claimed = Race.togetherClaimed(p);
   const chip = (step, k) => {
     const state = k < t.reached ? (k < claimed ? 'claimed' : 'ready') : 'locked';
-    const what = step.grand ? '👑' : step.chest ? '🎁' : step.powerups ? '🧪' : `${step.stardust}✨`;
+    const what = step.grand ? '👑' : step.chest ? Icons.mark('chest') : step.powerups ? '🧪' : `${step.stardust}✨`;
     return el('span', { class: `tg-step ${state}${step.grand ? ' grand' : ''}`, title: togetherText(step) }, [
       el('span', { class: 'tg-what', text: state === 'claimed' ? `✓` : what }),
       el('span', { class: 'tg-at', text: U.fmtNum(step.at) }),

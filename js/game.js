@@ -2127,9 +2127,8 @@ class Game {
       g.save();
       g.translate(t.x, t.y);
       g.scale(pop, pop);
-      g.strokeText(t.text, 0, 0);
       g.fillStyle = t.color;
-      g.fillText(t.text, 0, 0);
+      Icons.text(g, t.text, 0, 0, t.size, { colors: Icons.colors(this.theme.ui), stroke: true }); // '+3 ✨': the stardust icon
       g.restore();
     }
     g.globalAlpha = 1;
@@ -2489,10 +2488,10 @@ class Game {
     g.lineJoin = 'round';
     g.strokeStyle = 'rgba(15,0,35,0.9)';
     g.lineWidth = 7;
-    g.strokeText(b.text, 0, 4);
-    g.strokeText(b.text, 0, 0);
+    const colors = Icons.colors(this.theme.ui);
+    Icons.text(g, b.text, 0, 4, size, { colors, stroke: true, fill: false });
     g.fillStyle = b.color;
-    g.fillText(b.text, 0, 0);
+    Icons.text(g, b.text, 0, 0, size, { colors, stroke: true });
     g.restore();
   }
 }
