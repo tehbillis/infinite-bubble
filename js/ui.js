@@ -998,13 +998,16 @@ function renderProgressRow() {
     el('p', { class: 'prog-sub', text: tier >= 3 ? `×${p.winStreak} wins! ${STREAK_TEXT[3]}` : STREAK_TEXT[tier] }),
   ]);
   const chestCard = el('div', { class: `prog-card chest${chest.ready ? ' ready' : ''}` }, [
-    el('p', { class: 'prog-title' }, [el('span', { class: 'chest-icon', 'aria-hidden': 'true', text: '🎁' }), 'Astral Chest']),
-    chest.ready
-      ? el('button', { type: 'button', class: 'btn btn-small btn-primary', onclick: homeChest }, 'Open! ✦')
-      : el('div', { class: 'chest-meter' }, [
-        el('div', { class: 'quest-bar' }, el('div', { class: 'quest-fill', style: { width: `${(chest.have / chest.goal) * 100}%` } })),
-        el('span', { class: 'prog-sub', text: `${chest.have}/${chest.goal} ★` }),
-      ]),
+    el('p', { class: 'prog-title', text: 'Astral Chest' }),
+    el('div', { class: 'chest-home' }, [
+      AstralChest.node(chest.ready ? 'ready' : ''),
+      chest.ready
+        ? el('button', { type: 'button', class: 'btn btn-small btn-primary', onclick: homeChest }, 'Open! ✦')
+        : el('div', { class: 'chest-meter' }, [
+          el('div', { class: 'quest-bar' }, el('div', { class: 'quest-fill', style: { width: `${(chest.have / chest.goal) * 100}%` } })),
+          el('span', { class: 'prog-sub', text: `${chest.have}/${chest.goal} ★` }),
+        ]),
+    ]),
   ]);
   // A streak only charges the Cosmic Meter: no streak before the meter opens.
   $('progressRow').replaceChildren(...(Store.opens(p, 'meter') ? [streakCard, chestCard] : [chestCard]));
@@ -1853,8 +1856,9 @@ function winChestRow(p, before) {
   const pct = n => `${(Math.min(n, chest.goal) / chest.goal) * 100}%`;
   const fill = el('div', { class: 'quest-fill', style: { width: pct(before) } });
   const count = el('span', { class: 'chest-count', text: `${Math.min(before, chest.goal)}/${chest.goal} ★` });
+  const art = AstralChest.node();
   const row = el('div', { class: 'chest-row' }, [
-    el('span', { class: 'chest-icon', 'aria-hidden': 'true', text: '🎁' }),
+    art,
     el('div', { class: 'chest-main' }, [el('p', { class: 'chest-title', text: 'Astral Chest' }), el('div', { class: 'quest-bar' }, fill)]),
     count,
   ]);
@@ -1869,6 +1873,7 @@ function winChestRow(p, before) {
   };
   const ready = () => {
     row.classList.add('ready');
+    AstralChest.set(art, 'ready');
     Sound.chime(4);
     count.replaceWith(el('button', {
       type: 'button', class: 'btn btn-small btn-primary',
