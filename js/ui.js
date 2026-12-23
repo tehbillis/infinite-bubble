@@ -2732,7 +2732,7 @@ function renderForge() {
   const radio = (container, items, key) => {
     $(container).replaceChildren(...items.map(([id, label, desc]) => el('button', {
       type: 'button', role: 'radio', class: desc ? 'choice' : 'chip', 'aria-checked': String(f[key] === id),
-      onclick: () => { f[key] = id; Sound.click(); renderForge(); },
+      onclick: () => { f[key] = id; Sound.click(); forgeFit(key); renderForge(); },
     }, desc ? [el('span', { class: 'choice-title', html: label }), el('span', { class: 'choice-desc', text: desc })] : label)));
   };
   radio('forgeDifficulty', Object.values(DIFFICULTIES).map(d => [d.id, `<b>${Icons.html(d.icon)}</b>${d.label}`, d.blurb]), 'difficulty');
@@ -2745,6 +2745,15 @@ function renderForge() {
   const quick = Levels.generate(params, { calibrate: false });
   showForgeLevel(quick);
   if (quick.estimated) Calibration.later(params, lvl => { if (App.screen === 'forgeScreen') showForgeLevel(lvl); });
+}
+
+// A tall sky is always about freeing familiars, so it can't go with "Clear
+// all": picking one moves the other along, and says why.
+function forgeFit(changed) {
+  const f = App.forge;
+  if (f.layout !== 'reveal' || f.objective !== 'clear') return;
+  if (changed === 'layout') { f.objective = 'rescue'; toast('A tall sky always has familiars to free.'); }
+  else { f.layout = 'static'; toast('Clear all is played on a still sky.'); }
 }
 
 function showForgeLevel(lvl) {

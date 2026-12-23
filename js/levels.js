@@ -181,7 +181,10 @@ const Levels = {
     const diff = DIFFICULTIES[difficulty] || DIFFICULTIES.mystic;
     const seed = U.hash(`forge-${diff.id}-${code}`);
     const rng = U.rng(seed ^ 0x9e3779b9);
-    const lay = layout === 'any' ? (rng() < 0.4 ? 'reveal' : 'static') : layout;
+    // A tall sky is always about freeing familiars, so with "Clear all" a
+    // Surprise sky is a still one. (The roll is made either way, so the rest
+    // of the sky is the same.)
+    const lay = layout === 'any' ? (rng() < 0.4 && objective !== 'clear' ? 'reveal' : 'static') : layout;
     let obj = objective === 'any' ? (rng() < 0.5 ? 'clear' : 'rescue') : objective;
     if (lay === 'reveal') obj = 'rescue';
     // Special orbs: Mystic gets one gentle kind, Wicked always has thorns

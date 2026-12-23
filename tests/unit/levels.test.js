@@ -146,6 +146,23 @@ test('a Star Forge code builds the same sky every time, and different codes diff
   assert.notEqual(make('K7Q2M'), make('ZZ9AB'));
 });
 
+test('a Star Forge sky with Clear all never has familiars, and a tall sky always does', () => {
+  const { Levels } = baked;
+  for (const difficulty of ['mystic', 'wicked', 'nightmare']) {
+    for (let i = 0; i < 12; i++) {
+      const code = `CLR${difficulty[0]}${i}`.toUpperCase();
+      for (const layout of ['any', 'static']) {
+        const lvl = Levels.generate(Levels.forge({ difficulty, layout, objective: 'clear', code }), { calibrate: false });
+        assert.equal(lvl.layout, 'static', `${difficulty} ${code} ${layout}: a still sky`);
+        assert.equal(lvl.objective, 'clear', `${difficulty} ${code} ${layout}: clear all`);
+        assert.equal(lvl.board.count(o => o.kind === 'spirit'), 0, `${difficulty} ${code} ${layout}: no familiars`);
+      }
+      const tall = Levels.generate(Levels.forge({ difficulty, layout: 'reveal', objective: 'any', code }), { calibrate: false });
+      assert.ok(tall.objective === 'rescue' && tall.spirits > 0, `${difficulty} ${code}: a tall sky has familiars`);
+    }
+  }
+});
+
 test('every level allows at least 8 casts and its three-star score is above two stars', () => {
   for (const n of [1, 10, 55, 120, 260]) {
     const l = baked.Levels.generate(baked.Levels.campaign(n));
