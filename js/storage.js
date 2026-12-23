@@ -39,11 +39,9 @@ const Store = {
   },
 
   newPlayer(name, sign) {
-    return this.migrate({
-      id: `p${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`,
-      name, sign, created: Date.now(),
-    });
+    return this.migrate({ id: this.newId(), name, sign, created: Date.now() });
   },
+  newId() { return `p${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`; },
 
   // Fill in any fields missing from older saves.
   migrate(p) {
