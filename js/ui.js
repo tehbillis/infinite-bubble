@@ -496,13 +496,10 @@ function renderHome() {
     el('div', { class: 'horo-facts' }, [el('span', { text: `🌙 ${h.mood}` }), el('span', { text: `🔮 ${h.lucky}` }), el('span', { text: `🎲 lucky ${h.number}` })]),
   ].filter(Boolean));
   const lp = Levels.campaign(p.unlocked);
-  $('playSub').textContent = `Level ${p.unlocked} · ${lp.title}`;
+  renderPlayButton(lp, Store.firstWinAvailable(p));
   // Levels past the pre-baked table calibrate on the device: do it now, idle, so Play is instant.
   if (Levels.generate(lp, { calibrate: false }).estimated) Calibration.later(lp, () => {}, 400);
   $('fortuneBadge').hidden = !Store.dailyAvailable(p);
-  const bonus = $('playBonus');
-  bonus.hidden = !Store.firstWinAvailable(p);
-  Icons.setText(bonus, `🌅 First win +${CONFIG.FIRST_WIN_BONUS} ✨`);
   renderFestivalBanner();
   renderProgressRow();
   renderRaceCard();
@@ -517,6 +514,91 @@ function renderHome() {
     whenHomeFree(p, () => { if (!Store.festival(p, fest).greeted) greetFestival(fest); }, 700);
   } else if (lesson) whenHomeFree(p, () => homeLesson(lesson), 900);
   Sky.setConstellation(sign.id);
+}
+
+// Play is a gilded arched window onto the chapter's constellation: each
+// level of the chapter one of its stars (Art.levelStars), the ones won lit,
+// the next one pulsing, the Full Moon waiting at the edge of the glass. The
+// sign sits in the keystone, "Play" and the level on a foil plate across the
+// sill, and until the day's first win a wax seal on its corner. Tapped, the
+// line to the next star draws in, the star flares and the window falls
+// towards it (PLAY_START), then the level opens.
+const PLAY_START = 900;
+const PLAY_ARCH = (() => {
+  const { circ, rng } = Art;
+  const beads = Array.from({ length: 15 }, (_, i) => {
+    const t = Math.PI * (1 - (i + 0.5) / 15);
+    return circ(100 + 86.5 * Math.cos(t), 42 - 35 * Math.sin(t), 0.75);
+  }).join('');
+  const rnd = rng(72);
+  const dust = Array.from({ length: 26 }, () => circ(22 + rnd() * 156, 16 + rnd() * 66, 0.35 + rnd() * 0.5)).join('');
+  return { beads, dust, OUT: 'M10 88V42A90 38 0 0 1 190 42V88Z', GLASS: 'M17 88V42A83 32 0 0 1 183 42V88Z', HAIR: 'M13.5 88V42A86.5 35 0 0 1 186.5 42V88' };
+})();
+
+function playWindow(lp) {
+  const { s4, circ, rg, rgo, sky, r2 } = Art;
+  const { beads, dust, OUT, GLASS, HAIR } = PLAY_ARCH;
+  const MOON = [170, 47];
+  // The constellation in the glass, x 42-158, y 14-62: a star for each level.
+  const { stars, lines, levels } = Art.levelStars(lp.sign.id);
+  const lv = new Map(levels.map((s, i) => [s, i + 1]));
+  const won = lp.pos - 1;
+  const pts = stars.map((s, i) => {
+    const n = lv.get(i) || 0;
+    return { x: r2(42 + s.x * 116), y: r2(14 + s.y * 48), n, won: n && n <= won, cur: n === lp.pos };
+  });
+  const segs = lines.map(([a, b]) => ({ a: pts[a], b: pts[b], won: pts[a].won && pts[b].won, next: (pts[a].won && pts[b].cur) || (pts[b].won && pts[a].cur) }));
+  const cur = lp.boss ? { x: MOON[0], y: MOON[1] } : pts.find(p => p.cur);
+  const lineEls = segs.map(s => `<path class="${s.won ? 'cl won' : s.next ? 'cl nx' : 'cl'}" d="M${s.a.x} ${s.a.y}L${s.b.x} ${s.b.y}"/>`).join('');
+  const draw = segs.filter(s => s.next).map(s => {
+    const [from, to] = s.a.won ? [s.a, s.b] : [s.b, s.a];
+    return `<path class="draw" pathLength="1" d="M${from.x} ${from.y}L${to.x} ${to.y}"/>`;
+  }).join('');
+  const starEls = pts.map((p, i) => {
+    const at = `transform-origin:${p.x}px ${p.y}px`;
+    if (p.cur) return `<g class="cur" style="${at}"><circle class="halo" cx="${p.x}" cy="${p.y}" r="9" fill="url(#pbPtGlow@)"/><circle class="ring" cx="${p.x}" cy="${p.y}" r="5"/><path class="lt" d="${s4(p.x, p.y, 4)}"/></g>`;
+    if (p.won) return `<g class="won" style="${at};--d:${-i * 0.7}s"><circle cx="${p.x}" cy="${p.y}" r="6" fill="url(#pbPtSoft@)"/><path class="lt" d="${s4(p.x, p.y, 3)}"/></g>`;
+    return `<circle class="${p.n ? 'todo' : 'minor'}" cx="${p.x}" cy="${p.y}" r="${p.n ? 1.25 : 0.9}"/>`;
+  }).join('');
+  const [mx, my] = MOON;
+  const moon = lp.boss
+    ? `<g class="cur moon" style="transform-origin:${mx}px ${my}px"><circle class="halo" cx="${mx}" cy="${my}" r="15" fill="url(#pbPtGlow@)"/><circle class="ring" cx="${mx}" cy="${my}" r="9"/><circle class="lt" cx="${mx}" cy="${my}" r="7"/><path class="crater" d="${circ(mx - 2.4, my - 1.6, 1.5)}${circ(mx + 2.2, my + 2, 2)}${circ(mx + 2.4, my - 3.2, 0.9)}"/></g>`
+    : `<circle class="moon-off" cx="${mx}" cy="${my}" r="5.5"/>`;
+  const light = 'var(--pbLight)';
+  return '<svg class="pb-art" viewBox="0 0 200 96" aria-hidden="true">'
+    + `<defs>${sky('pbPtSky', 10, 88)}${rg('pbPtGlow', cur.x, cur.y, 9, light)}${rgo('pbPtSoft', light, 0.5)}${rg('pbPtFlood', cur.x, cur.y, 150, light, 1, [0.35, 0.85])}${rg('pbPtSill', 100, 90, 70, 'var(--pbFoil)', 0.22)}`
+    + `<clipPath id="pbPtClip@"><path d="${GLASS}"/></clipPath></defs>`
+    + '<path class="sh" d="M8 93H192V96H8Z" opacity=".5"/>'
+    + `<g clip-path="url(#pbPtClip@)"><g class="glass" style="transform-origin:${cur.x}px ${cur.y}px">`
+    + '<rect x="10" y="4" width="180" height="88" fill="url(#pbPtSky@)"/>'
+    + '<rect x="10" y="4" width="180" height="88" fill="url(#pbPtSill@)"/>'
+    + `<path class="dust" d="${dust}"/>`
+    + '<path class="shoot" pathLength="100" d="M28 20L70 36"/>'
+    + lineEls + draw + moon + starEls
+    + '<rect class="flash" x="10" y="4" width="180" height="88"/>'
+    + '<rect class="flood" x="10" y="4" width="180" height="88" fill="url(#pbPtFlood@)"/>'
+    + '</g></g>'
+    + `<path class="m" fill-rule="evenodd" d="${OUT}${GLASS}"/>`
+    + `<path class="k" style="stroke-width:.45" d="${HAIR}"/>`
+    + `<path class="j" d="${beads}"/>`
+    + '<path class="m" d="M91 0.6H109L106 15H94Z"/><path class="lnd" style="stroke:var(--pbLine);stroke-width:.4" d="M93.4 2.6H106.6L104.4 13.1H95.6Z"/>'
+    + `<text class="glyph" x="100" y="8.2" font-size="8" fill="var(--pbLine)">${signGlyph(lp.sign)}</text>`
+    + `<path class="lt" d="${s4(13.5, 80, 1.6)}${s4(186.5, 80, 1.6)}${s4(13.5, 50, 1.2)}${s4(186.5, 50, 1.2)}"/>`
+    + '<path class="m" d="M3 86.4H197L195.4 91.6H4.6Z"/><path class="hl" d="M5 87.4H195"/>'
+    + '</svg>';
+}
+
+function renderPlayButton(lp, seal) {
+  const b = $('playButton');
+  b.classList.remove('starting', 'is-down');
+  b.classList.toggle('boss', lp.boss);
+  b.setAttribute('aria-label', `Play level ${lp.n}, ${lp.title.replace(' · ', ' ')}${seal ? `. First win today: plus ${CONFIG.FIRST_WIN_BONUS} stardust` : ''}`);
+  const stage = el('span', { class: 'pb-stage' });
+  stage.innerHTML = Art.uniq(playWindow(lp)
+    + `<span class="pb-at pb-plate" style="--y:88%"><span class="pb-label">Play</span><span class="pb-sub"></span></span>`
+    + (seal ? Art.seal(CONFIG.FIRST_WIN_BONUS) : ''));
+  stage.querySelector('.pb-sub').textContent = `Level ${lp.n} · ${lp.title}`;
+  b.replaceChildren(stage);
 }
 
 // ---------- Lessons (js/lessons.js) ----------
@@ -1029,13 +1111,61 @@ function sigilModal(s, list = [s], { over = false, fresh, onChange } = {}) {
 // Home: the Lucky Streak ladder and the Astral Chest, side by side.
 function renderProgressRow() {
   const p = App.player;
-  const tier = Store.streakTier(p);
+  $('progressRow').replaceChildren(homeStreakCard(p), homeChestCard(p));
+}
+
+// The Lucky Streak card is its candelabrum (js/streak.js), a candle lit for
+// each win in a row, and at three or more a wax seal with the count. Home
+// remembers what it last showed each player, so coming back to it after a
+// win lights the new candles one by one, and after a loss snuffs them out.
+const streakShown = new Map(); // player id → { tier, n }
+function homeStreakCard(p) {
+  const tier = Store.streakTier(p), n = p.winStreak;
   const text = Store.opens(p, 'meter') ? STREAK_TEXT : STREAK_TEXT_SOON;
-  const streakCard = el('div', { class: `prog-card streak${tier ? ' hot' : ''}` }, [
-    el('p', { class: 'prog-title' }, ['Lucky Streak', flamesEl(tier)]),
-    el('p', { class: 'prog-sub', text: tier >= 3 ? `×${p.winStreak} wins! ${text[3]}` : text[tier] }),
-  ]);
-  $('progressRow').replaceChildren(streakCard, homeChestCard(p));
+  const was = streakShown.get(p.id);
+  streakShown.set(p.id, { tier, n });
+  const moving = was && !U.reducedMotion() && (tier !== was.tier || n < was.n);
+  const from = moving ? was.tier : tier;
+  const art = LuckyStreak.node(from);
+  const sub = el('p', { class: 'prog-sub', text: text[from] });
+  const stage = el('div', { class: 'ls-stage' }, [art, el('p', { class: 'prog-title', text: 'Lucky Streak' }), sub]);
+  const card = el('div', { class: `prog-card streak${tier ? ' hot' : ''}` }, stage);
+  const seal = (count, how) => {
+    let c = stage.querySelector('.ls-count');
+    if (count == null) { c?.remove(); return; }
+    if (!c) { c = el('span', { class: 'ls-count', 'aria-hidden': 'true' }); stage.append(c); }
+    c.textContent = `×${count}`;
+    c.classList.remove('stamp', 'gone');
+    if (how) { void c.offsetWidth; c.classList.add(how); }
+  };
+  const words = el('span', { class: 'sr-only', text: tier ? `${n} ${n === 1 ? 'win' : 'wins'} in a row` : 'No streak yet' });
+  stage.append(words);
+  // Still three or more, one more win: the seal is stamped again with its new count.
+  if (from >= 3) seal(moving ? was.n : n, was && !moving && n > was.n && !U.reducedMotion() ? 'stamp' : null);
+  if (!moving) return card;
+  const swap = t => { sub.classList.add('swap'); setTimeout(() => { sub.textContent = t; sub.classList.remove('swap'); }, 220); };
+  // Each new candle catches in turn, from the first unlit one; the third stamps the seal on.
+  const light = (lit, at) => {
+    for (let i = lit + 1; i <= tier; i++) {
+      setTimeout(() => {
+        if (!card.isConnected) return;
+        LuckyStreak.ignite(art, i);
+        swap(text[i]);
+        if (i >= 3) setTimeout(() => seal(n, 'stamp'), 250);
+      }, at + (i - lit - 1) * 1250);
+    }
+  };
+  if (n < was.n) {
+    // A loss (and maybe wins since): every candle gutters out and the seal
+    // falls away; then any wins since light theirs again.
+    setTimeout(() => {
+      LuckyStreak.snuff(art);
+      if (from >= 3) seal(was.n, 'gone');
+      setTimeout(() => { seal(null); if (!tier) swap(text[0]); }, 1150);
+      light(0, 2200);
+    }, 500);
+  } else light(from, 500);
+  return card;
 }
 
 // A full chest on the home screen (left full on the win screen, say) opens by
@@ -1220,7 +1350,17 @@ function updateResources() {
 setInterval(() => { if (App.player && App.screen === 'homeScreen') updateResources(); }, 1000);
 
 $('switchPlayer').addEventListener('click', goToPlayers);
-$('playButton').addEventListener('click', () => { Sound.unlock(); startCampaign(App.player.unlocked); });
+// Play's window plays its way in (PLAY_START), then the level opens; at once
+// with reduced motion, or with no lives (the window that says so comes first).
+$('playButton').addEventListener('click', () => {
+  Sound.unlock();
+  const b = $('playButton'), p = App.player;
+  if (b.classList.contains('starting')) return;
+  Store.refreshLives(p);
+  if (U.reducedMotion() || p.lives <= 0) { startCampaign(p.unlocked); return; }
+  b.classList.add('starting');
+  setTimeout(() => { if (App.player === p && App.screen === 'homeScreen') startCampaign(p.unlocked); b.classList.remove('starting'); }, PLAY_START);
+});
 $('mapButton').addEventListener('click', openMap);
 $('forgeButton').addEventListener('click', openForge);
 $('shopButton').addEventListener('click', openShop);
@@ -1707,6 +1847,7 @@ function winModal(result, done = []) {
     chestBefore = Store.chest(p).have;
     Race.count(p, { wins: 1, stars: result.stars - (before?.stars || 0) }); // only stars this level never had
     const info = Store.recordWin(p, cur.n, result.stars, result.score);
+    noteMapWin(p, cur.n);
     newBest = !info.first && info.newBest;
     if (info.first) {
       reward.stardust += 10 + result.stars * 5;
@@ -1858,13 +1999,13 @@ function settle(node) {
   node?.addEventListener('animationend', e => { if (e.target === node) node.classList.add('settled'); });
 }
 
-// Count a number up from 0 in a node's text over ms (0: at once).
-function countUp(node, to, ms) {
-  if (!ms) { node.textContent = U.fmtNum(to); return; }
+// Count a number up from 0 in a node's text over ms (0: at once); pre goes before it.
+function countUp(node, to, ms, pre = '') {
+  if (!ms) { node.textContent = pre + U.fmtNum(to); return; }
   const t0 = performance.now();
   const tick = now => {
     const k = Math.min(1, (now - t0) / ms);
-    node.textContent = U.fmtNum(to * U.easeOutCubic(k));
+    node.textContent = pre + U.fmtNum(to * U.easeOutCubic(k));
     if (k < 1) requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
@@ -2576,86 +2717,201 @@ function watchChapters(map) {
   chapters.forEach(c => chapterWatch.observe(c));
 }
 
+// The Star Map in gilded glass. Won levels are gold orbs with their stars on
+// a black ribbon; the level to play is a red lacquer orb in a turning foil
+// ring; locked levels are smoked glass that warms the nearer it is (--warm).
+// Each chapter is headed by a brass plaque (its sign on a lacquer medal, gold
+// once the chapter is done, and a meter of its 30 stars), and its
+// constellation lights from the bottom up as its levels are won, glowing once
+// the Full Moon is. The map is drawn from a model, { unlocked, stars(n) }, so
+// it can be drawn as it was before a win and then play that win out.
+const MAP_ART = (() => {
+  const { s4, s5, pol } = Art;
+  const ring = `<svg class="ring" viewBox="-46 -46 92 92" aria-hidden="true"><g><circle r="40"/>${[0, 45, 90, 135, 180, 225, 270, 315].map(a => { const [x, y] = pol(0, 0, 40, a); return `<path d="${s4(x, y, a % 90 ? 3 : 4.6)}"/>`; }).join('')}</g></svg>`;
+  const craters = '<svg class="craters" viewBox="0 0 78 78" aria-hidden="true"><path class="mare" d="M17 31c3-9 14-12 21-7s4 13-3 15-20 3-18-8z"/><path class="mare" d="M40 47c6-5 17-3 18 5s-6 11-14 9-9-10-4-14z"/><circle class="cr" cx="27" cy="52" r="5"/><circle class="cr" cx="51" cy="25" r="3.8"/><circle class="cr" cx="58" cy="43" r="2.4"/><circle class="cr" cx="34" cy="21" r="2"/><circle class="cr" cx="45" cy="61" r="2.2"/></svg>';
+  const stars = n => `<svg class="stars" viewBox="0 0 38 13" aria-hidden="true">${[0, 1, 2].map(k => `<path class="st${k < n ? ' on' : ''}" style="--k:${k}" d="${s5(6.5 + k * 12.5, 6.9, 5.6)}"/>`).join('')}</svg>`;
+  const star = s5(6, 6.4, 5.6);
+  // The light a lit star and a finished figure glow with, defined once for the whole map.
+  const defs = '<svg class="map-defs" width="0" height="0" aria-hidden="true"><defs>'
+    + '<radialGradient id="mapGlow"><stop offset="0" style="stop-color:var(--foil);stop-opacity:.9"/><stop offset=".35" style="stop-color:var(--foil);stop-opacity:.35"/><stop offset="1" style="stop-color:var(--foil);stop-opacity:0"/></radialGradient>'
+    + '<radialGradient id="mapHalo"><stop offset="0" style="stop-color:var(--foil);stop-opacity:.28"/><stop offset=".6" style="stop-color:var(--foil);stop-opacity:.1"/><stop offset="1" style="stop-color:var(--foil);stop-opacity:0"/></radialGradient>'
+    + '</defs></svg>';
+  return { ring, craters, stars, star, defs };
+})();
+const MAP_PATH_H = NODE_GAP * 10 + 20;
+const mapPos = n => ((n - 1) % 10) + 1;
+const mapXY = n => [50 + Math.sin(n * 0.9) * 28, (10 - mapPos(n)) * NODE_GAP + 50];
+const mapState = (m, n) => (n === m.unlocked ? 'current' : n > m.unlocked ? 'locked' : m.stars(n) ? 'done' : 'locked');
+// A locked level's warmth: 1 for the next one, then 0.55, 0.25, and cold.
+const mapWarm = (m, n) => [0, 1, 0.55, 0.25][n - m.unlocked] || 0;
+// A figure lights from the bottom up as the player climbs: its stars ranked
+// lowest first, the star ranked r of S lights with the chapter's level
+// floor(r * 9 / S) + 1. The first nine levels light it; the Full Moon completes it.
+const mapRanks = new Map();
+function mapRank(signId) {
+  if (!mapRanks.has(signId)) {
+    const c = CONSTELLATIONS[signId];
+    const order = c.stars.map((_, i) => i).sort((a, b) => c.stars[b][1] - c.stars[a][1] || c.stars[a][0] - c.stars[b][0]);
+    mapRanks.set(signId, c.stars.map((_, i) => order.indexOf(i)));
+  }
+  return mapRanks.get(signId);
+}
+function mapChapter(m, ch) {
+  const info = Levels.campaign(ch * 10 + 1);
+  const levels = Array.from({ length: 10 }, (_, i) => ch * 10 + i + 1);
+  const won = levels.filter(n => mapState(m, n) === 'done').length;
+  const stars = levels.reduce((a, n) => a + m.stars(n), 0);
+  const c = CONSTELLATIONS[info.sign.id], rank = mapRank(info.sign.id);
+  const lit = i => Math.floor((rank[i] * 9) / c.stars.length) + 1 <= won;
+  return { ch, sign: info.sign, title: info.cycle > 1 ? `${info.sign.name} ${U.roman(info.cycle)}` : info.sign.name, stars, won, complete: won === 10, c, lit };
+}
+
+function mapNodeHtml(m, n, now = false) {
+  const state = mapState(m, n), boss = mapPos(n) === 10, st = m.stars(n);
+  const gift = !st && n % 5 === 0;
+  const [x, y] = mapXY(n);
+  const label = `Level ${n}${state === 'locked' ? ' (locked)' : state === 'done' ? `, ${st} stars` : ''}`;
+  return `<button type="button" class="node ${state}${boss ? ' boss' : ''}${gift ? ' has-gift' : ''}${now ? ' now' : ''}" data-n="${n}" style="left:${Art.r2(x)}%;top:${y}px;--warm:${state === 'locked' ? mapWarm(m, n) : 0}" aria-label="${label}">`
+    + (boss ? MAP_ART.craters : '')
+    + (state === 'current' ? MAP_ART.ring : '')
+    + (boss ? '' : `<span class="num">${n}</span>`)
+    + '<span class="fx"></span>'
+    + (state === 'done' ? MAP_ART.stars(st) : '')
+    + (gift ? `<span class="gift">${Icons.svg('gift')}</span>` : '')
+    + '</button>';
+}
+
+function mapChapterHtml(m, ch, W) {
+  const info = mapChapter(m, ch), { c, lit } = info;
+  const first = ch * 10 + 1;
+  const curve = (a, b) => {
+    const [x1, y1] = mapXY(a), [x2, y2] = mapXY(b);
+    const X1 = Art.r2((x1 / 100) * W), X2 = Art.r2((x2 / 100) * W), mid = (y1 + y2) / 2;
+    return `M${X1} ${y1}C${X1} ${mid} ${X2} ${mid} ${X2} ${y2}`;
+  };
+  const segs = Array.from({ length: 9 }, (_, i) => first + i).map(n => {
+    const d = curve(n, n + 1);
+    return `<g class="seg${n + 1 <= m.unlocked ? ' lit' : ''}" data-seg="${n}"><path class="t0" d="${d}"/><path class="t1" d="${d}" pathLength="1"/><path class="t2" d="${d}" pathLength="1"/></g>`;
+  }).join('');
+  const P = ([x, y]) => [Art.r2(x * 100), Art.r2(y * 100)];
+  const lines = c.lines.map(([a, b]) => {
+    const [x1, y1] = P(c.stars[a]), [x2, y2] = P(c.stars[b]), at = `x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"`;
+    return `<g class="cs-line${lit(a) && lit(b) ? ' lit' : ''}" data-line="${a}-${b}"><line class="l0" ${at}/><line class="l2" ${at}/><line class="l1" ${at} pathLength="1"/></g>`;
+  }).join('');
+  const stars = c.stars.map((s, i) => {
+    const [x, y] = P(s), big = i % 3 === 0;
+    return `<g class="cs-star${lit(i) ? ' lit' : ''}" data-star="${i}" style="--i:${i}"><circle class="dot" cx="${x}" cy="${y}" r="${big ? 1.9 : 1.4}"/><circle class="gl" cx="${x}" cy="${y}" r="${big ? 9 : 7}" fill="url(#mapGlow)"/><path class="sp" d="${Art.s4(x, y, big ? 4.2 : 3.2, big ? 0.9 : 0.7)}"/><circle class="core" cx="${x}" cy="${y}" r="${big ? 0.9 : 0.7}"/></g>`;
+  }).join('');
+  const head = '<div class="plq">'
+    + `<span class="medal">${Art.glyph(info.sign.id)}</span>`
+    + `<p class="plq-name">${info.title}</p>`
+    + `<p class="plq-sub">${info.sign.dates} · ${info.sign.element}</p>`
+    + `<p class="plq-meter"><span class="bar"><i></i></span><b><svg viewBox="0 0 12 12" aria-hidden="true"><path d="${MAP_ART.star}"/></svg><span data-count>${info.stars}/30</span></b></p>`
+    + `<span class="plq-no">${U.roman(ch + 1)}</span></div>`;
+  return `<div class="chapter${info.complete ? ' complete' : ''}" data-ch="${ch}">`
+    + `<div class="chapter-head" style="--plq-fill:${Art.r2(info.stars / 30)}" role="img" aria-label="${info.title}, ${info.stars} of 30 stars">${head}</div>`
+    + `<div class="chapter-path" style="height:${MAP_PATH_H}px">`
+    + `<svg class="chapter-art" viewBox="-5 -5 110 110" aria-hidden="true"><circle class="halo" cx="50" cy="50" r="62" fill="url(#mapHalo)"/><g>${lines}</g><g>${stars}</g></svg>`
+    + `<svg class="map-line" width="${W}" height="${MAP_PATH_H}" viewBox="0 0 ${W} ${MAP_PATH_H}" aria-hidden="true">${segs}</svg>`
+    + Array.from({ length: 10 }, (_, i) => mapNodeHtml(m, first + i)).join('')
+    + '</div></div>';
+}
+
+// The level just won for the first time, if the map hasn't shown it yet: the
+// next time it opens it plays that win out (mapPlayWin).
+function noteMapWin(p, n) {
+  App.mapWin = p.unlocked === n + 1 ? { p, n } : null;
+}
+
 function openMap() {
   closeModal();
   const p = App.player;
   const map = $('map');
-  map.replaceChildren();
-  const last = Math.max(p.unlocked + 12, 20);
-  const chapters = Math.ceil(last / 10);
-  let currentNode = null;
-  for (let ch = 0; ch < chapters; ch++) {
-    const info = Levels.campaign(ch * 10 + 1);
-    const pathEl = el('div', { class: 'chapter-path', style: { height: `${NODE_GAP * 10 + 20}px` } });
-    const art = constellationSvg(info.sign.id, 'chapter-art');
-    if (art) pathEl.append(art);
-    // The winding trail between nodes.
-    const ns = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('class', 'map-line');
-    svg.setAttribute('viewBox', `0 0 100 ${NODE_GAP * 10 + 20}`);
-    svg.setAttribute('preserveAspectRatio', 'none');
-    const nodeXY = n => [50 + Math.sin(n * 0.9) * 28, (10 - (((n - 1) % 10) + 1)) * NODE_GAP + 50];
-    const trail = (from, to, cls) => {
-      const pl = document.createElementNS(ns, 'polyline');
-      const list = [];
-      for (let n = from; n <= to; n++) { const [x, y] = nodeXY(n); list.push(`${x},${y}`); }
-      pl.setAttribute('points', list.join(' '));
-      pl.setAttribute('class', cls);
-      pl.setAttribute('vector-effect', 'non-scaling-stroke');
-      svg.append(pl);
-    };
-    const first = ch * 10 + 1, lastN = ch * 10 + 10;
-    trail(first, lastN, 'trail');
-    const reached = Math.min(lastN, p.unlocked);
-    if (reached > first) trail(first, reached, 'trail lit');
-    pathEl.append(svg);
-
-    for (let i = 1; i <= 10; i++) {
-      const n = ch * 10 + i;
-      const rec = p.levels[n];
-      const locked = n > p.unlocked;
-      const boss = i === 10;
-      const [x, y] = nodeXY(n);
-      const gift = !rec && (n % 5 === 0);
-      const node = el('button', {
-        type: 'button',
-        class: `node${rec ? ' done' : ''}${locked ? ' locked' : ''}${boss ? ' boss' : ''}${n === p.unlocked ? ' current' : ''}`,
-        style: { left: `${x}%`, top: `${y}px` },
-        'aria-label': `Level ${n}${locked ? ' (locked)' : rec ? `, ${rec.stars} stars` : ''}`,
-        onclick: () => { if (locked) { toast('Win the levels before it to unlock ✦'); return; } Sound.click(); levelPreview(n); },
-      }, [
-        boss ? '🌕' : String(n),
-        rec ? el('span', { class: 'node-stars', html: [0, 1, 2].map(k => (k < rec.stars ? '★' : '<span class="off">★</span>')).join('') }) : null,
-        gift ? el('span', { class: 'node-gift', text: '🎁' }) : null,
-        n === p.unlocked ? avatarEl(p.sign, 'node-you') : null,
-      ]);
-      if (n === p.unlocked) currentNode = node;
-      pathEl.append(node);
-    }
-    const chapterStars = Array.from({ length: 10 }, (_, i) => p.levels[ch * 10 + i + 1]?.stars || 0).reduce((a, b) => a + b, 0);
-    map.append(el('div', { class: 'chapter' }, [
-      el('div', { class: 'chapter-head' }, [
-        el('span', { class: 'chapter-glyph', text: signGlyph(info.sign) }),
-        el('div', {}, [
-          el('p', { class: 'chapter-name', text: info.cycle > 1 ? `${info.sign.name} ${U.roman(info.cycle)}` : info.sign.name }),
-          el('p', { class: 'chapter-sub', text: `${info.sign.dates} · ${info.sign.element} · ★ ${chapterStars}/30` }),
-        ]),
-      ]),
-      pathEl,
-    ]));
-  }
-  watchChapters(map);
+  const win = App.mapWin?.p === p && p.unlocked === App.mapWin.n + 1 && !U.reducedMotion() ? App.mapWin : null;
+  App.mapWin = null;
+  // Before the win, the map shows it as the level to play, with no stars.
+  const model = win
+    ? { unlocked: win.n, stars: n => (n === win.n ? 0 : p.levels[n]?.stars || 0) }
+    : { unlocked: p.unlocked, stars: n => p.levels[n]?.stars || 0 };
   $('mapStars').textContent = `★ ${Store.totalStars(p)}`;
   showScreen('mapScreen');
-  // Centre the current level by scrolling the map only. scrollIntoView would
-  // also scroll the page itself, and that offset carried into the next level.
-  requestAnimationFrame(() => {
-    if (!currentNode) return;
-    const box = $('mapScreen'), n = currentNode.getBoundingClientRect(), b = box.getBoundingClientRect();
-    box.scrollTop += n.top + n.height / 2 - (b.top + box.clientHeight / 2);
-  });
+  const W = Math.round(map.clientWidth) || 340;
+  const chapters = Math.ceil(Math.max(p.unlocked + 12, 20) / 10);
+  map.innerHTML = MAP_ART.defs + Array.from({ length: chapters }, (_, ch) => mapChapterHtml(model, ch, W)).join('');
+  map.querySelector(`.node[data-n="${model.unlocked}"]`)?.append(avatarEl(p.sign, 'node-you'));
+  watchChapters(map);
+  // The level to play a little below the middle, so its constellation shows
+  // above it. (Scroll the map only: scrollIntoView would scroll the page
+  // too, and that offset carried into the next level.)
+  const box = $('mapScreen'), current = map.querySelector('.node.current');
+  if (current) {
+    const r = current.getBoundingClientRect(), b = box.getBoundingClientRect();
+    box.scrollTop += r.top + r.height / 2 - (b.top + box.clientHeight * 0.6);
+  }
+  if (win) mapPlayWin(map, p, win.n);
 }
+
+// Level n is won, on the map: it turns to gold and takes its stars, its
+// star in the constellation lights and the plaque counts it, the path draws
+// on to the next level (or the finished figure glows), and the next level
+// wakes, the player's badge moving to it.
+function mapPlayWin(map, p, n) {
+  const after = { unlocked: p.unlocked, stars: n2 => p.levels[n2]?.stars || 0 };
+  const ch = Math.floor((n - 1) / 10);
+  const swap = (k, now) => {
+    const old = map.querySelector(`.node[data-n="${k}"]`);
+    if (!old) return null;
+    const t = el('div', { html: mapNodeHtml(after, k, now) }), nu = t.firstElementChild;
+    old.replaceWith(nu);
+    return nu;
+  };
+  const steps = [
+    [500, () => {
+      const badge = map.querySelector('.node-you');
+      const won = swap(n, true);
+      if (badge && won) won.append(badge);
+      Sound.click();
+    }],
+    [900, () => {
+      const chEl = map.querySelector(`.chapter[data-ch="${ch}"]`), info = mapChapter(after, ch);
+      if (!chEl) return;
+      info.c.stars.forEach((_, i) => { const g = chEl.querySelector(`[data-star="${i}"]`); if (info.lit(i) && !g.classList.contains('lit')) g.classList.add('lit', 'now'); });
+      info.c.lines.forEach(([a, b]) => { const g = chEl.querySelector(`[data-line="${a}-${b}"]`); if (info.lit(a) && info.lit(b) && !g.classList.contains('lit')) g.classList.add('lit', 'now'); });
+      const head = chEl.querySelector('.chapter-head');
+      head.style.setProperty('--plq-fill', Art.r2(info.stars / 30));
+      head.classList.add('now');
+      head.setAttribute('aria-label', `${info.title}, ${info.stars} of 30 stars`);
+      head.querySelector('[data-count]').textContent = `${info.stars}/30`;
+    }],
+    [400, () => {
+      map.querySelector(`.seg[data-seg="${n}"]`)?.classList.add('lit', 'now');
+      if (mapChapter(after, ch).complete) map.querySelector(`.chapter[data-ch="${ch}"]`)?.classList.add('complete', 'now');
+    }],
+    [mapPos(n) === 10 ? 1000 : 600, () => {
+      const badge = map.querySelector('.node-you'), from = badge?.getBoundingClientRect();
+      const next = swap(n + 1, true);
+      for (let k = n + 2; k <= n + 5; k++) map.querySelector(`.node[data-n="${k}"]`)?.style.setProperty('--warm', mapWarm(after, k));
+      if (!next) return;
+      next.append(badge || avatarEl(p.sign, 'node-you'));
+      if (from) {
+        const to = next.querySelector('.node-you').getBoundingClientRect();
+        next.querySelector('.node-you').animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)` }, { transform: 'none' }], { duration: 650, easing: 'cubic-bezier(.3, .7, .3, 1.15)', fill: 'backwards' });
+      }
+      Sound.powerup();
+    }],
+  ];
+  let t = 0;
+  for (const [wait, fn] of steps) { t += wait; setTimeout(() => { if (App.screen === 'mapScreen' && App.player === p && map.isConnected) fn(); }, t); }
+}
+
+// A level on the map: locked ones say so, the rest open their card.
+$('map').addEventListener('click', e => {
+  const node = e.target.closest('.node');
+  if (!node) return;
+  if (node.classList.contains('locked')) { toast('Win the levels before it to unlock ✦'); return; }
+  Sound.click();
+  levelPreview(+node.dataset.n);
+});
 
 function levelPreview(n) {
   const p = App.player;
@@ -2856,63 +3112,154 @@ function renderThemes() {
 }
 
 // ---------- Daily fortune ----------
+// Three cards lie face down on a reading cloth, each back the Eye of Fate
+// (js/tarot.js): their eyes blink and glance about, and follow a finger over
+// them. Picked, a card's eye opens wide and its sunburst blazes, it rises off
+// the cloth and turns over to its painted face; the other two close their
+// eyes and step aside. The gift is granted at the pick, and shown from
+// --fo-gift-at: its stardust written on the card's name plate, its powerups
+// and life rising out of it, the streak beneath. The day's three cards come
+// from the player and the date, so the card picked (p.daily.pick) is enough
+// to lay the same spread out again for the rest of the day.
+function fortuneDeal(p) {
+  const rng = U.rng(U.hash(`${p.id}|${U.todayKey()}`));
+  return { rng, cards: U.shuffle(rng, TAROT).slice(0, 3) };
+}
+
+function fortuneCard(card, i, stardust) {
+  const face = el('span', { class: 'fo-face' });
+  face.innerHTML = Art.uniq(TarotArt.face(card.name));
+  const amt = el('span', { class: 'fo-amt', plain: `+${stardust}` });
+  face.append(
+    el('span', { class: 'fo-num', plain: TarotArt.num(card.name) }),
+    el('span', { class: `fo-plate${card.name.length > 14 ? ' long' : ''}` }, [
+      el('b', { class: 'fo-name', plain: card.name }),
+      el('i', { class: 'fo-gift' }, [Icons.node('dust'), amt]),
+    ]),
+    el('i', { class: 'fo-shine' }),
+  );
+  const back = el('span', { class: 'fo-back', html: Art.uniq(TarotArt.back()) });
+  return el('button', { type: 'button', class: `fo-card c${i}`, 'aria-label': 'Face-down tarot card' }, [
+    el('i', { class: 'fo-glow', 'aria-hidden': 'true' }),
+    el('span', { class: 'fo-lift' }, el('span', { class: 'fo-turn' }, [back, face])),
+  ]);
+}
+
+function fortuneSpread(cards, stardust) {
+  const nodes = cards.map((c, i) => fortuneCard(c, i, stardust));
+  const spread = el('div', { class: 'fo-spread' }, [el('span', { class: 'fo-decor fo-cloth', 'aria-hidden': 'true', html: Art.uniq(TarotArt.cloth) }), ...nodes]);
+  return { spread, nodes };
+}
+
+// The time left until the next reading, as "5h 12m".
+const untilMidnight = () => {
+  const now = new Date(), midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const mins = Math.floor((midnight - now) / 60000);
+  return `${Math.floor(mins / 60)}h ${mins % 60}m`;
+};
+const fortuneStreakLine = n => `${Icons.mark('streak')} ${n}-day streak${n < 7 ? ' · come back tomorrow for more!' : ' · maximum magic!'}`;
+
 function openFortune() {
   const p = App.player;
-  if (!Store.dailyAvailable(p)) {
-    const now = new Date();
-    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-    openModal({
-      title: 'Daily Fortune',
-      body: el('div', {}, [
-        el('p', { text: 'The cards have spoken for today.' }),
-        el('p', { class: 'result-score', text: U.fmtClock(midnight - now).replace(/^(\d+):/, (m, mins) => `${Math.floor(mins / 60)}h ${mins % 60}m `).replace(/ \d+$/, '') }),
-        el('p', { class: 'muted', text: `until your next reading · ${Icons.mark('streak')} ${p.daily.streak}-day streak` }),
-      ]),
-      actions: [{ label: 'OK', primary: true }],
-    });
-    return;
-  }
-  const rng = U.rng(U.hash(`${p.id}|${U.todayKey()}`));
-  const cards = U.shuffle(rng, TAROT).slice(0, 3);
+  if (!Store.dailyAvailable(p)) return fortuneDrawn(p);
+  const { rng, cards } = fortuneDeal(p);
   const nextStreak = p.daily.last && U.daysBetween(p.daily.last, U.todayKey()) === 1 ? p.daily.streak + 1 : 1;
   const reward = fortuneReward(nextStreak, rng);
-  const result = el('div', {});
-  const row = el('div', { class: 'tarot-row' });
-  let chosen = false;
-  cards.forEach(card => {
-    const node = el('button', { type: 'button', class: 'tarot', 'aria-label': 'Face-down tarot card' }, [
-      el('span', { class: 'tarot-face tarot-back', text: '✦' }),
-      el('span', { class: 'tarot-face tarot-front' }, [el('span', { class: 'tg', plain: card.glyph + '︎' }), el('span', { class: 'tn', text: card.name })]),
-    ]);
-    node.addEventListener('click', () => {
-      if (chosen) return;
-      chosen = true;
-      Sound.flip();
-      node.classList.add('flipped');
-      for (const other of row.children) if (other !== node) other.classList.add('faded');
-      const streak = Store.claimDaily(p);
-      grant(p, reward, 'fortune');
-      Tuning.use(p, 'fortune');
-      $('fortuneBadge').hidden = true;
-      setTimeout(() => {
-        Sound.powerup();
-        flyRewards(node, 'dustPill');
-        result.replaceChildren(
-          el('p', { style: { fontFamily: 'var(--serif)', color: 'var(--accent)', fontSize: '1.15rem' }, text: card.name }),
-          el('p', { class: 'muted', text: card.meaning }),
-          rewardChips(reward),
-          el('p', { class: 'muted', style: { marginTop: '8px' }, text: `${Icons.mark('streak')} ${streak}-day streak${streak < 7 ? ' · come back tomorrow for more!' : ' · maximum magic!'}` }),
-        );
-        $('modalActions').replaceChildren(el('button', { type: 'button', class: 'btn btn-primary', onclick: () => { closeModal(); renderHome(); } }, 'Wonderful ✦'));
-      }, 750);
+  const meaning = el('span', { class: 'fo-meaning' });
+  const chips = el('div', { class: 'fo-chips' });
+  const result = el('div', { class: 'fo-result' }, chips);
+  const { spread, nodes } = fortuneSpread(cards, reward.stardust);
+  const fo = el('div', { class: 'fortune' }, [
+    el('p', { class: 'fo-ask' }, [el('span', { class: 'fo-q', text: 'Choose a card. Let the stars decide your gift.' }), meaning]),
+    spread, result,
+  ]);
+  // The eyes follow a finger (or a pointer) over the cloth.
+  fo.addEventListener('pointermove', e => {
+    if (fo.classList.contains('chosen')) return;
+    spread.classList.add('look');
+    for (const c of nodes) {
+      const r = c.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2), d = Math.hypot(dx, dy) || 1;
+      c.style.setProperty('--lx', `${((dx / d) * 4).toFixed(2)}px`);
+      c.style.setProperty('--ly', `${((dy / d) * 1.6).toFixed(2)}px`);
+    }
+  });
+  fo.addEventListener('pointerleave', () => spread.classList.remove('look'));
+  const ms = (name, d) => (U.reducedMotion() ? 0 : AstralChest.at(fo, name, d));
+  nodes.forEach((node, i) => node.addEventListener('click', () => {
+    if (fo.classList.contains('chosen')) return;
+    const card = cards[i];
+    Sound.flip();
+    fo.classList.add('chosen', `p${i}`);
+    let k = 0;
+    nodes.forEach((c, j) => {
+      c.classList.add(j === i ? 'picked' : 'passed');
+      if (j !== i) c.style.setProperty('--k', k++);
+      c.setAttribute('aria-label', j === i ? `${card.name}, picked` : 'Tarot card, not picked');
+      c.tabIndex = -1;
     });
-    row.append(node);
-  });
-  openModal({
-    title: 'Daily Fortune',
-    body: el('div', {}, [el('p', { text: 'Choose a card. Let the stars decide your gift.' }), row, result]),
-    actions: [{ label: 'Later' }],
-  });
+    const streak = Store.claimDaily(p, i);
+    grant(p, reward, 'fortune');
+    Tuning.use(p, 'fortune');
+    $('fortuneBadge').hidden = true;
+    const giftAt = ms('--fo-gift-at', 1300);
+    setTimeout(() => {
+      if (!fo.isConnected) return;
+      Sound.powerup();
+      node.classList.add('gifted');
+      countUp(node.querySelector('.fo-amt'), reward.stardust, U.reducedMotion() ? 0 : 600, '+');
+      fo.classList.add('gifted');
+      meaning.textContent = card.meaning;
+      chips.replaceChildren(...rewardChips({ powerups: reward.powerups, lives: reward.lives }).children);
+      const line = el('p', { class: 'muted fo-streak', text: fortuneStreakLine(streak) });
+      result.append(line);
+      if (!U.reducedMotion()) {
+        result.animate([{ height: '0px' }, { height: `${result.scrollHeight}px` }], { duration: 450, easing: 'cubic-bezier(.3, .8, .3, 1)' });
+        const r = node.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        [...chips.children].forEach((c, n) => {
+          const b = c.getBoundingClientRect();
+          c.style.setProperty('--rx', `${cx - (b.left + b.width / 2)}px`);
+          c.style.setProperty('--ry', `${cy - (b.top + b.height / 2)}px`);
+          c.style.animationDelay = `${0.15 + n * 0.12}s`;
+          c.classList.add('fo-rise');
+        });
+        line.style.animationDelay = `${0.3 + chips.children.length * 0.12}s`;
+      }
+      updateResources();
+      flyRewards(node, 'dustPill');
+      if (reward.lives) flyRewards(node, 'livesPill', '💜', 3);
+      $('modalActions').replaceChildren(el('button', { type: 'button', class: 'btn btn-primary', onclick: () => { closeModal(); renderHome(); } }, 'Wonderful ✦'));
+      setTimeout(() => fo.classList.add('done'), Math.max(0, ms('--fo-end', 2100) - giftAt));
+    }, giftAt);
+  }));
+  openModal({ title: 'Daily Fortune', body: fo, actions: [{ label: 'Later' }] });
+}
+
+// Already drawn today: the day's card face up on the cloth between the two
+// sleeping eyes, and the time until the next reading. (A card drawn before
+// the game remembered which, shows just the time.)
+function fortuneDrawn(p) {
+  const wait = [
+    el('p', { class: 'result-score', plain: untilMidnight() }),
+    el('p', { class: 'muted', text: `until your next reading · ${Icons.mark('streak')} ${p.daily.streak}-day streak` }),
+  ];
+  const i = p.daily.pick;
+  let body;
+  if (Number.isInteger(i) && i >= 0 && i < 3) {
+    const { rng, cards } = fortuneDeal(p);
+    const reward = fortuneReward(p.daily.streak, rng);
+    const { spread, nodes } = fortuneSpread(cards, reward.stardust);
+    nodes.forEach((c, j) => {
+      c.classList.add(j === i ? 'picked' : 'passed');
+      if (j === i) c.classList.add('gifted');
+      c.tabIndex = -1;
+      c.setAttribute('aria-label', j === i ? `Today's card: ${cards[i].name}` : 'Tarot card, not picked');
+    });
+    body = el('div', { class: `fortune chosen gifted done still p${i}` }, [
+      el('p', { class: 'fo-ask' }, el('span', { text: 'The cards have spoken for today.' })),
+      spread, el('div', { class: 'fo-wait' }, wait),
+    ]);
+  } else body = el('div', {}, [el('p', { text: 'The cards have spoken for today.' }), ...wait]);
+  openModal({ title: 'Daily Fortune', body, actions: [{ label: 'OK', primary: true }] });
 }
 
 // ---------- Boot ----------

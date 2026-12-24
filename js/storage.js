@@ -358,11 +358,14 @@ const Store = {
   // ---- Daily fortune ----
   dailyAvailable(p) { return p.daily.last !== U.todayKey(); },
 
-  claimDaily(p) {
+  // pick: which of the day's three cards was drawn (0-2), so the window can
+  // lay the same spread out again for the rest of the day.
+  claimDaily(p, pick = null) {
     const today = U.todayKey();
     const gap = p.daily.last ? U.daysBetween(p.daily.last, today) : 99;
     p.daily.streak = gap === 1 ? p.daily.streak + 1 : 1;
     p.daily.last = today;
+    p.daily.pick = pick;
     this.save();
     return p.daily.streak;
   },

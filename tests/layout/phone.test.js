@@ -104,7 +104,7 @@ async function playThrough(size) {
   try {
     // Home -> Play. Level 37 for this player brings a lesson (its sky is
     // tall, still new to this save), and so does the next start.
-    await page.click('.btn-play', { force: true }); // force: its glow pulses, so it is never "stable"
+    await page.click('#playButton', { force: true }); // force: its glow pulses, so it is never "stable"
     await toScreen(page, 'gameScreen');
     await readLesson(page, 'level started from Home');
     await assertOnScreen(page, 'level started from Home');
@@ -140,7 +140,7 @@ test('a new powerup: its own window first, the level waits, and the gift flies t
   // Level 8 opens the Moon Bomb, with two to try.
   const { page, context, errors } = await openGame({ width: 360, height: 640, phone: true, unlocked: 8 });
   try {
-    await page.click('.btn-play', { force: true });
+    await page.click('#playButton', { force: true });
     await toScreen(page, 'gameScreen');
     await page.waitForSelector('#modal .lesson-modal', { state: 'visible' });
     await page.waitForTimeout(400);
@@ -175,7 +175,7 @@ test('a new player plays the tutorial first: five skies, each with its lessons a
   try {
     // Whatever the date: no festival greeting in the way.
     await page.evaluate(() => { const f = Seasons.current(); if (f) { Store.festival(App.player, f).greeted = true; App.player.tips.festivals = true; } });
-    await page.click('.btn-play', { force: true });
+    await page.click('#playButton', { force: true });
     await toScreen(page, 'gameScreen');
     await page.waitForSelector('#modal .lesson-modal', { state: 'visible' });
     const during = await page.evaluate(() => ({
@@ -236,7 +236,7 @@ test('the tutorial can be skipped from any of its lessons: straight to level 1',
   const { page, context, errors } = await openGame({ width: 393, height: 851, phone: true, unlocked: 1 });
   try {
     await page.evaluate(() => { const f = Seasons.current(); if (f) { Store.festival(App.player, f).greeted = true; App.player.tips.festivals = true; } });
-    await page.click('.btn-play', { force: true });
+    await page.click('#playButton', { force: true });
     await toScreen(page, 'gameScreen');
     await page.waitForSelector('#modal .lesson-modal', { state: 'visible' });
     await page.click('#modalActions button:has-text("Skip tutorial")');
@@ -257,7 +257,7 @@ test('skill shots come on a lesson sky before level 11: thread the gap and level
   const { page, context, errors } = await openGame({ width: 360, height: 640, phone: true, unlocked: 11 });
   try {
     await page.evaluate(() => { const f = Seasons.current(); if (f) { Store.festival(App.player, f).greeted = true; App.player.tips.festivals = true; } });
-    await page.click('.btn-play', { force: true });
+    await page.click('#playButton', { force: true });
     await toScreen(page, 'gameScreen');
     await page.waitForSelector('#modal .lesson-modal', { state: 'visible' });
     const at = await page.evaluate(() => {
@@ -495,7 +495,7 @@ test('a cursed orb keeps its eye in flight and lands as a new hex orb', async ()
 test('banking a powerup brings up the orb pictured in the next slot', async () => {
   const { page, context, errors } = await openGame({ width: 393, height: 851, phone: true });
   try {
-    await page.click('.btn-play', { force: true });
+    await page.click('#playButton', { force: true });
     await toScreen(page, 'gameScreen');
     await page.evaluate(() => App.game.dismissIntro());
     await page.waitForFunction(() => App.game.phase === 'aim');
@@ -573,7 +573,7 @@ test('a Cosmic Charge loads in front of the waiting orb, which keeps its slot an
 test('orbs a wanderer shakes loose pay no hourglass casts and don\'t free the sun', async () => {
   const { page, context, errors } = await openGame({ width: 393, height: 851, phone: true });
   try {
-    await page.click('.btn-play', { force: true });
+    await page.click('#playButton', { force: true });
     await toScreen(page, 'gameScreen');
     await page.evaluate(() => App.game.dismissIntro());
     await page.waitForFunction(() => App.game.phase === 'aim');
