@@ -1322,7 +1322,7 @@ class Game {
       spiritsLeft: this.spiritsTotal - this.freed, spiritsTotal: this.spiritsTotal,
       orbsLeft: this.board.count(),
       starScores: this.level.starScores,
-      meter: this.meter, loaded: this.loaded, loadedFree: this.loadedFree, banked: this.banked ? this.banked.id + (this.banked.free ? '*' : '') : null,
+      phase: this.phase, meter: this.meter, loaded: this.loaded, loadedFree: this.loadedFree, banked: this.banked ? this.banked.id + (this.banked.free ? '*' : '') : null,
       foresight: this.foresight, descendIn, tokens: this.tokens, tokensTotal: this.tokensTotal,
     });
   }

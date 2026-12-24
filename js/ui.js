@@ -1584,6 +1584,7 @@ function playPracticeSky(current, level, lessonIds, { title, fest = null, skip =
   $('hudTitle').textContent = title;
   g.start(level, { holdIntro: true, hints: true, powerups: [], meter: false, ...(fest ? { token: fest.token, tokenCount: 0 } : {}) });
   Sky.setConstellation(null);
+  powerSeen = {}; // a new level: the hand is dealt as it is, nothing to animate
   renderPowerbar();
   renderSidePanels(level);
   clearTimeout(introTimer);
@@ -1677,6 +1678,7 @@ function startLevel(level) {
   } : {};
   App.game.start(level, { meterStart, holdIntro: true, hints: p.settings.hints, powerups: Store.openPowerups(p), meter: Store.opens(p, 'meter'), ...fest });
   Sky.setConstellation(App.current.mode === 'campaign' ? level.sign.id : null);
+  powerSeen = {}; // a new level: the hand is dealt as it is, nothing to animate
   renderPowerbar();
   renderSidePanels(level);
   showIntro(level);
@@ -1899,31 +1901,126 @@ function showLevelCard(level) {
   card.querySelector('.lca-go').focus({ preventScroll: true });
 }
 
+// The power bar: a hand of tarot cards held up from the foot of the screen,
+// gently fanned, their lower halves out of sight. Each card carries its
+// powerup in a foil roundel, its short name on a ribbon and its count as the
+// card's index in the corner. Loaded, the card is drawn up and its emblem
+// flies into the launcher (back again when it's put back); a cast turns the
+// index over to one less, the last one turns the card face down (its back
+// has a + for brewing); a brew turns it face up. A free one (a Cosmic Charge,
+// a cauldron's brew) sends a cyan gleam across its card. While orbs fly the
+// hand lowers. The cards are kept between renders, so each change animates.
+const POWER_SHORT = { comet: 'Comet', bomb: 'Bomb', prism: 'Prism', crystal: 'Ball' };
+const powerSvg = id => { const e = POWERUPS[id].icon; return Icons.svg(Icons.EMOJI[e] || Icons.EMOJI[e.replace('\uFE0F', '')] || 'star'); };
+let powerSeen = {};
 function renderPowerbar() {
-  const p = App.player;
+  const p = App.player, g = App.game;
   const bar = $('powerbar');
   const open = Store.openPowerups(p);
   bar.hidden = !open.length;
-  bar.replaceChildren(...open.map(id => POWERUPS[id]).map(pu => {
-    const count = p.powerups[pu.id] || 0;
-    const g = App.game;
-    const active = (g.loaded === pu.id && !g.loadedFree) || (g.banked && g.banked.id === pu.id && !g.banked.free);
-    return el('button', {
-      type: 'button', id: `power-${pu.id}`, class: `power${count ? '' : ' empty'}${active ? ' active' : ''}`, 'aria-label': `${pu.name}: ${count} left`,
-      onclick: () => onPowerTap(pu.id),
-    }, [
-      el('span', { class: 'power-icon', text: pu.icon }),
-      el('span', { text: pu.name.replace('Moon ', '').replace(' Orb', '').replace('Crystal ', '') }),
-      el('span', { class: 'power-count', text: count ? String(count) : '+' }),
-    ]);
-  }));
+  let hand = bar.querySelector('.ph-hand');
+  if (!hand || hand.dataset.open !== open.join()) {
+    hand = el('div', { class: 'ph-hand', style: { '--n': open.length } });
+    hand.dataset.open = open.join();
+    hand.append(...open.map((id, i) => el('button', {
+      type: 'button', id: `power-${id}`, class: 'power', style: { '--i': i }, onclick: () => onPowerTap(id),
+      html: `<span class="ph-c"><span class="ph-ix"><b class="ph-n"></b></span><span class="ph-r"></span><span class="ph-ic power-chip" aria-hidden="true">${powerSvg(id)}</span><span class="ph-name">${POWER_SHORT[id] || POWERUPS[id].name}</span>`
+        + `<span class="ph-back" aria-hidden="true"><b>+</b><i>${POWER_SHORT[id] || POWERUPS[id].name}</i></span><i class="ph-free"></i></span>`,
+    })));
+    bar.replaceChildren(hand);
+    powerSeen = {};
+  }
+  const flying = g && (g.phase === 'fly' || g.phase === 'settle');
+  hand.classList.toggle('wait', !!flying);
+  const still = U.reducedMotion();
+  for (const id of open) {
+    const b = $(`power-${id}`), pu = POWERUPS[id];
+    const count = p.powerups[id] || 0;
+    const on = !!g && ((g.loaded === id && !g.loadedFree) || (!!g.banked && g.banked.id === id && !g.banked.free));
+    const free = !!g && ((g.loaded === id && g.loadedFree) || (!!g.banked && g.banked.id === id && g.banked.free));
+    const was = powerSeen[id];
+    powerSeen[id] = { count, on, free };
+    b.classList.toggle('on', on);
+    b.classList.toggle('free', free);
+    b.setAttribute('aria-label', `${pu.name}: ${count ? `${count} left` : 'none left, tap to brew one'}${on ? ', loaded: tap to put it back' : ''}${free ? ', a free one is loaded' : ''}`);
+    if (!was || still) { powerCount(b, count); continue; }
+    // What changed since the last render, and how it shows.
+    if (on && !was.on) powerFly(b, true);
+    else if (!on && was.on && count === was.count) powerFly(b, false);
+    if (id === 'crystal' && count < was.count) powerFly(b, true, true);
+    if (free && !was.free) powerPlay(b.querySelector('.ph-c'), 'ph-gleam', 700);
+    if (count < was.count) powerUse(b, count);
+    else if (count > was.count) powerTurn(b, () => powerCount(b, count)).then(() => powerSparks(b));
+    else powerCount(b, count);
+  }
+}
+
+function powerCount(b, n) {
+  b.querySelector('.ph-n').textContent = n || '';
+  b.classList.toggle('empty', !n);
+}
+function powerPlay(node, cls, ms) {
+  node.classList.remove(cls);
+  void node.offsetWidth;
+  node.classList.add(cls);
+  setTimeout(() => node.classList.remove(cls), ms);
+}
+// Turning a card over: it narrows to an edge, changes face, and opens out.
+async function powerTurn(b, set) {
+  const c = b.querySelector('.ph-c');
+  await c.animate([{ transform: 'scaleX(1)' }, { transform: 'scaleX(0.04)' }], { duration: 170, easing: 'ease-in' }).finished.catch(() => {});
+  set();
+  await c.animate([{ transform: 'scaleX(0.04)' }, { transform: 'scaleX(1.06)', offset: 0.7 }, { transform: 'scaleX(1)' }], { duration: 260, easing: 'ease-out' }).finished.catch(() => {});
+}
+// One used: the index turns over to one less; the last turns the card face down.
+async function powerUse(b, n) {
+  if (!n) { await new Promise(r => setTimeout(r, 200)); powerTurn(b, () => powerCount(b, 0)); return; }
+  const ix = b.querySelector('.ph-n');
+  await ix.animate([{ transform: 'rotateX(0)' }, { transform: 'rotateX(90deg)' }], { duration: 150, easing: 'ease-in' }).finished.catch(() => {});
+  powerCount(b, n);
+  ix.animate([{ transform: 'rotateX(-90deg)', color: '#fff' }, { transform: 'rotateX(0)' }], { duration: 260, easing: 'ease-out' });
+}
+// The launcher, on the screen.
+function launcherAt() {
+  const g = App.game, r = g.canvas.getBoundingClientRect();
+  return { x: r.left + g.shooterX * g.scale, y: r.top + g.shooterY * g.scale, d: GRID.R * 2.2 * g.scale };
+}
+// The card's emblem flies into the launcher along an arc (or back from it);
+// the Crystal Ball's fades as it arrives (its foresight is the launcher's).
+function powerFly(b, out, fade = false) {
+  const ic = b.querySelector('.ph-ic'), r = ic.getBoundingClientRect(), L = launcherAt();
+  const a = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  const [from, to] = out ? [a, L] : [L, a];
+  const w = out ? r.width : L.d, s = out ? L.d / r.width : r.width / L.d;
+  const f = el('div', { class: 'ph-lift power-chip', 'aria-hidden': 'true', html: powerSvg(b.id.slice(6)) });
+  f.style.cssText = `left:${from.x - w / 2}px;top:${from.y - w / 2}px;width:${w}px;height:${w}px`;
+  document.body.append(f);
+  const dx = to.x - from.x, dy = to.y - from.y, arc = out ? 50 : 36;
+  f.animate([0, 0.25, 0.5, 0.75, 1].map(t => ({
+    transform: `translate(${dx * t}px, ${dy * t - arc * 4 * t * (1 - t)}px) scale(${1 + ((fade ? 1.6 : s) - 1) * t})`,
+    opacity: fade ? 1 - t * t : 1, offset: t,
+  })), { duration: out ? 540 : 460, easing: 'cubic-bezier(.4, 0, .4, 1)', fill: 'forwards' }).finished.catch(() => {}).then(() => f.remove());
+}
+// A ring of foil sparks over the card's index (a brew).
+function powerSparks(b) {
+  const r = b.querySelector('.ph-ix').getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + Math.random() * 0.5, d = 16 * (0.7 + Math.random() * 0.5);
+    const s = el('i', { class: 'ph-spark', 'aria-hidden': 'true' });
+    s.style.cssText = `left:${x}px;top:${y}px`;
+    document.body.append(s);
+    s.animate([
+      { transform: 'translate(-50%, -50%) scale(0.3)', opacity: 1 },
+      { transform: `translate(calc(-50% + ${Math.cos(a) * d}px), calc(-50% + ${Math.sin(a) * d}px)) scale(1) rotate(90deg)`, opacity: 0 },
+    ], { duration: 520 * (0.8 + Math.random() * 0.4), easing: 'cubic-bezier(.15, .7, .3, 1)' }).finished.catch(() => {}).then(() => s.remove());
+  }
 }
 
 function onPowerTap(id) {
   const p = App.player, g = App.game;
   Sound.unlock();
   if (g.phase === 'over' || g.phase === 'frenzy' || g.phase === 'fly' || g.phase === 'settle') {
-    if (g.phase === 'fly' || g.phase === 'settle') toast('Wait for the orbs to settle…');
+    if (g.phase === 'fly' || g.phase === 'settle') { powerNo(id); toast('Wait for the orbs to settle…'); }
     return;
   }
   if (g.loaded === id && !g.loadedFree) { g.unloadPowerup(); renderPowerbar(); return; }
@@ -1946,8 +2043,14 @@ function onPowerTap(id) {
     if (id === 'crystal') Store.usePowerup(p, 'crystal');
     renderPowerbar();
   } else {
+    powerNo(id);
     toast(g.loaded && g.banked ? 'Both slots are full: cast one first!' : 'Wait for the orbs to settle…');
   }
+}
+// Not now: the card shakes its head.
+function powerNo(id) {
+  const c = $(`power-${id}`)?.querySelector('.ph-c');
+  if (c && !U.reducedMotion()) powerPlay(c, 'ph-no', 360);
 }
 
 // The HUD score counts up to the real score rather than jumping to it.
@@ -2006,7 +2109,7 @@ function updateHud(s) {
     tk.classList.toggle('blessed', App.game.tokenMult > 1);
     if (!fresh && s.tokens > (lastHud.tokens || 0)) bump('hudTokens');
   }
-  if (lastHud.loaded !== s.loaded || lastHud.loadedFree !== s.loadedFree || lastHud.banked !== s.banked) renderPowerbar();
+  if (lastHud.loaded !== s.loaded || lastHud.loadedFree !== s.loadedFree || lastHud.banked !== s.banked || lastHud.phase !== s.phase) renderPowerbar();
   if (lastHud.spiritsLeft !== undefined && s.spiritsLeft < lastHud.spiritsLeft) $('announcer').textContent = `${s.spiritsLeft} left to free`;
   lastHud = s;
 }
@@ -3409,62 +3512,217 @@ const OBSTACLE_NAMES = {
   crystal: '💎 Crystal', lock: '🌿 Thorns', veil: '🌫️ Veiled', shift: `${Icons.mark('shift')} Shifting`, timer: '⏳ Hourglass',
   hex: '🧿 Hex', cauldron: `${Icons.mark('cauldron')} Cauldron`, mirror: '🪞 Mirrors', shade: '🍄 Nightshade', wander: '🪐 Wandering', eclipse: '🌑 Eclipse',
 };
+// The Star Forge as an alchemist's bench. The difficulties are four potions
+// on a shelf, each bottle shaped and coloured for its danger, its name and
+// words beside it; the chosen one glows and bubbles. Sky and Goal are racks
+// of glass vials lying on their side; the chosen one fills with glowing
+// liquid, and when the tall-sky rule moves the other rack, one vial drains as
+// the other fills, the reason written under the racks. The cosmic code is
+// inked on a strip of parchment (the real box to type in lies over it); the
+// bone die smudges the ink away and the new code is written letter by
+// letter. The sky brews in a round flask over a burner, its facts written
+// beside it as a recipe. Cast the sky turns up the flame: the flask boils,
+// the cork flies, and the stars pour out of the neck.
 // The Star Forge is open from the start (its lesson after level 15 shows the way).
 function openForge() {
   renderForge();
   showScreen('forgeScreen');
 }
 
+const FORGE_SKY = [['any', '✨ Surprise'], ['static', '🌌 Still sky'], ['reveal', '🗼 Tall sky']];
+const FORGE_GOAL = [['any', '✨ Surprise'], ['clear', '🧹 Clear all'], ['rescue', '🐾 Free familiars']];
+// A potion for each difficulty: its bottle's shape, its liquid's colour.
+function forgeBottle(id) {
+  const B = {
+    gentle: { c: 'color-mix(in srgb, var(--text) 70%, var(--sky2))', glass: 'M15 6h8v9c7 3 11 9 11 17 0 10-7 18-15 18S4 42 4 32c0-8 4-14 11-17Z', lq: 'M5.4 34h27.2c-.6 8-7 15-13.6 15S6 42 5.4 34Z', ck: 'M14 1h10v6H14Z' },
+    mystic: { c: 'var(--foil)', glass: 'M15 4h8v12l9 6v26a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3V22l9-6Z', lq: 'M7.4 30h23.2v18a1.6 1.6 0 0 1-1.6 1.6H9a1.6 1.6 0 0 1-1.6-1.6Z', ck: 'M14 0h10v5H14Z' },
+    wicked: { c: 'var(--seal)', glass: 'M16 4h6v10l10 22c3 7-1 15-9 15H15c-8 0-12-8-9-15L16 14Z', lq: 'M9.3 32h19.4l2 4.8c2.3 5.6-.8 12.6-7.4 12.6H14.7c-6.6 0-9.7-7-7.4-12.6Z', ck: 'M15 0h8v5h-8Z' },
+    nightmare: { c: 'color-mix(in srgb, var(--jet) 80%, var(--seal))', glass: 'M16 3h6v8c5 2 9 5 9 11v24c0 3-2 5-5 5H12c-3 0-5-2-5-5V22c0-6 4-9 9-11Z', lq: 'M8.4 22h21.2v24c0 2.2-1.5 3.6-3.6 3.6H12c-2.1 0-3.6-1.4-3.6-3.6Z', ck: 'M15 0h8v4h-8Z' },
+  }[id] || {};
+  const eye = id === 'nightmare' ? '<path d="M13 36Q19 31 25 36Q19 41 13 36Z" style="fill:var(--seal)"/><circle cx="19" cy="36" r="2" style="fill:var(--brew)"/>' : '';
+  return `<svg viewBox="0 0 38 56" aria-hidden="true" style="--c:${B.c}"><ellipse class="glow" cx="19" cy="38" rx="20" ry="16" style="fill:var(--c)"/><path class="lq" d="${B.lq}"/>${eye}<path class="gl" d="${B.glass}"/><path class="ck" d="${B.ck}"/><path class="hl" d="M9 26q-1 6 0 12"/>`
+    + '<circle class="bb" cx="15" cy="44" r="1.6"/><circle class="bb" cx="22" cy="46" r="1.2"/><circle class="bb" cx="18" cy="42" r="1"/></svg>';
+}
+// A round flask, its neck and cork, over a burner; the globe of sky sits in its bulb (under the glass lines).
+const FORGE_FLASK = '<svg viewBox="0 0 164 200" aria-hidden="true">'
+  + '<path class="br" d="M56 194h52l5 6H51Z"/><path class="br" d="M71 182h22v12H71Z"/>'
+  + '<path class="fl2" d="M82 182c-6-6-8-12-2-20 1 6 5 6 6 2 4 6 4 12-4 18Z"/><path class="fl" d="M82 182c-4-4-5-9-1-14 1 4 3 4 4 1 3 5 2 9-3 13Z"/>'
+  + '<path class="gl" d="M70 8h24v36a60 60 0 1 1-24 0Z"/><path class="gl2" d="M68 3h28v7H68Z"/>'
+  + '<path class="hl" d="M40 84a46 46 0 0 1 18-22M74 14v26"/><path class="ck" d="M71 -8h22l-2 14H73Z"/></svg>';
+// Stars poured out of the neck: a fan of them thrown upward.
+const forgeFountain = () => Array.from({ length: 20 }, (_, i) => {
+  const a = (-58 + (i * 116) / 19 + (i % 3 - 1) * 5) * Math.PI / 180, d = 70 + ((i * 47) % 70), z = i % 3 ? 4.6 : 7;
+  return `<path class="ab-spark" style="--dx:${Art.r2(Math.sin(a) * d)}px;--dy:${Art.r2(-Math.cos(a) * d)}px;--sd:${(i * 7) % 9 * 45}ms" d="${Art.s4(0, 0, z)}"/>`;
+}).join('');
+// A bone die showing n pips.
+const DIE_PIPS = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]], 5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]] };
+const forgeDie = n => `<svg viewBox="0 0 46 46" aria-hidden="true"><g><path class="sd" d="M9 9L15 3H42V30L36 36Z"/><rect class="fc" x="4" y="9" width="32" height="32" rx="9"/>${DIE_PIPS[n].map(([a, b]) => `<circle class="pip" cx="${20 + a * 8}" cy="${25 + b * 8}" r="3"/>`).join('')}</g></svg>`;
+let forgeDieFace = 6;
+
+// The bench's fixed parts, laid out once; renderForge marks the choices.
+function forgeBuild() {
+  const f = App.forge;
+  const pick = (key, id) => () => {
+    if (App.forge.casting || f[key] === id) return;
+    f[key] = id; Sound.click(); forgeFit(key); renderForge();
+  };
+  $('forgeDifficulty').replaceChildren(...Object.values(DIFFICULTIES).map(d => el('button', {
+    type: 'button', role: 'radio', class: 'ab-pt', 'data-v': d.id, onclick: pick('difficulty', d.id),
+    html: `${forgeBottle(d.id)}<span class="tx"><b>${Icons.html(d.icon)}${d.label}</b><small></small></span>`,
+  })));
+  [...$('forgeDifficulty').children].forEach((b, i) => { b.querySelector('small').textContent = Object.values(DIFFICULTIES)[i].blurb; });
+  const rack = (id, items, key) => $(id).replaceChildren(...items.map(([v, label]) => el('button', {
+    type: 'button', role: 'radio', class: 'ab-vl', 'data-v': v, onclick: pick(key, v),
+    html: `<i class="lq"></i>${Icons.html(label.split(' ')[0])}<span>${label.slice(label.indexOf(' ') + 1)}</span>`,
+  })));
+  rack('forgeLayout', FORGE_SKY, 'layout');
+  rack('forgeObjective', FORGE_GOAL, 'objective');
+  $('forgeShuffle').innerHTML = forgeDie(forgeDieFace);
+  $('forgeFlask').insertAdjacentHTML('beforeend', `${FORGE_FLASK}<div class="ab-stars"><svg viewBox="-90 -150 180 180" aria-hidden="true">${forgeFountain()}</svg></div>`);
+  $('forgeBoil').innerHTML = Array.from({ length: 9 }, (_, i) => `<i style="--k:${i};left:${8 + ((i * 37) % 84)}%"></i>`).join('');
+}
+
 function renderForge() {
   const f = App.forge;
-  const radio = (container, items, key) => {
-    $(container).replaceChildren(...items.map(([id, label, desc]) => el('button', {
-      type: 'button', role: 'radio', class: desc ? 'choice' : 'chip', 'aria-checked': String(f[key] === id),
-      onclick: () => { f[key] = id; Sound.click(); forgeFit(key); renderForge(); },
-    }, desc ? [el('span', { class: 'choice-title', html: label }), el('span', { class: 'choice-desc', text: desc })] : label)));
-  };
-  radio('forgeDifficulty', Object.values(DIFFICULTIES).map(d => [d.id, `<b>${Icons.html(d.icon)}</b>${d.label}`, d.blurb]), 'difficulty');
-  radio('forgeLayout', [['any', '✨ Surprise'], ['static', '🌌 Still sky'], ['reveal', '🗼 Tall sky']], 'layout');
-  radio('forgeObjective', [['any', '✨ Surprise'], ['clear', '🧹 Clear all'], ['rescue', '🐾 Free familiars']], 'objective');
+  if (!$('forgeDifficulty').children.length) forgeBuild();
+  for (const [id, key] of [['forgeDifficulty', 'difficulty'], ['forgeLayout', 'layout'], ['forgeObjective', 'objective']]) {
+    for (const b of $(id).children) b.setAttribute('aria-checked', String(b.dataset.v === f[key]));
+  }
   const code = $('forgeCode');
   if (document.activeElement !== code) code.value = f.code;
+  if (!$('forgeTiles').dataset.code || $('forgeTiles').dataset.code !== f.code) forgeLetters(f.code, '');
   // Board now, calibrated casts once the taps and typing settle.
   const params = Levels.forge(f);
   const quick = Levels.generate(params, { calibrate: false });
   showForgeLevel(quick);
   if (quick.estimated) Calibration.later(params, lvl => { if (App.screen === 'forgeScreen') showForgeLevel(lvl); });
 }
+// The code inked on the parchment: one letter each, a caret slot while there's room.
+function forgeLetters(code, cls) {
+  const t = $('forgeTiles');
+  t.dataset.code = code;
+  t.innerHTML = [...code].map((x, i) => `<span class="ab-lt ${cls}" style="--k:${i}">${x}</span>`).join('') + (code.length < 8 ? '<span class="ab-lt slot"></span>' : '');
+}
 
 // A tall sky is always about freeing familiars, so it can't go with "Clear
-// all": picking one moves the other along, and says why.
+// all": picking one moves the other along, and says why under the racks
+// (one vial drains as the other fills).
 function forgeFit(changed) {
   const f = App.forge;
   if (f.layout !== 'reveal' || f.objective !== 'clear') return;
-  if (changed === 'layout') { f.objective = 'rescue'; toast('A tall sky always has familiars to free.'); }
-  else { f.layout = 'static'; toast('Clear all is played on a still sky.'); }
+  const [key, from, to, msg] = changed === 'layout' ? ['objective', 'clear', 'rescue', 'A tall sky always has familiars to free.'] : ['layout', 'reveal', 'static', 'Clear all is played on a still sky.'];
+  f[key] = to;
+  const rack = $(key === 'layout' ? 'forgeLayout' : 'forgeObjective');
+  const a = rack.querySelector(`[data-v="${from}"]`), b = rack.querySelector(`[data-v="${to}"]`);
+  a.classList.add('drain'); b.classList.add('fillslow');
+  setTimeout(() => { a.classList.remove('drain'); b.classList.remove('fillslow'); }, 1400);
+  const note = $('forgeNote');
+  note.textContent = msg;
+  note.classList.add('on');
+  clearTimeout(forgeFit.timer);
+  forgeFit.timer = setTimeout(() => note.classList.remove('on'), 4000);
 }
 
 function showForgeLevel(lvl) {
   const f = App.forge;
   const theme = getTheme(App.player.theme);
-  drawPreview($('forgePreview'), lvl, theme);
+  forgeSky($('forgePreview'), lvl, theme);
   const best = App.player.forge[`${f.difficulty}|${f.code}`];
   $('forgeFacts').replaceChildren(
-    el('b', { text: goalText(lvl, theme, true) }),
-    el('span', { text: `${lvl.estimated ? '…' : lvl.shots} casts · ${lvl.palette.length} colours` }),
-    el('span', { text: lvl.layout === 'reveal' ? `Tall sky · ${lvl.board.rows.length} rows` : `Still sky${lvl.descendEvery ? ' · descending veil' : ''}` }),
-    Object.keys(lvl.obstacles || {}).length ? el('span', { text: Object.keys(lvl.obstacles).map(id => OBSTACLE_NAMES[id]).join(' · ') }) : null,
-    best ? el('span', { text: `Your best: ${U.fmtNum(best)}` }) : el('span', { text: 'Costs a life only if you lose.' }),
+    el('li', { class: 'ab-goal', text: goalText(lvl, theme, true) }),
+    el('li', { text: `${lvl.estimated ? '…' : lvl.shots} casts · ${lvl.palette.length} colours` }),
+    el('li', { text: lvl.layout === 'reveal' ? `Tall sky · ${lvl.board.rows.length} rows` : `Still sky${lvl.descendEvery ? ' · descending veil' : ''}` }),
+    Object.keys(lvl.obstacles || {}).length ? el('li', { text: Object.keys(lvl.obstacles).map(id => OBSTACLE_NAMES[id]).join(' · ') }) : null,
+    best ? el('li', { class: 'ab-best', text: `Your best: ${U.fmtNum(best)}` }) : el('li', { text: 'Costs a life only if you lose.' }),
   );
+}
+
+// The level's sky in the flask's round glass: every orb as the board draws
+// it (lit from the upper left, familiars in their glass) at the screen's
+// sharpness, the whole sky fitted in.
+function forgeSky(cv, lvl, T) {
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return;
+  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  g.save(); g.beginPath(); g.arc(w / 2, h / 2, w / 2, 0, Math.PI * 2); g.clip();
+  const pad = 0.14, rows = lvl.board.rows.length;
+  let scale = (w * (1 - 2 * pad)) / GRID.W;
+  const room = h * (1 - 2 * pad);
+  const tall = n => (GRID.R * 2 + (n - 1) * GRID.RH) * scale;
+  if (tall(rows) > room) scale *= room / tall(rows);
+  const x0 = (w - GRID.W * scale) / 2, y0 = h * pad + Math.max(0, (room - tall(rows)) / 2);
+  const R = GRID.R * scale * 0.92;
+  const shade = (hex, t) => { const n = parseInt(hex.slice(1), 16), c = [(n >> 16) & 255, (n >> 8) & 255, n & 255]; return `rgb(${c.map(v => Math.round(v * (1 - Math.abs(t)) + (t > 0 ? 255 : 0) * Math.abs(t))).join(',')})`; };
+  for (const [r, c, o] of lvl.board.cells()) {
+    const x = x0 + lvl.board.x(r, c) * scale, y = y0 + lvl.board.y(r) * scale;
+    const fill = o.kind === 'stone' ? T.stone.fill : o.kind === 'spirit' ? T.spirit.fill : o.kind === 'mirror' ? '#d6e2f5' : o.kind === 'shade' ? '#4a1d8f' : o.kind === 'cauldron' ? '#2a2633' : o.veil ? '#9b92b8' : T.orbs[o.color].fill;
+    g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2);
+    if (o.kind === 'spirit') {
+      g.fillStyle = fill; g.globalAlpha = 0.35; g.fill(); g.globalAlpha = 1;
+      g.lineWidth = Math.max(1, R * 0.16); g.strokeStyle = 'rgba(255,255,255,0.85)'; g.stroke();
+      if (R > 4.5) Familiars.draw(g, T.spirit.icon, x, y + R * 0.04, R * 1.5);
+    } else {
+      const lg = g.createRadialGradient(x - R * 0.35, y - R * 0.4, R * 0.1, x, y, R);
+      lg.addColorStop(0, shade(fill, 0.45)); lg.addColorStop(0.55, fill); lg.addColorStop(1, shade(fill, -0.45));
+      g.fillStyle = lg; g.fill();
+      if (R > 3) { g.beginPath(); g.ellipse(x - R * 0.34, y - R * 0.42, R * 0.3, R * 0.17, -0.5, 0, Math.PI * 2); g.fillStyle = 'rgba(255,255,255,0.8)'; g.fill(); }
+    }
+    const ring = o.kind === 'star' ? '#ffe066' : o.crystal ? '#dff6ff' : o.lock ? '#8fd16a' : o.hex ? '#d38cff' : o.timer ? '#ffe9a0' : null;
+    if (ring) { g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.lineWidth = Math.max(1.2, R * 0.2); g.strokeStyle = ring; g.stroke(); }
+  }
+  g.restore();
 }
 
 $('forgeCode').addEventListener('input', e => {
   const v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
   e.target.value = v;
-  if (v.length >= 1) { App.forge.code = v; renderForge(); }
+  if (v.length >= 1) {
+    const grew = v.length > App.forge.code.length;
+    App.forge.code = v;
+    forgeLetters(v, '');
+    if (grew && !U.reducedMotion()) { const l = $('forgeTiles').querySelectorAll('.ab-lt:not(.slot)')[v.length - 1]; l.style.setProperty('--k', 0); l.classList.add('ink'); }
+    renderForge();
+  }
 });
-$('forgeShuffle').addEventListener('click', () => { App.forge.code = Levels.randomCode(); Sound.swap(); renderForge(); });
-$('forgePlay').addEventListener('click', () => { Sound.unlock(); startForge(App.forge); });
+$('forgeCode').addEventListener('focus', () => $('forgeBench').classList.add('typing'));
+$('forgeCode').addEventListener('blur', () => $('forgeBench').classList.remove('typing'));
+// The die: the ink smudges away, the die tumbles, the new code is written letter by letter.
+$('forgeShuffle').addEventListener('click', () => {
+  if (App.forge.casting) return;
+  App.forge.code = Levels.randomCode();
+  Sound.swap();
+  let k = forgeDieFace;
+  while (k === forgeDieFace) k = 1 + Math.floor(Math.random() * 6);
+  forgeDieFace = k;
+  const die = $('forgeShuffle');
+  die.innerHTML = forgeDie(k);
+  if (U.reducedMotion()) { renderForge(); return; }
+  replayClass(die, 'roll');
+  $('forgeTiles').querySelectorAll('.ab-lt:not(.slot)').forEach(l => l.classList.add('smudge'));
+  setTimeout(() => { forgeLetters(App.forge.code, 'ink'); renderForge(); }, 450);
+});
+// Cast the sky: the flame flares, the flask boils, the cork flies, the stars pour out, then the level.
+$('forgePlay').addEventListener('click', () => {
+  Sound.unlock();
+  const f = App.forge;
+  if (f.casting) return;
+  if (U.reducedMotion()) { startForge(f); return; }
+  f.casting = true;
+  const bench = $('forgeBench');
+  $('forgeFlask').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  bench.classList.add('casting');
+  setTimeout(() => bench.querySelector('.ab-stars').classList.add('go'), 800);
+  setTimeout(() => {
+    f.casting = false;
+    bench.classList.remove('casting');
+    bench.querySelector('.ab-stars').classList.remove('go');
+    startForge(f);
+  }, 1700);
+});
 
 // ---------- Apothecary ----------
 function openShop() {
@@ -3472,75 +3730,448 @@ function openShop() {
   showScreen('shopScreen');
 }
 
-// A buy button. One the player can't afford yet is red and says how much
-// more stardust it needs, so it never reads as just greyed out.
-function priceButton(p, price, label, buy) {
-  const short = price - p.stardust;
-  return short > 0
-    ? el('button', { type: 'button', class: 'btn btn-cant', disabled: true }, [el('span', {}, label), el('small', { class: 'btn-sub', text: `Need ${U.fmtNum(short)} more ✨` })])
-    : el('button', { type: 'button', class: 'btn btn-primary', onclick: buy }, label);
-}
-// The same, for a dialog's action: { label, cant } (see openModal).
+// A dialog's buy action: { label, cant } (see openModal). One the player
+// can't afford yet is red and says how much more stardust it needs.
 const priceAction = (p, price, label) => (p.stardust < price ? { label: [el('span', {}, label), el('small', { class: 'btn-sub', text: `Need ${U.fmtNum(price - p.stardust)} more ✨` })], cant: true } : { label });
+
+// The Apothecary as a brewing. At the top a cauldron bubbles over a fire;
+// its brew is the Life Elixir, and the ten lives are heart bubbles rising
+// over it, full ones red, missing ones empty glass, the count on a plate on
+// its belly. Below, the powerups are recipes on a parchment scroll, in the
+// order they arrive, each with a Brew button (out of reach it says how much
+// more stardust it needs). The next powerup is a recipe not yet written.
+// Brewing pours the stardust into the pot, the brew turns the powerup's
+// colour and boils, and the powerup rises out of the steam and flies down to
+// its recipe, whose count turns over; a refill boils the brew and fills the
+// empty heart bubbles one by one.
+const BREW_HUE = {
+  comet: ['color-mix(in srgb, var(--seal) 35%, #ff7a2e)', '#ffc14d'],
+  bomb: ['color-mix(in srgb, var(--jet) 70%, #000)', 'var(--foil)'],
+  prism: ['#9a63ff', '#3fe0a0'],
+  crystal: ['#58b8ff', '#e8eefc'],
+};
+const SHOP_HINT = 'Stardust ✨ is earned by winning levels, collecting golden orbs and drawing your daily fortune.';
+// A heart, centred at (x, y), s wide (the heart icon's shape).
+function heartPath(x, y, s) {
+  const k = s / 17, r2 = Art.r2;
+  const P = (px, py) => `${r2(x + (px - 12) * k)} ${r2(y + (py - 13) * k)}`;
+  return `M${P(12, 20.5)}C${P(8, 18)} ${P(3.5, 14.2)} ${P(3.5, 9.2)}A${r2(4.6 * k)} ${r2(4.6 * k)} 0 0 1 ${P(12, 6.6)}A${r2(4.6 * k)} ${r2(4.6 * k)} 0 0 1 ${P(20.5, 9.2)}C${P(20.5, 14.2)} ${P(16, 18)} ${P(12, 20.5)}Z`;
+}
+// The hearth: fire, cauldron, brew, steam, and the lives as heart bubbles.
+function shopHearth(lives) {
+  const W = 328, cx = W / 2;
+  const hearts = Array.from({ length: CONFIG.MAX_LIVES }, (_, i) => {
+    const [x, y] = Art.pol(cx, 118, 104, -78 + i * (156 / 9));
+    return `<g class="life${i < lives ? ' on' : ''}" style="--ld:${-i * 0.4}s"><circle class="hb" cx="${x}" cy="${y}" r="13"/><path class="hh" d="${heartPath(x, y + 1, 17)}"/><path class="hbl" d="M${Art.r2(x - 8)} ${Art.r2(y - 3)}A9 9 0 0 1 ${Art.r2(x - 3)} ${Art.r2(y - 8.5)}"/></g>`;
+  }).join('');
+  const bubbles = [[-30, 0.2], [-8, 1.1], [16, 0.6], [36, 1.6], [-44, 1.4], [4, 1.9]].map(([dx, d]) => `<circle class="bub" cx="${cx + dx}" cy="${108 - Math.abs(dx) * 0.04}" r="${4 + Math.abs(dx) % 3}" style="--bd:${d}s"/>`).join('');
+  const steam = [[-26, 0], [6, 1.2], [30, 2.3]].map(([dx, d]) => `<path class="steam" style="--sd:${d}s" d="M${cx + dx} 96C${cx + dx - 8} 84 ${cx + dx + 8} 74 ${cx + dx} 62"/>`).join('');
+  const flames = [[-30, 24, 'fl1'], [-12, 32, 'fl1'], [8, 34, 'fl1'], [28, 26, 'fl1'], [-20, 20, 'fl2'], [0, 26, 'fl2'], [18, 20, 'fl2'], [-4, 14, 'fl3'], [10, 12, 'fl3']]
+    .map(([dx, h, c]) => `<path class="flame ${c}" d="M${cx + dx - 9} 214C${cx + dx - 9} ${214 - h * 0.5} ${cx + dx - 2} ${214 - h * 0.7} ${cx + dx} ${214 - h}C${cx + dx + 2} ${214 - h * 0.7} ${cx + dx + 9} ${214 - h * 0.5} ${cx + dx + 9} 214Z"/>`).join('');
+  const puffs = [[-20, 0], [10, 0.15], [30, 0.3]].map(([dx, d]) => `<circle class="puff" style="--pd:${d}s" cx="${cx + dx}" cy="92" r="14"/>`).join('');
+  return Art.uniq(`<svg viewBox="0 0 ${W} 224" aria-hidden="true"><defs>${Art.rg('cdF', cx, 214, 90, '#ff8a3d', 0.7, [0.4, 0.25])}<clipPath id="cdB@"><ellipse cx="${cx}" cy="106" rx="66" ry="11"/></clipPath></defs>`
+    + `<ellipse class="glowF" cx="${cx}" cy="210" rx="120" ry="40" fill="url(#cdF@)"/>`
+    + `<path class="log" d="M${cx - 60} 212L${cx + 50} 202L${cx + 54} 212L${cx - 56} 222Z"/><path class="log" d="M${cx + 60} 212L${cx - 50} 202L${cx - 54} 212L${cx + 56} 222Z"/>`
+    + flames
+    + `<path class="iron" d="M${cx - 52} 196L${cx - 62} 214L${cx - 52} 214L${cx - 40} 198ZM${cx + 52} 196L${cx + 62} 214L${cx + 52} 214L${cx + 40} 198Z"/>`
+    + `<path class="iron" d="M${cx - 72} 106C${cx - 92} 128 ${cx - 92} 170 ${cx - 60} 192C${cx - 30} 208 ${cx + 30} 208 ${cx + 60} 192C${cx + 92} 170 ${cx + 92} 128 ${cx + 72} 106Z"/>`
+    + `<path class="ironL" d="M${cx - 74} 130C${cx - 76} 150 ${cx - 70} 168 ${cx - 56} 180"/>`
+    + `<ellipse class="rim" cx="${cx}" cy="106" rx="76" ry="15"/><ellipse class="brew" cx="${cx}" cy="106" rx="66" ry="11"/>`
+    + `<g clip-path="url(#cdB@)"><ellipse class="brewL" cx="${cx - 18}" cy="103" rx="34" ry="5"/>${bubbles}</g>`
+    + `<path class="rimL" d="M${cx - 70} 102C${cx - 50} 94 ${cx + 50} 94 ${cx + 70} 102"/>`
+    + steam + puffs + hearts + '</svg>');
+}
+const dustText = n => `<span class="nw">${U.fmtNum(n)} ${Icons.svg('dust')}</span>`;
+// A Brew (or Refill) button: the price under the word; out of reach, red,
+// saying how much more it needs, so it never reads as just greyed out.
+function brewButton(p, id) {
+  if (id === 'lives' && p.lives >= CONFIG.MAX_LIVES) return el('button', { type: 'button', class: 'btn btn-primary cd-btn', disabled: true }, 'Lives full');
+  const price = CONFIG.PRICES[id], short = price - p.stardust;
+  if (short > 0) return el('button', { type: 'button', class: 'btn btn-cant cd-btn', disabled: true, html: `<span>${dustText(price)}</span><small class="btn-sub">Need ${dustText(short)} more</small>` });
+  return el('button', { type: 'button', class: 'btn btn-primary cd-btn', onclick: () => shopBuy(id), html: `<span>${id === 'lives' ? 'Refill' : 'Brew'}</span><small class="btn-sub">${dustText(price)}</small>` });
+}
+const shopArrival = () => [...POWERUP_IDS].sort((a, b) => POWERUPS[a].from - POWERUPS[b].from);
 
 function renderShop() {
   const p = App.player;
-  Icons.setText($('shopDust'), `✨ ${U.fmtNum(p.stardust)}`);
-  const open = Store.openPowerups(p);
-  const items = open.map(id => POWERUPS[id]).map(pu => el('div', { class: 'shop-item' }, [
-    el('span', { class: 'shop-icon', text: pu.icon }),
-    el('span', { class: 'shop-name', text: pu.name }),
-    el('span', { class: 'shop-desc', text: pu.desc }),
-    el('span', { class: 'shop-owned', text: `Owned: ${p.powerups[pu.id] || 0}` }),
-    priceButton(p, CONFIG.PRICES[pu.id], `${CONFIG.PRICES[pu.id]} ✨`, () => { if (Store.spend(p, CONFIG.PRICES[pu.id], `powerup:${pu.id}`)) { Store.givePowerup(p, pu.id); Sound.coin(); Sound.powerup(); toast(`${pu.icon} ${pu.name} brewed!`); renderShop(); } }),
-  ]));
   Store.refreshLives(p);
-  items.push(el('div', { class: 'shop-item' }, [
-    el('span', { class: 'shop-icon', text: '💜' }),
-    el('span', { class: 'shop-name', text: 'Life Elixir' }),
-    el('span', { class: 'shop-desc', text: `Refill all ${CONFIG.MAX_LIVES} lives at once.` }),
-    el('span', { class: 'shop-owned', text: `Lives: ${p.lives}/${CONFIG.MAX_LIVES}` }),
-    p.lives >= CONFIG.MAX_LIVES
-      ? el('button', { type: 'button', class: 'btn btn-primary', disabled: true }, 'Lives full')
-      : priceButton(p, CONFIG.PRICES.lives, `${CONFIG.PRICES.lives} ✨`, () => { if (Store.spend(p, CONFIG.PRICES.lives, 'lives')) { Store.refillLives(p); Sound.powerup(); toast('Lives refilled! 💜'); renderShop(); } }),
-  ]));
-  const next = POWERUP_IDS.map(id => POWERUPS[id]).filter(pu => !open.includes(pu.id)).sort((a, b) => a.from - b.from)[0];
-  if (next) items.push(el('p', { class: 'shop-next', text: open.length ? `More powerups arrive as you play: the next at level ${next.from}.` : `Powerups arrive as you play: the first at level ${next.from}.` }));
-  $('shopGrid').replaceChildren(...items);
+  $('shopDust').innerHTML = `<span class="cd-dust">${Icons.svg('dust')} <b class="cd-num">${U.fmtNum(p.stardust)}</b></span>`;
+  const open = Store.openPowerups(p), ids = shopArrival().filter(id => open.includes(id));
+  const next = shopArrival().map(id => POWERUPS[id]).find(pu => !open.includes(pu.id));
+  const rec = id => el('div', { class: 'cd-rec', 'data-rec': id }, [
+    el('span', { class: 'cd-round', html: `<span class="cd-pw power-chip">${powerSvg(id)}</span>` }),
+    el('div', {}, [el('p', { class: 'cd-name', text: POWERUPS[id].name }), el('p', { class: 'cd-have', html: `You have <b data-own="${id}">${p.powerups[id] || 0}</b>` })]),
+    el('div', { 'data-price': id }, [brewButton(p, id)]),
+    el('p', { class: 'cd-rdesc', text: POWERUPS[id].desc }),
+  ]);
+  const nextRec = next && el('div', { class: 'cd-rec faded' }, [
+    el('span', { class: 'cd-round', 'aria-hidden': 'true', text: '?' }),
+    el('div', {}, [el('p', { class: 'cd-name', text: `Level ${next.from}` }), el('p', { class: 'cd-have', text: 'not yet written' })]),
+    el('span'),
+    el('p', { class: 'cd-rdesc', html: `${ids.length ? 'More powerups arrive as you play: the next' : 'Powerups arrive as you play: the first'} <span class="nw">at level ${next.from}.</span>` }),
+  ]);
+  $('shopGrid').replaceChildren(
+    el('div', { class: 'cd-hearth', 'data-hearth': '', html: `${shopHearth(p.lives)}<span class="cd-plate">Life Elixir<b><span data-lives>${p.lives}/${CONFIG.MAX_LIVES}</span> <small>lives</small></b></span>` }),
+    el('div', { class: 'cd-erow' }, [el('p', { text: `The Life Elixir: refill all ${CONFIG.MAX_LIVES} lives at once.` }), el('div', { 'data-price': 'lives' }, [brewButton(p, 'lives')])]),
+    el('div', { class: 'cd-scroll' }, [...ids.map(rec), nextRec].filter(Boolean)),
+    el('p', { class: 'panel-hint center cd-hint', text: SHOP_HINT }),
+  );
+}
+
+// Every price after a buy (what's affordable has changed); counts and the
+// balance are left to the moves, which end on the same numbers.
+function shopPrices() {
+  const p = App.player;
+  for (const box of $('shopGrid').querySelectorAll('[data-price]')) box.replaceChildren(brewButton(p, box.dataset.price));
+}
+// Stardust flying from the balance into the pot: little stars on an arc,
+// one after another. Returns how long it takes.
+function shopDustFly(from, to, n) {
+  const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+  const x0 = a.left + a.width / 2, y0 = a.top + a.height / 2, dx = b.left + b.width / 2 - x0, dy = b.top + b.height / 2 - y0;
+  const ms = 600, gap = 55;
+  for (let i = 0; i < n; i++) {
+    const s = el('i', { class: 'cd-fly', 'aria-hidden': 'true', html: Icons.svg('dust') });
+    s.style.cssText = `left:${x0 - 9}px;top:${y0 - 9}px`;
+    document.body.append(s);
+    const wob = (i % 2 ? 1 : -1) * (10 + i * 3);
+    s.animate([
+      { transform: 'translate(0, 0) scale(0.5) rotate(0deg)', opacity: 0 },
+      { transform: `translate(${dx * 0.45 + wob}px, ${dy * 0.45 - 30}px) scale(1.1) rotate(90deg)`, opacity: 1, offset: 0.45 },
+      { transform: `translate(${dx}px, ${dy}px) scale(0.4) rotate(200deg)`, opacity: 0.2 },
+    ], { duration: ms, delay: i * gap, easing: 'cubic-bezier(.4, .1, .5, 1)', fill: 'both' }).finished.catch(() => {}).then(() => s.remove());
+  }
+  return ms + (n - 1) * gap;
+}
+function countBetween(node, a, b, ms, f = x => U.fmtNum(Math.round(x))) {
+  const t0 = performance.now();
+  const step = t => {
+    const k = Math.min(1, (t - t0) / ms);
+    node.textContent = f(a + (b - a) * (1 - (1 - k) ** 3));
+    if (k < 1 && node.isConnected) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+const replayClass = (node, cls) => { node.classList.remove(cls); void node.offsetWidth; node.classList.add(cls); };
+function brewTo(h, id) {
+  const c = BREW_HUE[id];
+  if (c) { h.style.setProperty('--brew', c[0]); h.style.setProperty('--brew2', c[1]); } else { h.style.removeProperty('--brew'); h.style.removeProperty('--brew2'); }
+}
+
+function shopBuy(id) {
+  const p = App.player, price = CONFIG.PRICES[id];
+  const before = { dust: p.stardust, lives: p.lives, owned: p.powerups[id] || 0 };
+  if (id === 'lives') {
+    if (!Store.spend(p, price, 'lives')) return;
+    Store.refillLives(p); Sound.powerup(); toast('Lives refilled! 💜');
+  } else {
+    if (!Store.spend(p, price, `powerup:${id}`)) return;
+    Store.givePowerup(p, id); Sound.coin(); Sound.powerup(); toast(`${POWERUPS[id].icon} ${POWERUPS[id].name} brewed!`);
+  }
+  shopPrices();
+  const grid = $('shopGrid'), h = grid.querySelector('[data-hearth]'), pot = h.querySelector('.brew');
+  const num = $('shopDust').querySelector('.cd-num'), lives = h.querySelector('[data-lives]');
+  const own = id === 'lives' ? null : grid.querySelector(`[data-own="${id}"]`);
+  if (U.reducedMotion()) {
+    num.textContent = U.fmtNum(p.stardust);
+    if (own) own.textContent = p.powerups[id] || 0;
+    lives.textContent = `${p.lives}/${CONFIG.MAX_LIVES}`;
+    h.querySelectorAll('.life').forEach((g, i) => g.classList.toggle('on', i < p.lives));
+    return;
+  }
+  const t = shopDustFly($('shopDust').querySelector('.ic'), pot, id === 'lives' ? 7 : 6);
+  countBetween(num, before.dust, p.stardust, t);
+  if (id === 'lives') {
+    setTimeout(() => {
+      replayClass(h, 'boil');
+      h.querySelectorAll('.life').forEach((g, i) => { if (i >= before.lives) { g.style.setProperty('--fd', `${(i - before.lives) * 0.14}s`); g.classList.add('on', 'fill'); } });
+      countBetween(lives, before.lives, CONFIG.MAX_LIVES, (CONFIG.MAX_LIVES - before.lives) * 140 + 300, x => `${Math.round(x)}/${CONFIG.MAX_LIVES}`);
+    }, t - 150);
+    return;
+  }
+  const row = grid.querySelector(`[data-rec="${id}"]`);
+  setTimeout(() => { brewTo(h, id); replayClass(h, 'boil'); }, t - 200);
+  // The powerup rises from the steam, then flies down to its recipe.
+  setTimeout(() => {
+    if (!row.isConnected) return;
+    const a = pot.getBoundingClientRect(), b = row.querySelector('.cd-round').getBoundingClientRect();
+    const x0 = a.left + a.width / 2, y0 = a.top + a.height / 2;
+    const f = el('span', { class: 'cd-flyer power-chip', 'aria-hidden': 'true', html: powerSvg(id) });
+    f.style.cssText = `left:${x0 - 22}px;top:${y0 - 22}px`;
+    document.body.append(f);
+    f.animate([
+      { transform: 'translate(0, 10px) scale(0.3)', opacity: 0 },
+      { transform: 'translate(0, -50px) scale(1.4)', opacity: 1, offset: 0.35 },
+      { transform: 'translate(0, -56px) scale(1.4)', opacity: 1, offset: 0.5 },
+      { transform: `translate(${b.left + b.width / 2 - x0}px, ${b.top + b.height / 2 - y0}px) scale(0.85)`, opacity: 1 },
+    ], { duration: 1300, easing: 'cubic-bezier(.4, .1, .4, 1)', fill: 'both' }).finished.catch(() => {}).then(() => f.remove());
+  }, t + 150);
+  setTimeout(() => { replayClass(row, 'got'); own.textContent = p.powerups[id] || 0; replayClass(own, 'cd-flip'); }, t + 1400);
+  setTimeout(() => brewTo(h, 'lives'), t + 1700);
 }
 
 // ---------- Themes ----------
+// The everyday themes are tarot cards painted in their own decks: the sky
+// and orbs in the window, the familiar beneath, the name on the plate. The
+// festival themes sit on the Wheel of the Year: a real wheel, its rim the
+// twelve months, each festival's window marked on it and its medallion at
+// its sabbat's place in the year. The wheel is turned so today is under the
+// gold index at the top, so the running festival is lit beside it and the
+// rest come round clockwise. Open now glows, its festival falling in the
+// glass; earned glass is lit, with a gold star; not open is smoked glass with
+// the day it returns etched on it. Under the wheel, a reading of the
+// medallion chosen (at first the running one). A tap on a card or an open
+// medallion switches the theme, the new deck growing out of it; a tap on
+// smoked glass lights a trail along the rim from today to its window.
 function openThemes() {
-  renderThemes();
+  renderThemes(true);
   showScreen('themesScreen');
 }
 
-function renderThemes() {
-  const p = App.player;
-  const fest = festNow(p);
-  const card = t => {
-    const open = Store.themeAvailable(p, t, fest);
-    let tag = t.tagline;
-    if (t.festival && !p.themesOwned.includes(t.id)) {
-      const f = Seasons.byId(t.festival);
-      tag = open ? `${f.icon} ${f.name} festival · ${fest.daysLeft}d left to earn it` : `${f.icon} Returns for ${f.name} · ${fmtDay(Seasons.upcoming(f).start)}`;
-    } else if (t.festival) tag = `${Seasons.byId(t.festival).icon} Earned at ${Seasons.byId(t.festival).name}`;
-    return el('button', {
-      type: 'button', class: `theme-card palette${open ? '' : ' locked'}`, style: themeVars(t), 'aria-pressed': String(p.theme === t.id),
-      'aria-disabled': open ? null : 'true',
-      onclick: () => {
-        if (!open) { toast(`${t.name} returns for ${Seasons.byId(t.festival).name} ✦`); return; }
-        useTheme(t.id);
-        renderThemes();
-      },
-    }, [themeSwatch(t), el('span', { class: 'theme-name', text: t.name }), el('span', { class: open ? 'theme-tag' : 'theme-tag lock-note', text: open ? tag : `🔒 ${tag.replace(/^\S+ /, '')}` })]);
+const DAY_MS_UI = 86400000;
+const festIcon = f => Icons.EMOJI[f.icon] || Icons.EMOJI[f.icon.replace(/️/g, '')] || 'wheel';
+// Every theme now: { t, id, kind: base|fest, st: base|open|earned|waiting, … };
+// festivals in FESTIVALS order (fests) and as the year brings them, the running one first (year).
+function themeState(p) {
+  const now = Seasons.now(), cur = festNow(p, now);
+  const base = Object.values(THEMES).filter(t => !t.festival).map(t => ({ t, id: t.id, kind: 'base', st: 'base', inUse: p.theme === t.id }));
+  const fests = FESTIVALS.map(f => {
+    const t = THEMES[f.id], owned = p.themesOwned.includes(f.id), open = cur?.id === f.id;
+    const w = Seasons.upcoming(f, now);
+    return {
+      t, f, id: f.id, kind: 'fest', st: owned ? 'earned' : open ? 'open' : 'waiting', inUse: p.theme === f.id,
+      daysLeft: open ? cur.daysLeft : 0, start: w.start, end: w.end, daysUntil: Math.max(0, Math.ceil((w.start - now) / DAY_MS_UI)),
+      tokens: open ? Store.festival(p, cur).tokens : 0, goal: FEST_LAST(), icon: festIcon(f),
+      warm: open ? 1 : Math.max(0, Math.min(1, 1 - Math.ceil((w.start - now) / DAY_MS_UI) / 330)),
+      running: open,
+    };
+  });
+  const year = [...fests].sort((a, b) => (a.running ? -1 : b.running ? 1 : a.start - b.start));
+  const all = [...base, ...fests];
+  return { now, cur, base, fests, year, get: id => all.find(x => x.id === id) };
+}
+function themeWords(x) {
+  if (x.kind === 'base') return { name: x.t.name, tag: x.t.tagline };
+  const { f, t } = x;
+  if (x.st === 'open') return { name: t.name, tag: t.tagline, left: `${plural(x.daysLeft, 'day', 'days')} left to earn it`, keep: 'Finish its track to keep it', count: `${x.tokens} of ${x.goal}`, glyph: f.token.glyph, token: f.token.name };
+  if (x.st === 'earned') return { name: t.name, tag: t.tagline, line: `Earned at ${f.name}` };
+  const until = x.daysUntil === 1 ? 'tomorrow' : `in ${x.daysUntil} days`;
+  return { name: t.name, tag: t.tagline, until, note: `${t.name} returns for ${f.name} on ${fmtDay(x.start)}, ${until}.` };
+}
+function themeLabel(x) {
+  const W = themeWords(x);
+  const tail = x.kind === 'base' ? W.tag : x.st === 'open' ? `open now, ${W.left}. ${W.keep}: ${W.count} ${W.token}` : x.st === 'earned' ? `${W.line}, yours to keep` : `not open: ${W.note}`;
+  return [W.name, x.inUse ? 'in use' : '', tail].filter(Boolean).join(', ');
+}
+const themeAttrs = x => `type="button" data-t="${x.id}" aria-pressed="${x.inUse}"${x.st === 'waiting' ? ' aria-disabled="true"' : ''} aria-label="${escHtml(themeLabel(x))}"`;
+// A theme's own colours, for an element that previews it (.palette).
+const themePal = t => escHtml(Object.entries({ ...themeVars(t), '--sky0': t.sky[0], '--sky1': t.sky[1], '--sky2': t.sky[2] }).map(([k, v]) => `${k}:${v}`).join(';'));
+
+// ---- Drawn parts: a theme's sky and orbs, lit as the game lights them ----
+const THEME_ORB_DEFS = '<radialGradient id="oShade@" cx=".36" cy=".34" r=".78"><stop offset=".45" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".6"/></radialGradient>'
+  + '<radialGradient id="oLit@" cx=".34" cy=".3" r=".5"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>'
+  + '<filter id="oSil@" x="-20%" y="-20%" width="140%" height="140%"><feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .82 0"/></filter>';
+function themeOrb(x, y, r, o) {
+  const { r2 } = Art;
+  return `<g><circle cx="${r2(x)}" cy="${r2(y)}" r="${r2(r)}" style="fill:${o.fill}"/><circle cx="${r2(x)}" cy="${r2(y)}" r="${r2(r)}" fill="url(#oLit@)"/><circle cx="${r2(x)}" cy="${r2(y)}" r="${r2(r)}" fill="url(#oShade@)"/>`
+    + (r >= 7 ? `<text x="${r2(x)}" y="${r2(y + r * 0.04)}" font-size="${r2(r * 1.02)}" text-anchor="middle" dominant-baseline="central" filter="url(#oSil@)" class="th-gl">${escHtml(o.glyph)}</text>` : '')
+    + `<ellipse cx="${r2(x - r * 0.36)}" cy="${r2(y - r * 0.46)}" rx="${r2(r * 0.3)}" ry="${r2(r * 0.17)}" fill="#fff" opacity=".85" transform="rotate(-28 ${r2(x - r * 0.36)} ${r2(y - r * 0.46)})"/></g>`;
+}
+// A theme's sky with its orbs over the box (x, y, w, h): rows of orbs, hex-packed about cy (0-1 down the box).
+function themeScene(t, { x = 0, y = 0, w, h, rows = [4, 3], r, cy = 0.5, moon = true, seed = 7, stars = 14, id = 'sky' }) {
+  const { r2, circ, rng } = Art;
+  const R = r ?? Math.min(w / (Math.max(...rows) * 2 + 1.2), h / (rows.length * 1.8 + 1.4));
+  const rowH = R * 1.74, top = y + h * cy - ((rows.length - 1) * rowH) / 2;
+  let k = 0;
+  const orbs = rows.map((n, i) => Array.from({ length: n }, (_, j) => themeOrb(x + w / 2 + (j - (n - 1) / 2) * R * 2.06, top + i * rowH, R, t.orbs[k++ % t.orbs.length])).join('')).join('');
+  const rnd = rng(seed);
+  return `<defs><linearGradient id="${id}@" x1="0" y1="${y}" x2="0" y2="${y + h}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${t.sky[0]}"/><stop offset=".6" stop-color="${t.sky[1]}"/><stop offset="1" stop-color="${t.sky[2]}"/></linearGradient></defs>`
+    + `<rect x="${r2(x)}" y="${r2(y)}" width="${r2(w)}" height="${r2(h)}" fill="url(#${id}@)"/>`
+    + `<path class="th-specks" d="${Array.from({ length: stars }, () => circ(x + rnd() * w, y + rnd() * h, 0.3 + rnd() * 0.9)).join('')}"/>`
+    + (moon ? `<circle cx="${r2(x + w * 0.84)}" cy="${r2(y + h * 0.17)}" r="${r2(Math.min(w, h) * 0.07)}" style="fill:${t.moon.color};opacity:.9"/>` : '')
+    + orbs;
+}
+// The festival's effect, a few pieces falling through a lit preview (snow, leaves, fireflies, embers).
+function themeFx(f, x, y, w, h, n, seed) {
+  const { r2, circ, rng } = Art;
+  const type = f.overlay.type, rnd = rng(seed);
+  const color = f.overlay.colors ? f.overlay.colors[0] : type === 'snow' ? '#fff' : f.token.color;
+  return `<g style="--fxc:${color}">${Array.from({ length: n }, () => {
+    const px = x + rnd() * w, py = y + rnd() * h, s = 0.8 + rnd() * 1.4, d = (rnd() * 4).toFixed(2), dur = (3 + rnd() * 3).toFixed(2);
+    const shape = type === 'snow' ? circ(px, py, s) : type === 'fireflies' || type === 'embers' ? circ(px, py, s * 0.8) : `M${r2(px)} ${r2(py - s * 1.6)}Q${r2(px + s * 1.4)} ${r2(py)} ${r2(px)} ${r2(py + s * 1.6)}Q${r2(px - s * 1.4)} ${r2(py)} ${r2(px)} ${r2(py - s * 1.6)}Z`;
+    return `<path class="th-fx th-fx-${type}" style="--d:-${d}s;--dur:${dur}s;--fall:${r2(h * 0.5)}px" d="${shape}"/>`;
+  }).join('')}</g>`;
+}
+// A drawn icon centred at (x, y), size across, inside an svg.
+function themeIconAt(name, x, y, size, cls = '') {
+  const s = Icons.svg(name), r2 = Art.r2;
+  const inner = s.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '');
+  const cl = (s.match(/class="([^"]*)"/) || [null, 'ic'])[1];
+  return `<g class="${cl} ${cls}" transform="translate(${r2(x - size / 2)} ${r2(y - size / 2)}) scale(${r2(size / 24)})">${inner}</g>`;
+}
+
+// ---- The everyday decks: tarot cards ----
+function themeCardFace(t) {
+  const seed = t.id.length * 31 + 7;
+  return Art.uniq(`<svg class="tc-art" viewBox="0 0 100 160" aria-hidden="true"><defs>${THEME_ORB_DEFS}<clipPath id="tcw@"><rect x="9" y="17" width="82" height="101" rx="3"/></clipPath></defs>`
+    + '<rect class="K" width="100" height="160" rx="7"/>'
+    + `<g clip-path="url(#tcw@)">${themeScene(t, { x: 9, y: 17, w: 82, h: 101, rows: [4, 3], cy: 0.27, r: 8.2, seed, stars: 16 })}<g transform="translate(32 76) scale(1.5)">${Familiars.svg(t.spirit.icon)}</g></g>`
+    + '<rect class="N sf2" stroke-width="1" x="9" y="17" width="82" height="101" rx="3"/><rect class="C sf2" stroke-width=".8" x="9" y="122" width="82" height="31" rx="3"/>'
+    + `<path class="F" d="${Art.s4(50, 10.6, 3.6, 0.9)}"/><path class="F2" d="${Art.s4(16, 11, 2.2)}${Art.s4(84, 11, 2.2)}"/>`
+    + '<rect class="N sf" stroke-width="2.2" x="1.6" y="1.6" width="96.8" height="156.8" rx="6"/><rect class="N sf2" stroke-width=".7" x="5" y="5" width="90" height="150" rx="4"/></svg>');
+}
+const themeCard = (x, i) => `<button class="tc-slot${x.inUse ? ' using' : ''}" ${themeAttrs(x)} style="--i:${i}">`
+  + `<span class="tc-card palette" style="${themePal(x.t)}"><span class="tc-inner"><span class="tc-face">${themeCardFace(x.t)}<span class="tc-plate">${escHtml(x.t.name)}</span></span></span>`
+  + `${x.inUse ? '<span class="tc-use">In use</span>' : ''}</span><span class="tc-cap">${escHtml(x.t.tagline)}</span></button>`;
+
+// ---- The Wheel of the Year ----
+const WH = { C: 170, RIM: 168, BAND: 154, ARC: 147, MED: 116, MR: 27, LAB: 72, HUB: 44 };
+const WH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const whDoy = (m, d) => WH_DAYS.slice(0, m - 1).reduce((a, b) => a + b, 0) + d;
+// Degrees round the wheel from the winter solstice.
+const whAngOf = (m, d) => ((((whDoy(m, d) - whDoy(12, 21)) / 365) * 360) % 360 + 360) % 360;
+const whAng = date => whAngOf(date.getMonth() + 1, date.getDate());
+function whArc(r, a0, a1) {
+  const { C } = WH, [x0, y0] = Art.pol(C, C, r, a0), [x1, y1] = Art.pol(C, C, r, a1);
+  const sweep = ((a1 - a0) % 360 + 360) % 360;
+  return `M${x0} ${y0}A${r} ${r} 0 ${sweep > 180 ? 1 : 0} 1 ${x1} ${y1}`;
+}
+const whDay = d => d.toLocaleDateString(undefined, { day: 'numeric' });
+const whMon = d => d.toLocaleDateString(undefined, { month: 'short' });
+// A medallion: lit glass with the theme's sky and orbs and the sabbat's icon;
+// not open, smoked glass with the day it returns etched on it.
+function whMedal(x, cx, cy) {
+  const { MR } = WH, t = x.t, r2 = Art.r2, lit = x.st !== 'waiting';
+  const inner = lit
+    ? `<g clip-path="url(#whc-${x.id}@)">${themeScene(t, { x: cx - MR, y: cy - MR, w: MR * 2, h: MR * 2, rows: [3], r: 6.6, cy: 0.66, moon: false, seed: x.id.length * 13, stars: 6, id: `whs-${x.id}` })}`
+      + (x.st === 'open' ? themeFx(x.f, cx - MR, cy - MR, MR * 2, MR * 2, 9, 3) : '') + '</g>'
+      + themeIconAt(x.icon, cx, cy - 9, 17, 'wh-icon')
+    : `<circle class="wh-smoke" cx="${cx}" cy="${cy}" r="${MR}" style="--tint:${t.sky[1]}"/>`
+      + themeIconAt(x.icon, cx, cy - 12, 13, 'wh-icon dim')
+      + `<text class="wh-d" x="${cx}" y="${r2(cy + 6)}" text-anchor="middle">${escHtml(whDay(x.start))}</text><text class="wh-m" x="${cx}" y="${r2(cy + 16)}" text-anchor="middle">${escHtml(whMon(x.start))}</text>`;
+  return `<g class="wh-med ${x.st}${x.inUse ? ' using' : ''}" data-m="${x.id}" style="--i:${x.ord};--warm:${x.warm}">`
+    + `<circle class="wh-halo" cx="${cx}" cy="${cy}" r="${MR + 9}" fill="url(#whHalo@)"/>`
+    + `<clipPath id="whc-${x.id}@"><circle cx="${cx}" cy="${cy}" r="${MR}"/></clipPath>${inner}`
+    + `<ellipse class="wh-glint" cx="${r2(cx - MR * 0.38)}" cy="${r2(cy - MR * 0.5)}" rx="${r2(MR * 0.34)}" ry="${r2(MR * 0.17)}" transform="rotate(-30 ${r2(cx - MR * 0.38)} ${r2(cy - MR * 0.5)})"/>`
+    + `<circle class="wh-rim" cx="${cx}" cy="${cy}" r="${MR}"/>`
+    + (x.st === 'earned' ? `<path class="wh-kept" d="${Art.s4(cx + MR * 0.72, cy + MR * 0.72, 7.5, 2)}"/>` : '')
+    + (x.inUse ? `<g class="wh-ring"><circle cx="${cx}" cy="${cy}" r="${MR + 5}"/></g>` : '') + '</g>';
+}
+function whWheel(S) {
+  const { C, RIM, BAND, ARC, MED, MR, LAB, HUB } = WH, { pol, s4, r2 } = Art;
+  const A = whAng(S.now), th = a => ((a - A) % 360 + 360) % 360;
+  const parts = [];
+  let ticks = '', letters = '';
+  for (let m = 1; m <= 12; m++) {
+    const a0 = th(whAngOf(m, 1)), am = th(whAngOf(m, 15));
+    ticks += `M${pol(C, C, BAND, a0).join(' ')}L${pol(C, C, RIM - 2, a0).join(' ')}`;
+    const [lx, ly] = pol(C, C, (RIM + BAND) / 2, am);
+    letters += `<text x="${lx}" y="${ly}" transform="rotate(${r2(am)} ${lx} ${ly})" text-anchor="middle" dominant-baseline="central">${'JFMAMJJASOND'[m - 1]}</text>`;
+  }
+  parts.push(`<circle class="wh-rimband" cx="${C}" cy="${C}" r="${(RIM + BAND) / 2}" stroke-width="${RIM - BAND}"/>`
+    + `<circle class="wh-line" cx="${C}" cy="${C}" r="${RIM}"/><circle class="wh-line" cx="${C}" cy="${C}" r="${BAND}"/>`
+    + `<path class="wh-tick" d="${ticks}"/><g class="wh-months">${letters}</g>`);
+  parts.push(`<circle class="wh-track" cx="${C}" cy="${C}" r="${ARC}"/>`);
+  for (const x of S.fests) parts.push(`<path class="wh-arc ${x.st}" d="${whArc(ARC, th(whAng(x.start)), th(whAng(new Date(x.end - 1))))}"/>`);
+  parts.push(`<path class="wh-spoke" d="${S.fests.map(x => { const a = th(whAngOf(x.f.month, x.f.day)); return `M${pol(C, C, HUB + 2, a).join(' ')}L${pol(C, C, LAB - 9, a).join(' ')}M${pol(C, C, LAB + 9, a).join(' ')}L${pol(C, C, MED - MR, a).join(' ')}`; }).join('')}"/>`);
+  parts.push(`<circle class="wh-ring0" cx="${C}" cy="${C}" r="${MED}"/>`);
+  S.fests.forEach(x => {
+    const a = th(whAngOf(x.f.month, x.f.day)), low = a > 95 && a < 265;
+    const [x0, y0] = pol(C, C, LAB, low ? a + 40 : a - 40), [x1, y1] = pol(C, C, LAB, low ? a - 40 : a + 40);
+    parts.push(`<path id="whp-${x.id}@" d="M${x0} ${y0}A${LAB} ${LAB} 0 0 ${low ? 0 : 1} ${x1} ${y1}" fill="none"/>`
+      + `<text class="wh-lab ${x.st}" dominant-baseline="central"><textPath href="#whp-${x.id}@" startOffset="50%" text-anchor="middle">${escHtml(x.f.name)}</textPath></text>`);
+  });
+  parts.push(`<g class="wh-hub"><circle cx="${C}" cy="${C}" r="${HUB}" class="wh-hubdisc"/><circle cx="${C}" cy="${C}" r="${HUB - 6}" class="wh-line"/>`
+    + `<g class="wh-hubspin"><path class="wh-hubspokes" d="${Array.from({ length: 8 }, (_, i) => `M${pol(C, C, 9, i * 45).join(' ')}L${pol(C, C, HUB - 8, i * 45).join(' ')}`).join('')}"/>`
+    + `<path class="wh-hubstars" d="${Array.from({ length: 8 }, (_, i) => s4(...pol(C, C, HUB - 13, i * 45 + 22.5), 3, 0.8)).join('')}"/></g><circle cx="${C}" cy="${C}" r="8" class="wh-boss"/></g>`);
+  parts.push('<path class="wh-trail" d="" pathLength="1"/>');
+  S.fests.forEach(x => { const a = th(whAngOf(x.f.month, x.f.day)); x.ord = Math.round(a / 45); parts.push(whMedal(x, ...pol(C, C, MED, a))); });
+  const index = `<g class="wh-index"><path d="M${C - 8} -3L${C + 8} -3L${C} 11Z"/><text class="wh-today" x="${C}" y="-10" text-anchor="middle">Today, ${escHtml(fmtDay(S.now))}</text></g>`;
+  return Art.uniq(`<svg class="wh-svg" viewBox="-6 -26 352 372" aria-hidden="true"><defs>${THEME_ORB_DEFS}${Art.rgo('whHalo', 'var(--foil)', 0.75, [0.6, 0.3])}</defs>`
+    + `<g class="wh-dial">${parts.join('')}</g>${index}</svg>`);
+}
+// Real buttons over the medallions (the wheel is one svg).
+function whTargets(S) {
+  const { C, MED } = WH, A = whAng(S.now);
+  return S.fests.map(x => {
+    const a = (((whAngOf(x.f.month, x.f.day) - A) % 360) + 360) % 360, [cx, cy] = Art.pol(C, C, MED, a);
+    return `<button class="wh-hit" ${themeAttrs(x)} style="left:${Art.r2(((cx + 6) / 352) * 100)}%;top:${Art.r2(((cy + 26) / 372) * 100)}%"></button>`;
+  }).join('');
+}
+// The reading under the wheel: the festival chosen, printed in its own deck.
+function whReading(S, id) {
+  const x = S.get(id) || S.year[0], W = themeWords(x);
+  const line = x.st === 'open' ? `<p class="wh-st"><b>Open now</b> · ${escHtml(W.left)}</p><p class="wh-st2">${Icons.html(`${W.count} ${W.glyph}`)} gathered. ${escHtml(W.keep)}.</p>`
+    : x.st === 'earned' ? `<p class="wh-st"><b>Earned at ${escHtml(x.f.name)}</b> · yours any day</p>`
+    : `<p class="wh-st">Returns for ${escHtml(x.f.name)} on <b>${escHtml(fmtDay(x.start))}</b>, ${escHtml(W.until)}</p>`;
+  return `<div class="wh-read palette" style="${themePal(x.t)}" data-r="${x.id}"><p class="wh-rname">${escHtml(x.t.name)}${x.inUse ? ' <span class="wh-use">In use</span>' : ''}</p><p class="wh-rtag">${escHtml(x.t.tagline)}</p>${line}</div>`;
+}
+
+let themeSel = null;
+function renderThemes(deal = false, stamp = null) {
+  const p = App.player, S = themeState(p);
+  if (!themeSel || !S.get(themeSel) || S.get(themeSel).kind !== 'fest') themeSel = (S.fests.find(x => x.inUse) || S.year[0]).id;
+  const grid = $('themeGrid');
+  grid.classList.toggle('go', deal && !U.reducedMotion());
+  grid.innerHTML = `<div class="tc-grid">${S.base.map(themeCard).join('')}</div>`
+    + `<h3 class="theme-section">${Icons.svg('wheel')}Wheel of the Year</h3><p class="theme-section-sub">Each festival’s theme is open while it runs. Finish its track to keep it.</p>`
+    + `<div class="wh-box">${whWheel(S)}${whTargets(S)}</div><div class="wh-readbox" aria-live="polite">${whReading(S, themeSel)}</div>`;
+  grid.querySelectorAll('.wh-med').forEach(m => m.classList.toggle('sel', m.dataset.m === themeSel));
+  if (stamp) grid.querySelector(`[data-t="${stamp}"] .tc-use`)?.classList.add('stamp');
+  grid.onclick = e => {
+    const b = e.target.closest('[data-t]');
+    if (b) themeTap(S, S.get(b.dataset.t), b);
   };
-  $('themeGrid').replaceChildren(
-    ...Object.values(THEMES).filter(t => !t.festival).map(card),
-    el('h3', { class: 'theme-section', text: '☸️ Wheel of the Year' }),
-    el('p', { class: 'theme-section-sub', text: 'Each festival’s theme is open while it runs. Finish its track to keep it.' }),
-    ...FESTIVALS.map(f => card(THEMES[f.id])),
-  );
+  if (deal) setTimeout(() => grid.classList.remove('go'), 2600);
+}
+
+function themeSetReading(S, id) {
+  themeSel = id;
+  const box = $('themeGrid').querySelector('.wh-readbox');
+  box.innerHTML = whReading(S, id);
+  replayClass(box.firstElementChild, 'new');
+  $('themeGrid').querySelectorAll('.wh-med').forEach(m => m.classList.toggle('sel', m.dataset.m === id));
+}
+function themeTap(S, x, b) {
+  const grid = $('themeGrid');
+  if (x.kind === 'fest') themeSetReading(S, x.id);
+  if (x.st === 'waiting') {
+    // A trail along the rim from today to its window; the reading says when.
+    if (U.reducedMotion()) return;
+    const svg = grid.querySelector('.wh-svg'), trail = svg.querySelector('.wh-trail');
+    const a1 = (((whAng(x.start) - whAng(S.now)) % 360) + 360) % 360;
+    trail.setAttribute('d', whArc(WH.RIM + 5, 0.5, Math.max(1, a1)));
+    replayClass(trail, 'run');
+    replayClass(svg.querySelector(`.wh-med[data-m="${x.id}"]`), 'peek');
+    return;
+  }
+  if (x.inUse) {
+    if (x.kind === 'base') replayClass(b, 'again');
+    toast(`${x.t.name} is the theme in use ✦`);
+    return;
+  }
+  Sound.click();
+  const from = x.kind === 'base' ? b.querySelector('.tc-card') : grid.querySelector(`.wh-med[data-m="${x.id}"] .wh-rim`);
+  if (x.kind === 'base') b.classList.add('pick'); else grid.querySelector(`.wh-med[data-m="${x.id}"]`)?.classList.add('pick');
+  setTimeout(() => themeSwitch(x.id, from, x.kind === 'base' ? 'card' : 'circle'), U.reducedMotion() ? 0 : x.kind === 'base' ? 520 : 380);
+}
+// The switch: the screen drawn again in the new theme, growing out of the
+// card (or the medallion) over the old one. Where view transitions are
+// missing, or with reduced motion, it changes at once.
+function themeSwitch(id, from, kind) {
+  const go = () => { useTheme(id); renderThemes(false, id); };
+  if (!document.startViewTransition || U.reducedMotion() || !from) { go(); return; }
+  const r = from.getBoundingClientRect(), W = innerWidth, H = innerHeight;
+  const vt = document.startViewTransition(go);
+  vt.ready.then(() => {
+    let a, b;
+    if (kind === 'card') { a = `inset(${r.top}px ${W - r.right}px ${H - r.bottom}px ${r.left}px round 8px)`; b = 'inset(0px 0px 0px 0px round 0px)'; }
+    else {
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2, R = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy));
+      a = `circle(${Math.min(r.width, r.height) / 2}px at ${cx}px ${cy}px)`; b = `circle(${R}px at ${cx}px ${cy}px)`;
+    }
+    document.documentElement.animate({ clipPath: [a, b] }, { duration: 720, easing: 'cubic-bezier(.55, 0, .25, 1)', pseudoElement: '::view-transition-new(root)' });
+  }).catch(() => {});
 }
 
 // ---------- Daily fortune ----------
