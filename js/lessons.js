@@ -503,9 +503,7 @@ function words(s, str, x, y, size, color, font = SANS, weight = 800) {
   Icons.text(g, str, x, y, size, { colors: Icons.colors(s.theme.ui) });
 }
 function forgeHome(s, scroll, lit, pressed) {
-  const g = s.ctx, ui = s.theme.ui, dim = 'rgba(255,255,255,0.22)';
-  // A tile's icon line: its hue, a fifth of the way to white (.tile-icon .ic).
-  const tint = hex => { const n = parseInt(hex.slice(1), 16); return `rgb(${[16, 8, 0].map(b => Math.round(((n >> b) & 255) * 0.8 + 51)).join(',')})`; };
+  const g = s.ctx, ui = s.theme.ui;
   g.save();
   g.translate(0, -scroll);
   words(s, 'Infinite Bubble', 130, 13, 14, ui.foil, SERIF, 400);
@@ -520,22 +518,39 @@ function forgeHome(s, scroll, lit, pressed) {
   Icons.paint(g, 'chest', 191, 131, 36, { colors: Icons.colors(ui) });
   panel(s, 12, 154, 236, 44, '#6fb6ff'); bars(s, 22, 163, [70, 150, 150, 150]);
   panel(s, 12, 204, 236, 24, '#a98bff'); bars(s, 22, 212, [90, 130]);
-  // The menu's tiles, each in its hue (#mapButton… in css/style.css) with its icon.
-  const tiles = [[['Star Map', '#5ec8ff', 'map'], ['Star Forge', '#ff9a4d', 'ball'], ['Fortune', '#c58cff', 'card']], [['Apothecary', '#7ee08a', 'potion'], ['Themes', '#ff8cc6', 'palette'], ['Settings', dim, 'gear']]];
-  tiles.forEach((row, r) => row.forEach(([name, edge, icon], c) => {
-    const x = 12 + c * 81, y = 234 + r * 56, cx = x + 37, forge = r === 0 && c === 1;
-    g.save();
-    if (forge && pressed > 0) { g.translate(cx, y + 25); g.scale(1 - 0.06 * pressed, 1 - 0.06 * pressed); g.translate(-cx, -y - 25); }
-    if (forge && lit) {
-      const k = 0.5 + 0.5 * Math.sin(s.t * 5);
-      g.save(); g.shadowColor = ui.foil; g.shadowBlur = 8 + 8 * k;
-      rrect(g, x, y, 74, 50, 6); g.strokeStyle = ui.foil; g.lineWidth = 2.5; g.stroke(); g.restore();
-    }
-    panel(s, x, y, 74, 50, edge, ui.card2);
-    Icons.paint(g, icon, cx, y + 19, 22, { colors: { ...Icons.colors(ui), line: edge === dim ? ui.foil : tint(edge) } });
-    words(s, name, cx, y + 41, 8, ui.text);
-    g.restore();
-  }));
+  // The Curio Shelf (js/menu.js): two lacquer shelves, a name plate for each
+  // thing, and the things standing on them.
+  const lacquer = (x, y, w, h) => { g.fillStyle = ui.card2; g.fillRect(x, y, w, h); g.save(); g.globalAlpha = 0.45; g.fillStyle = ui.seal; g.fillRect(x, y, w, h); g.restore(); g.fillStyle = ui.foil; g.fillRect(x, y + 1.6, w, 0.7); };
+  const ring = (x, y, r, fill, line = ui.foil, lw = 1) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); if (fill) { g.fillStyle = fill; g.fill(); } if (line) { g.strokeStyle = line; g.lineWidth = lw; g.stroke(); } };
+  const fire = (x, y, k) => { g.fillStyle = '#ff8a3d'; g.beginPath(); g.ellipse(x, y - 3 * k, 2.2 * k, 3.6 * k, 0, 0, Math.PI * 2); g.fill(); g.fillStyle = '#ffc14d'; g.beginPath(); g.ellipse(x, y - 2.4 * k, 1.2 * k, 2.2 * k, 0, 0, Math.PI * 2); g.fill(); };
+  const orbs = s.theme.orbs.map(o => o.fill);
+  const things = {
+    map: (cx, by) => { g.fillStyle = ui.foil; g.fillRect(cx - 1, by - 8, 2, 6); g.fillRect(cx - 6, by - 2, 12, 2); ring(cx, by - 20, 11, s.theme.sky[1], ui.foil, 1.6); ring(cx - 3, by - 17, 2.4, ui.foil, null); ring(cx + 3, by - 23, 2.6, ui.seal || orbs[0], null); },
+    forge: (cx, by) => { fire(cx, by - 1, 0.9); ring(cx, by - 15, 8.5, '#0b0820', ui.foil, 1.1); [[-3, -16], [3, -16], [0, -12]].forEach(([dx, dy], i) => ring(cx + dx, by + dy, 2.2, orbs[i], null)); g.strokeStyle = ui.foil; g.strokeRect(cx - 2.2, by - 31, 4.4, 8); },
+    fortune: (cx, by) => { g.fillStyle = ui.card; g.fillRect(cx - 8, by - 31, 16, 25); g.strokeStyle = ui.foil; g.lineWidth = 1; g.strokeRect(cx - 8, by - 31, 16, 25); g.beginPath(); g.ellipse(cx, by - 18.5, 4.6, 2.4, 0, 0, Math.PI * 2); g.stroke(); ring(cx, by - 18.5, 1.4, ui.foil, null); g.fillStyle = ui.foil; g.fillRect(cx - 10, by - 6, 20, 2); },
+    shop: (cx, by) => { fire(cx, by, 1); g.fillStyle = '#16121c'; g.beginPath(); g.ellipse(cx, by - 13, 11, 8.5, 0, 0, Math.PI); g.fill(); g.fillStyle = ui.seal || '#c0304a'; g.beginPath(); g.ellipse(cx, by - 13, 9.5, 2.2, 0, 0, Math.PI * 2); g.fill(); [[-5, -22], [1, -26], [6, -21]].forEach(([dx, dy]) => ring(cx + dx, by + dy, 1.8, ui.seal || '#c0304a', null)); },
+    themes: (cx, by) => { ring(cx, by - 20, 10, null, ui.foil, 0.8); [[-0.4, orbs[2]], [0.4, orbs[3]], [0, orbs[0]]].forEach(([a, c]) => { g.save(); g.translate(cx, by - 4); g.rotate(a); g.fillStyle = ui.card; g.fillRect(-5.5, -22, 11, 17); g.strokeStyle = ui.foil; g.lineWidth = 0.8; g.strokeRect(-5.5, -22, 11, 17); ring(0, -15, 2.4, c, null); g.restore(); }); },
+    settings: (cx, by) => Icons.paint(g, 'gear', cx, by - 9, 16, { colors: Icons.colors(ui) }),
+  };
+  [[['Star Map', 'map'], ['Star Forge', 'forge'], ['Fortune', 'fortune']], [['Apothecary', 'shop'], ['Themes', 'themes'], ['Settings', 'settings']]].forEach((row, r) => {
+    const y = 234 + r * 56, by = y + 37;
+    lacquer(12, by, 236, 11);
+    g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(12, by + 11, 236, 1.6);
+    row.forEach(([name, k], c) => {
+      const cx = 12 + c * 81 + 37, forge = k === 'forge';
+      g.save();
+      if (forge && pressed > 0) { g.translate(cx, y + 25); g.scale(1 - 0.06 * pressed, 1 - 0.06 * pressed); g.translate(-cx, -y - 25); }
+      if (forge && lit) {
+        const glow = 0.5 + 0.5 * Math.sin(s.t * 5);
+        g.save(); g.globalAlpha = 0.25 + 0.25 * glow; ring(cx, by - 16, 17, ui.foil, null); g.restore();
+      }
+      things[k](cx, by);
+      g.fillStyle = 'rgba(0,0,0,0.85)'; g.fillRect(cx - 27, by + 2.5, 54, 8);
+      g.fillStyle = ui.foil; g.fillRect(cx - 27, by + 2.5, 54, 0.5); g.fillRect(cx - 27, by + 10, 54, 0.5);
+      words(s, name, cx, by + 6.6, 7, ui.foil, SERIF, 400);
+      g.restore();
+    });
+  });
   g.restore();
 }
 // The Star Forge as the alchemist's bench (js/ui.js renderForge): potions

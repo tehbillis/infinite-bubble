@@ -84,13 +84,14 @@
 
       <button type="button" class="grimoire-strip" id="grimoireStrip"></button>
 
-      <nav class="home-grid" aria-label="Menu">
-        <button type="button" class="tile" id="mapButton"><span class="tile-icon">🗺️</span><span>Star Map</span></button>
-        <button type="button" class="tile" id="forgeButton"><span class="tile-icon">🔮</span><span>Star Forge</span></button>
-        <button type="button" class="tile" id="fortuneButton"><span class="tile-icon">🃏</span><span>Daily Fortune</span><span class="badge" id="fortuneBadge" hidden>!</span></button>
-        <button type="button" class="tile" id="shopButton"><span class="tile-icon">🧪</span><span>Apothecary</span></button>
-        <button type="button" class="tile" id="themesButton"><span class="tile-icon">🎨</span><span>Themes</span></button>
-        <button type="button" class="tile" id="settingsButton"><span class="tile-icon">⚙️</span><span>Settings</span></button>
+      <!-- The Curio Shelf: the drawings are put in by js/ui.js renderShelf. -->
+      <nav class="home-grid m-menu" id="homeMenu" aria-label="Menu">
+        <button type="button" class="tile" id="mapButton" data-k="map"><span class="sh-obj" aria-hidden="true"></span><span class="sh-shelf"><span class="sh-plate"><span class="sh-name">Star Map</span></span></span></button>
+        <button type="button" class="tile" id="forgeButton" data-k="forge"><span class="sh-obj" aria-hidden="true"></span><span class="sh-shelf"><span class="sh-plate"><span class="sh-name">Star Forge</span></span></span></button>
+        <button type="button" class="tile" id="fortuneButton" data-k="fortune"><span class="sh-obj" aria-hidden="true"></span><span class="sh-shelf"><span class="sh-plate"><span class="sh-name">Daily Fortune</span></span></span></button>
+        <button type="button" class="tile" id="shopButton" data-k="shop"><span class="sh-obj" aria-hidden="true"></span><span class="sh-shelf"><span class="sh-plate"><span class="sh-name">Apothecary</span></span></span></button>
+        <button type="button" class="tile" id="themesButton" data-k="themes"><span class="sh-obj" aria-hidden="true"></span><span class="sh-shelf"><span class="sh-plate"><span class="sh-name">Themes</span></span></span></button>
+        <button type="button" class="tile" id="settingsButton" data-k="settings"><span class="sh-obj" aria-hidden="true"></span><span class="sh-shelf"><span class="sh-plate"><span class="sh-name">Settings</span></span></span></button>
       </nav>
     </section>
 
@@ -219,6 +220,7 @@
   <script src="js/streak.js"></script>
   <script src="js/art.js"></script>
   <script src="js/tarot.js"></script>
+  <script src="js/menu.js"></script>
   <script src="js/util.js"></script>
   <script src="js/board.js"></script>
   <script src="js/solver.js"></script>

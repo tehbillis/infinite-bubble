@@ -499,7 +499,7 @@ function renderHome() {
   renderPlayButton(lp, Store.firstWinAvailable(p));
   // Levels past the pre-baked table calibrate on the device: do it now, idle, so Play is instant.
   if (Levels.generate(lp, { calibrate: false }).estimated) Calibration.later(lp, () => {}, 400);
-  $('fortuneBadge').hidden = !Store.dailyAvailable(p);
+  renderShelf(p);
   renderFestivalBanner();
   renderProgressRow();
   renderRaceCard();
@@ -845,6 +845,38 @@ function festivalWinRow(p, fest, gained, blessed) {
     return WIN_PACE.bar * 2 + 300 + WIN_PACE.zoom - WIN_PACE.gap;
   };
   return row;
+}
+
+// ---------- The Curio Shelf: the home menu ----------
+// Six things on two shelves (js/menu.js), drawn in the theme in use: the
+// globe shows the constellation of the chapter being played, and the spread
+// is the theme in use between two others. While a fortune waits, the Eye is
+// open and the wall behind it glows.
+function renderShelf(p) {
+  MenuArt.setTheme(getTheme(p.theme), Object.values(THEMES), Levels.campaign(p.unlocked).sign.id);
+  for (const b of $('homeMenu').children) b.querySelector('.sh-obj').innerHTML = MenuArt.SHELF[b.dataset.k]();
+  shelfFortune(Store.dailyAvailable(p));
+}
+function shelfFortune(waiting) {
+  const b = $('fortuneButton');
+  b.classList.toggle('waiting', waiting);
+  if (waiting) b.setAttribute('aria-label', 'Daily Fortune: a card is waiting'); else b.removeAttribute('aria-label');
+}
+// A tap: the thing's own moment (.tap: the globe's ring spins, the cork
+// flies, the Eye opens wide, the hearts rise…), and its screen opens a beat
+// later, once the moment has begun. At once with reduced motion.
+const SHELF_BEAT = 260;
+let shelfGoing = false;
+function shelfButton(id, open) {
+  $(id).addEventListener('click', e => {
+    const b = e.currentTarget;
+    if (U.reducedMotion()) { open(); return; }
+    if (shelfGoing) return;
+    shelfGoing = true;
+    replayClass(b, 'tap');
+    setTimeout(() => b.classList.remove('tap'), 950);
+    setTimeout(() => { shelfGoing = false; if (App.screen === 'homeScreen') open(); }, SHELF_BEAT);
+  });
 }
 
 // ---------- Grimoire ----------
@@ -1408,18 +1440,18 @@ $('playButton').addEventListener('click', () => {
   b.classList.add('starting');
   setTimeout(() => { if (App.player === p && App.screen === 'homeScreen') startCampaign(p.unlocked); b.classList.remove('starting'); }, PLAY_START);
 });
-$('mapButton').addEventListener('click', openMap);
-$('forgeButton').addEventListener('click', openForge);
-$('shopButton').addEventListener('click', openShop);
+shelfButton('mapButton', openMap);
+shelfButton('forgeButton', openForge);
+shelfButton('shopButton', openShop);
 $('dustPill').addEventListener('click', openShop);
-$('themesButton').addEventListener('click', openThemes);
+shelfButton('themesButton', openThemes);
 $('grimoireStrip').addEventListener('click', () => {
   Sound.click();
   const owing = Grimoire.owing(App.player);
   if (owing.length) openSigils(owing, renderGrimoireStrip); else openGrimoire();
 });
-$('settingsButton').addEventListener('click', openSettings);
-$('fortuneButton').addEventListener('click', openFortune);
+shelfButton('settingsButton', openSettings);
+shelfButton('fortuneButton', openFortune);
 $('livesPill').addEventListener('click', livesModal);
 for (const b of document.querySelectorAll('.back')) b.addEventListener('click', () => { Sound.click(); goHome(); });
 $('raceCard').addEventListener('click', openRace);
@@ -4263,7 +4295,7 @@ function openFortune() {
     const streak = Store.claimDaily(p, i);
     grant(p, reward, 'fortune');
     Tuning.use(p, 'fortune');
-    $('fortuneBadge').hidden = true;
+    shelfFortune(false);
     const giftAt = ms('--fo-gift-at', 1300);
     setTimeout(() => {
       if (!fo.isConnected) return;
