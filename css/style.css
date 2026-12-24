@@ -107,7 +107,7 @@ h1, h2, h3, p { margin: 0; }
 
 /* A bubble in CSS, lit like the game's: no ring, and light catching the far
    edge in the bubble's own colour. The logo, avatars, Star Map levels and
-   theme swatches (sigils are struck coins, and keep their rims). */
+   theme swatches. */
 .logo-orb, .avatar, .node, .theme-swatch i {
   background:
     var(--gloss),
@@ -152,8 +152,8 @@ h1, h2, h3, p { margin: 0; }
 
 /* ---------- Cards, buttons, inputs ---------- */
 /* Every card: black stock, one dim foil rule, a hard shadow. */
-.panel, .festival-banner, .prog-card, .grimoire-strip,
-.sigil-card, .player-pick, .side-panel, .race-sky, .race-group {
+.panel, .festival-banner, .prog-card,
+.player-pick, .side-panel, .race-sky, .race-group {
   background: var(--card);
   border: 2px solid var(--rule);
   border-radius: var(--radius);
@@ -2356,7 +2356,7 @@ body:has(#gameScreen:not([hidden])) .toast { bottom: calc(96px + var(--safe-bott
 .vc-ledger .chest-title { margin: 0; font-weight: 800; font-size: 0.9rem; line-height: 1.2; }
 .vc-ledger .chest-main { display: flex; flex-direction: column; gap: 2px; }
 .vc-ledger .chest-main .quest-bar { margin: 2px 0 1px; }
-.vc-ledger .ledger-sub, .vc-ledger .sigil-row-sub, .vc-ledger .fest-bless-left { margin: 0; font-size: 0.74rem; color: var(--muted); font-weight: 700; line-height: 1.25; }
+.vc-ledger .ledger-sub, .vc-ledger .fest-bless-left { margin: 0; font-size: 0.74rem; color: var(--muted); font-weight: 700; line-height: 1.25; }
 .vc-md { display: grid; place-items: center; width: 40px; height: 40px; }
 .vc-md .v-medal { --m: 36px; }
 .vc-amt, .vc-ledger .chest-count { font-weight: 900; color: var(--foil); white-space: nowrap; font-size: 1rem; }
@@ -2367,8 +2367,6 @@ body:has(#gameScreen:not([hidden])) .toast { bottom: calc(96px + var(--safe-bott
   background: radial-gradient(circle at 50% 32%, var(--card2), var(--card) 85%);
   border: 1.5px solid var(--foil); box-shadow: inset 0 0 0 2px var(--card), inset 0 0 0 3px var(--foil2), 0 2px 0 var(--jet);
 }
-.vc-ledger .sigil-row-icons { justify-content: center; }
-.vc-ledger .sigil-row-icons .sigil { --size: 30px !important; }
 .vc-ledger .fest-paid { grid-column: 1 / -1; }
 .vc-ledger .fest-paid .reward-chip { background: var(--card); }
 /* The Lucky Streak's line: its candelabrum, small, at the end. */
@@ -2915,83 +2913,213 @@ button.tap-row.zoomable { transition: transform 0.12s, border-color 0.2s, scale 
 .theme-section { grid-column: 1 / -1; font-family: var(--serif); font-weight: 400; color: var(--foil); font-size: 1.3rem; text-align: center; margin-top: 14px; }
 .theme-section-sub { grid-column: 1 / -1; text-align: center; color: var(--muted); font-size: 0.85rem; margin-top: -6px; }
 
-/* ---------- Grimoire ---------- */
-/* A sigil is struck on a disc of its tier's metal, lit like an orb:
-   t0 not yet inscribed, t1 lead, t2 silver, t3 gold, t4 the Philosopher's Stone. */
-.sigil {
-  --size: 56px;
-  width: var(--size); height: var(--size); flex: none; border-radius: 50%; display: inline-grid; place-items: center; position: relative;
-  font-family: "Segoe UI Symbol", "Noto Sans Symbols", "Noto Sans Symbols 2", "DejaVu Sans", serif; font-size: calc(var(--size) * 0.5); line-height: 1;
-  border: 2px dashed var(--rule); color: var(--rule); background: var(--card);
+/* ---------- Grimoire: the Sealed Charter (js/ui.js) ----------
+   A charter on vellum, each sigil's tier the seal hung from it on silk
+   cords: a lead bulla, a scalloped silver seal, a rayed gold bulla and the
+   Stone, an eight-pointed red star. The four metals are the same in every
+   theme; the vellum and ink too; the lacquer and cords are the theme's. */
+:root {
+  --t1: #7f8796; --t1l: #b6bdc9; --t1d: #3e434d;
+  --t2: #c9cfda; --t2l: #ffffff; --t2d: #7b8394;
+  --t3: #d9ab48; --t3l: #fbe5a2; --t3d: #87601f;
+  --t4: #b42a40; --t4l: #ff8ea2; --t4d: #57101d;
+  --gx: "Segoe UI Symbol", "Noto Sans Symbols", "Noto Sans Symbols 2", "DejaVu Sans", serif;
 }
-.sigil.t1, .sigil.t2, .sigil.t3, .sigil.t4 {
-  background: var(--lacquer), var(--metal); color: var(--jet);
-  border: 1.5px solid var(--foil); box-shadow: 0 0 0 2px var(--jet), inset 0 0 0 2px var(--jet);
+.defs-only { position: absolute; width: 0; height: 0; overflow: hidden; }
+.ch {
+  --vel: #f1e6cc; --velL: #fbf4e2; --velD: #d8c49b; --ink: #3b2a1c; --inkM: #7a6248;
+  --lac: color-mix(in srgb, var(--seal) 34%, var(--card2));
+  --lacL: color-mix(in srgb, var(--seal) 52%, var(--card2));
+  --lacD: color-mix(in srgb, var(--seal) 22%, var(--jet));
+  --cord: color-mix(in srgb, var(--seal) 80%, #fff 0%);
 }
-.sigil.t1 { --metal: #7f8796; }
-.sigil.t2 { --metal: #c9cfda; }
-.sigil.t3 { --metal: #d9ab48; }
-.sigil.t4 { --metal: #b42a40; color: #f4e9ec; }
+/* A seal on its cords. */
+.ch-seal { display: block; overflow: visible; flex: none; }
+.ch-seal .cd { fill: none; stroke: var(--cord); stroke-width: 2.4; stroke-linecap: round; }
+.ch-seal .cdt { fill: none; stroke: color-mix(in srgb, #fff 45%, var(--cord)); stroke-width: 0.9; stroke-dasharray: 1.4 2.2; }
+.ch-seal .bd { transform-box: view-box; transform-origin: 32px 2px; }
+.ch-seal .sh { fill: color-mix(in srgb, #000 38%, transparent); }
+.ch-seal .ed { stroke: color-mix(in srgb, #000 45%, transparent); stroke-width: 0.8; }
+.ch-seal.t1 .ed { fill: url(#sealM1); } .ch-seal.t2 .ed { fill: url(#sealM2); } .ch-seal.t3 .ed { fill: url(#sealM3); } .ch-seal.t4 .ed { fill: url(#sealM4); }
+.ch-seal .rg { fill: none; stroke: color-mix(in srgb, #000 35%, transparent); stroke-width: 1; }
+.ch-seal .rgl { fill: none; stroke: #fff; stroke-opacity: 0.45; stroke-width: 0.8; }
+.ch-seal .ft { fill: none; stroke: color-mix(in srgb, #000 30%, transparent); stroke-width: 0.6; }
+.ch-seal .pt { fill: color-mix(in srgb, var(--t1d) 75%, transparent); }
+.ch-seal .hl { fill: none; stroke: #fff; stroke-opacity: 0.55; stroke-width: 2; stroke-linecap: round; }
+.ch-seal.t1 .hl { stroke-opacity: 0.25; }
+.ch-seal text { font-family: var(--gx); text-anchor: middle; dominant-baseline: central; }
+.ch-seal .g { font-size: 21px; fill: var(--jet); stroke: color-mix(in srgb, #fff 45%, transparent); stroke-width: 0.6; paint-order: stroke; }
+.ch-seal.t4 .g { fill: #fff3f5; stroke: var(--t4d); stroke-width: 1.4; }
+.ch-seal .m { font-size: 6.6px; fill: var(--jet); opacity: 0.85; }
+.ch-seal.t4 .m { fill: #fff3f5; opacity: 1; }
+.ch-seal .e0 { fill: none; stroke: currentColor; stroke-opacity: 0.45; stroke-width: 1.4; stroke-dasharray: 3.6 2.8; }
+.ch-seal .g0 { font-size: 20px; fill: currentColor; opacity: 0.4; }
+.ch-seal.t0 .cd { stroke-dasharray: 3 3; opacity: 0.5; }
+.ch-seal .glow { opacity: 0; }
+@keyframes chGlow { 50% { opacity: 0.45; } }
+@keyframes chSway { 0%, 100% { rotate: -2.5deg; } 50% { rotate: 2.5deg; } }
+@keyframes chSwing { 0% { rotate: 0deg; } 20% { rotate: 14deg; } 45% { rotate: -9deg; } 68% { rotate: 5deg; } 86% { rotate: -2deg; } 100% { rotate: 0deg; } }
 
-.grimoire-strip { display: flex; align-items: center; gap: 12px; padding: 10px 14px; text-align: left; }
-.gs-book { font-size: 2rem; flex: none; display: inline-flex; }
-.gs-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.gs-main b { font-family: var(--serif); font-weight: 400; color: var(--foil); font-size: 1.1rem; }
-.gs-main > span:not(.quest-bar) { font-size: 0.78rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.gs-main .quest-bar { display: block; margin-top: 3px; }
-.gs-main .quest-fill { display: block; }
-.gs-count { flex: none; font-size: 0.75rem; font-weight: 900; padding: 4px 9px; border-radius: 6px; background: var(--card2); color: var(--foil); }
-/* Stardust to claim: a near-square foil button, Claim (in the title face)
-   over the amount. */
-.grimoire-strip .halo { display: grid; flex: none; }
-.gs-claim { flex-direction: column; justify-content: center; gap: 0; align-self: stretch; min-width: 72px; padding: 5px 10px 7px; line-height: 1.05; }
-.gs-claim-word { font-family: var(--display); font-weight: 400; font-size: 1rem; letter-spacing: 0.03em; }
-.gs-claim-n { display: inline-flex; align-items: center; gap: 3px; font-size: 1.35rem; font-weight: 900; }
-.gs-claim-n .ic { width: 0.95em; height: 0.95em; }
+/* The ink rule: the bar, written in ink on the vellum. */
+.ch-ink { position: relative; display: block; height: 7px; margin-top: 3px; }
+.ch-ink::before { content: ""; position: absolute; left: 0; right: 0; top: 3px; height: 1px; background: color-mix(in srgb, var(--ink) 35%, transparent); }
+.ch-ink i { position: absolute; left: 0; top: 2px; height: 3px; width: var(--k); border-radius: 2px; background: var(--ink); }
+.ch-ink i::after { content: ""; position: absolute; right: -3px; top: -2px; width: 7px; height: 7px; rotate: 45deg; background: var(--seal); box-shadow: 0 0 0 1px var(--velL); }
 
-.grimoire { display: flex; flex-direction: column; gap: 10px; padding-bottom: 24px; }
-.tier-legend { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; }
-.tl-item { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 0.72rem; font-weight: 800; color: var(--muted); }
-.grimoire-section { font-family: var(--serif); font-weight: 400; color: var(--foil); font-size: 1.3rem; text-align: center; margin-top: 10px; }
-.grimoire-sub { text-align: center; color: var(--muted); font-size: 0.82rem; margin-top: -8px; }
-.sigil-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.sigil-card { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 4px 9px; transition: transform 0.15s; }
-.sigil-card:active { transform: scale(0.95); }
-.sc-name { font-size: 0.68rem; font-weight: 800; line-height: 1.2; text-align: center; color: var(--text); min-height: 2.4em; display: grid; place-items: center; }
-.sigil-card .quest-bar { display: block; width: 80%; height: 6px; border-width: 1px; }
-.sigil-card .quest-fill { display: block; }
-.sc-done { font-size: 0.65rem; font-weight: 900; color: var(--foil); }
-/* A sigil with stardust to claim (see .claim below): its card glows. */
-.sigil-card .halo { display: grid; }
-.sigil-card .claim-pill { font-size: 0.66rem; padding: 3px 7px; gap: 2px; box-shadow: 0 2px 0 var(--jet); border-width: 1.5px; }
-.st-claim { flex: none; }
+/* ---------- Home: a little scroll between two lacquer rollers ---------- */
+.grimoire-strip.ch-home { position: relative; display: block; width: 100%; padding: 4px 0 0; margin-bottom: -4px; border: 0; background: none; box-shadow: none; text-align: left; color: inherit; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.ch-home:focus-visible { outline: none; }
+.ch-home:focus-visible .ch-sheet { outline: 2px solid var(--foil); outline-offset: 4px; }
+.ch-scroll { position: relative; display: block; height: 76px; padding: 0 13px; }
+.ch-roll { position: absolute; top: 0; bottom: 0; width: 15px; border-radius: 4px;
+  background: linear-gradient(90deg, var(--lacD), var(--lacL) 40%, var(--lac) 70%, var(--lacD)); box-shadow: 0 3px 0 var(--jet), inset 0 0 0 1px color-mix(in srgb, #000 30%, transparent); }
+.ch-roll.l { left: 0; } .ch-roll.r { right: 0; }
+.ch-roll::before, .ch-roll::after { content: ""; position: absolute; left: -2px; right: -2px; height: 7px; border-radius: 3px; background: linear-gradient(90deg, var(--foil2), var(--foil) 45%, var(--foil2)); box-shadow: 0 1px 0 var(--jet); }
+.ch-roll::before { top: -3px; } .ch-roll::after { bottom: -3px; }
+.ch-sheet { position: absolute; left: 13px; right: 13px; top: 6px; bottom: 6px; display: flex; align-items: flex-start; gap: 8px; padding: 0 12px 0 4px; color: var(--ink);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--velD) 70%, #000 0%) 0, var(--vel) 6px, var(--velL) 45%, var(--vel) calc(100% - 6px), var(--velD) 100%);
+  box-shadow: inset 0 1px 0 #fff8, inset 0 -1px 0 color-mix(in srgb, var(--velD) 80%, #000); }
+.ch-sheet .ch-seal { width: 50px; height: 59px; margin-top: -9px; position: relative; z-index: 2; }
+.ch-sheet .ch-seal .bd { animation: chSway 4.5s ease-in-out infinite; }
+.ch-txt { min-width: 0; flex: 1; display: flex; flex-direction: column; padding-top: 6px; }
+.ch-k { font: 400 0.72rem/1.1 var(--display); color: var(--seal); letter-spacing: 0.06em; white-space: nowrap; overflow: hidden; }
+.ch-k b { font: 900 0.68rem/1 var(--body); color: var(--inkM); letter-spacing: 0; }
+.ch-nm { font: 400 min(15px, 4.6cqw)/1.2 var(--display); color: var(--ink); white-space: nowrap; overflow: hidden; }
+.ch-ln { font: 800 12px/1.25 var(--body); color: var(--inkM); white-space: nowrap; overflow: hidden; }
+.ch-home { container-type: inline-size; }
+.ch-home:active .ch-scroll { translate: 0 2px; }
+.ch-home.tap .ch-sheet .ch-seal .bd { animation: chSwing 1.1s ease-out; }
+.ch-home:is(.s-claim, .s-done) .ch-seal .glow { opacity: 1; animation: chGlow 1.4s ease-in-out 0.4s 3; }
+.ch-pill { display: inline-flex; align-items: center; gap: 3px; align-self: flex-start; margin-top: 2px; padding: 3px 10px 3px; border-radius: 99px; font: 900 12px/1.1 var(--body); color: var(--jet);
+  background: linear-gradient(115deg, var(--foil2), var(--foil) 40%, color-mix(in srgb, var(--foil) 55%, #fff) 52%, var(--foil) 64%); box-shadow: inset 0 0 0 1.5px var(--jet); }
+.ch-pill .ic, .ch-tagd .ic, .ch-wax .ic { width: 1.05em; height: 1.05em; --ic-body: var(--jet); --ic-line: var(--jet); --ic-acc: var(--seal); --ic-ink: var(--foil); }
+.ch-sheet .ch-sparks { left: 29px; top: 26px; }
 
-.sigil-detail { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
-.sigil-lore { font-style: italic; color: var(--muted); font-weight: 700; }
-.sigil-tiers { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-top: 4px; text-align: left; }
-.sigil-tier { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 6px; background: var(--card2); }
-/* Reached: in its metal, ticked. Next: how far along. Locked: grey, dashed. */
-.sigil-tier.done .st-state { font-size: 1.1rem; }
-.sigil-tier.next, .sigil-tier.locked { background: transparent; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--muted) 35%, transparent); }
-.sigil-tier.locked { box-shadow: none; outline: 1.5px dashed color-mix(in srgb, var(--muted) 30%, transparent); outline-offset: -1.5px; }
-.sigil-tier.next .sigil, .sigil-tier.locked .sigil { filter: grayscale(1) brightness(0.6); opacity: 0.7; }
-.sigil-tier.locked .st-text, .sigil-tier.locked .st-state { opacity: 0.5; }
-.sigil-tier.next .st-state { color: var(--muted); }
-.sigil-tier.next .quest-bar { display: block; height: 6px; border-width: 1px; margin-top: 4px; }
-.sigil-tier.next .quest-fill { display: block; }
-/* Just reached: a glowing, pulsing frame and a tag. */
-.sigil-tier.fresh { box-shadow: inset 0 0 0 2px var(--foil); animation: freshTier 1.6s ease-in-out infinite; }
-@keyframes freshTier { 50% { box-shadow: inset 0 0 0 2px var(--foil), 0 0 14px 3px color-mix(in srgb, var(--foil) 55%, transparent); } }
-.st-text .st-new {
-  margin-left: 6px; padding: 1px 6px; border-radius: 4px; vertical-align: 1px;
-  background: var(--foil); color: var(--jet); font-size: 0.66rem; font-weight: 900; letter-spacing: 0.03em; text-transform: uppercase;
+/* ---------- The screen: three charters ---------- */
+.grimoire.ch { display: flex; flex-direction: column; gap: 14px; padding: 2px 2px 24px; }
+.ch-intro { text-align: center; font: 700 0.84rem/1.35 var(--body); color: var(--muted); }
+.ch-legend { display: flex; justify-content: center; gap: 12px; color: var(--muted); }
+.ch-legend span { display: flex; flex-direction: column; align-items: center; gap: 2px; font: 800 0.7rem/1 var(--body); }
+.ch-legend .ch-seal { width: 30px; height: 30px; }
+.ch-doc { position: relative; padding: 14px 8px 12px; color: var(--ink); border-radius: 2px;
+  background: radial-gradient(ellipse at 50% 20%, var(--velL), var(--vel) 55%, var(--velD)); box-shadow: 0 4px 0 var(--jet), 0 0 0 1px color-mix(in srgb, var(--velD) 70%, #000);
+  clip-path: polygon(0 3px, 6% 0, 13% 2px, 22% 0, 31% 3px, 40% 1px, 52% 2px, 61% 0, 70% 3px, 80% 1px, 89% 2px, 96% 0, 100% 2px, 100% 100%, 0 100%); }
+.ch-doc h3 { text-align: center; font: 400 1.32rem/1.1 var(--display); color: var(--seal); }
+.ch-doc h3::first-letter { font-size: 1.5em; }
+.ch-doc .sub { text-align: center; font: italic 700 0.8rem/1.2 var(--body); color: var(--inkM); margin: 2px 0 6px; }
+.ch-grid { position: relative; display: flex; flex-wrap: wrap; justify-content: center; row-gap: 8px; }
+.ch-cell { flex: 0 0 calc(100% / var(--c, 4)); min-width: 0; position: relative; border: 0; background: none; font: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 0 2px 4px; color: var(--ink); -webkit-tap-highlight-color: transparent; }
+.ch-cell .ch-seal { width: 56px; height: 66px; transition: translate 0.12s; }
+.ch-cell:active .ch-seal { translate: 0 2px; }
+.ch-cell .ch-seal .bd { animation: chSway 5s ease-in-out infinite; animation-delay: calc(var(--i) * -0.7s); }
+.ch-cell .nm { font: 800 0.68rem/1.15 var(--body); text-align: center; min-height: 2.3em; display: grid; place-items: center; }
+.ch-cell.t0 .nm { color: var(--inkM); }
+.ch-cell .ch-ink { width: 78%; height: 6px; margin-top: 0; }
+.ch-cell .ch-ink i::after { display: none; }
+.ch-cell.top .ch-ink { visibility: hidden; }
+.ch-tagd { position: absolute; z-index: 3; top: 20px; right: 0; display: inline-flex; align-items: center; gap: 2px; padding: 2px 6px; border-radius: 99px; font: 900 0.66rem/1 var(--body); color: var(--jet); background: var(--foil); box-shadow: 0 0 0 1.5px var(--jet); rotate: 6deg; }
+.ch-cell.owes .ch-seal .glow { opacity: 1; animation: chGlow 1.4s ease-in-out 0.4s 3; }
+.grimoire.intro .ch-cell .ch-seal .bd { animation: chDrop 0.6s calc(var(--i) * 0.05s) backwards cubic-bezier(.3, .8, .4, 1.35); }
+@keyframes chDrop { from { translate: 0 -14px; rotate: 20deg; opacity: 0; } }
+
+/* ---------- The win row ---------- */
+.vc-ledger > .ch-row { grid-template-columns: 40px minmax(0, 1fr) auto; }
+.vc-ledger > .ch-row > .vc-md { grid-row: span 2; align-self: start; }
+.vc-ledger > .ch-row > .ch-end { grid-column: 3; grid-row: 1; }
+.ch-row .vc-md .ch-seal { width: 38px; height: 45px; margin-top: -6px; }
+.ch-lines { grid-column: 2 / -1; display: flex; flex-direction: column; gap: 2px; }
+.ch-rl { display: flex; align-items: center; gap: 6px; font: 800 0.76rem/1.2 var(--body); color: var(--muted); }
+.ch-rl .ch-seal { width: 17px; height: 17px; }
+.ch-rl b { color: var(--text); font-weight: 800; }
+.arrive .vc-md .ch-seal .bd { animation: chFall 0.9s 0.1s backwards cubic-bezier(.3, .8, .4, 1.3); }
+.arrive .ch-rl .ch-seal { animation: chStamp 0.45s calc(0.35s + var(--i) * 0.18s) backwards cubic-bezier(.3, .8, .4, 1.4); }
+@keyframes chFall { from { translate: 0 -30px; rotate: 30deg; opacity: 0; } }
+@keyframes chStamp { from { scale: 2.2; opacity: 0; } }
+
+/* ---------- A sigil's page: its own charter ---------- */
+.ch-modal.modal { padding: 0; background: radial-gradient(ellipse at 50% 18%, var(--velL), var(--vel) 50%, var(--velD)); border: 0; box-shadow: 0 0 0 1px color-mix(in srgb, var(--velD) 60%, #000), 0 6px 0 var(--jet); overflow: visible; }
+.ch-modal.modal::before { content: ""; position: absolute; left: -8px; right: -8px; top: -9px; height: 16px; border-radius: 5px; z-index: 2;
+  background: linear-gradient(180deg, var(--lacL), var(--lac) 45%, var(--lacD)); box-shadow: 0 3px 0 var(--jet); }
+.ch-modal.modal::after { inset: 8px; border-radius: 0; background: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--seal) 50%, transparent); pointer-events: none; }
+.ch-modal .modal-scroll { padding: 16px 14px 16px; color: var(--ink); -webkit-mask-image: none; mask-image: none; }
+.ch-modal .modal-title { color: var(--ink); text-shadow: none; margin-bottom: 2px; font-size: 1.65rem; }
+.ch-modal .modal-body { color: var(--ink); }
+.ch-modal .modal-kicker { color: var(--velL); background: var(--seal); border: 0; box-shadow: none; padding: 3px 14px 4px; border-radius: 99px; }
+.ch-modal .sigil-nav { top: 46px; background: var(--lac); border-color: var(--foil); color: var(--foil); box-shadow: 0 2px 0 var(--ink); }
+.ch-modal .sigil-nav:disabled { opacity: 0.2; }
+.ch-modal .sigil-dots span { background: color-mix(in srgb, var(--ink) 30%, transparent); }
+.ch-modal .sigil-dots span.on { background: var(--seal); }
+.ch-modal .btn-primary { box-shadow: 0 4px 0 var(--ink); }
+.ch-p { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ch-big { position: relative; width: 112px; height: 124px; margin-top: -6px; }
+.ch-big .ch-seal { width: 112px; height: 124px; }
+.ch-big .ch-seal .bd { animation: chSway 4.5s ease-in-out infinite; }
+.ch-lore { font: italic 700 0.9rem/1.35 var(--body); color: var(--inkM); text-align: center; }
+.ch-stage { font: 400 0.98rem/1.2 var(--display); color: var(--seal); text-align: center; }
+.ch-ts { width: 100%; display: flex; flex-direction: column; text-align: left; margin-top: 2px; border-top: 1px solid color-mix(in srgb, var(--ink) 25%, transparent); }
+.ch-t { position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 9px; min-height: 54px; padding: 5px 2px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 25%, transparent); }
+.ch-t .ch-seal { width: 34px; height: 34px; color: var(--ink); }
+.ch-t b { display: flex; align-items: center; gap: 6px; font: 400 1.02rem/1.15 var(--display); color: var(--ink); }
+.ch-t .tx { display: block; font: 800 0.78rem/1.25 var(--body); color: var(--inkM); }
+.ch-t .st { font: 900 0.8rem/1 var(--body); color: var(--inkM); white-space: nowrap; }
+.ch-t.done .st { color: var(--seal); font-size: 1.1rem; }
+.ch-t.locked :is(b, .tx, .st, .ch-seal) { opacity: 0.5; }
+.ch-t .st .ic { width: 1.1em; height: 1.1em; }
+.ch-new { padding: 1px 6px; border-radius: 99px; background: var(--seal); color: var(--velL); font: 900 0.6rem/1.3 var(--body); letter-spacing: 0.03em; text-transform: uppercase; }
+.ch-t.fresh { background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--foil) 28%, transparent) 40%, transparent); }
+.ch-t.fresh:not(.just) { animation: chFresh 1.6s ease-in-out 3; }
+@keyframes chFresh { 50% { background-color: color-mix(in srgb, var(--foil) 14%, transparent); } }
+/* The claim: a disc of red wax. */
+.ch-wax { position: relative; border: 0; background: none; cursor: pointer; width: 58px; height: 54px; display: grid; place-items: center; align-content: center; gap: 0; padding: 0; color: #fff3f0; font: 900 0.82rem/1 var(--body); -webkit-tap-highlight-color: transparent; }
+.ch-wax::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 47% 53% 44% 56% / 52% 45% 55% 48%; background: radial-gradient(circle at 35% 30%, #ef6a7a, #b3243a 50%, #6a0f1e); box-shadow: inset 0 0 0 3px color-mix(in srgb, #000 18%, transparent), 0 3px 0 color-mix(in srgb, var(--ink) 80%, transparent); }
+.ch-wax { isolation: isolate; }
+.ch-wax small { font: 400 0.78rem/1 var(--display); }
+.ch-wax span { display: inline-flex; align-items: center; gap: 1px; }
+.ch-wax .ic { --ic-body: #fff3f0; --ic-line: #fff3f0; --ic-acc: var(--foil); --ic-ink: #6a0f1e; }
+.ch-wax:active { translate: 0 2px; }
+.has-claim .ch-wax::before { animation: chWarm 1.4s ease-in-out infinite; }
+@keyframes chWarm { 50% { box-shadow: inset 0 0 0 3px color-mix(in srgb, #000 18%, transparent), 0 3px 0 color-mix(in srgb, var(--ink) 80%, transparent), 0 0 12px 2px color-mix(in srgb, #ff6a5a 60%, transparent); } }
+/* The press: a brass matrix comes down on the wax and lifts. */
+.ch-mx { position: absolute; right: 4px; top: -58px; width: 50px; height: 66px; z-index: 5; pointer-events: none; opacity: 0; }
+.ch-mx .hd { fill: color-mix(in srgb, var(--seal) 45%, var(--jet)); stroke: var(--jet); stroke-width: 1; }
+.ch-mx .br { fill: url(#sealBrass); stroke: var(--jet); stroke-width: 1; }
+.claiming .ch-mx { animation: chPress 0.46s ease-in forwards; }
+@keyframes chPress { 0% { opacity: 0; translate: 0 -16px; } 30% { opacity: 1; translate: 0 -10px; } 75% { opacity: 1; translate: 0 10px; } 100% { opacity: 1; translate: 0 10px; } }
+.claiming .ch-wax { animation: chSquash 0.46s ease-in forwards; }
+@keyframes chSquash { 75% { scale: 1; } 100% { scale: 1.15 0.8; } }
+.ch-t.just .ch-mx { animation: chLift 0.5s ease-out forwards; }
+@keyframes chLift { from { opacity: 1; translate: 0 10px; } to { opacity: 0; translate: 0 -24px; } }
+.ch-t.just .st { animation: chTick 0.4s 0.35s backwards; }
+@keyframes chTick { from { opacity: 0; scale: 2; } }
+.ch-t.just .ch-seal { animation: chStamp 0.5s cubic-bezier(.3, .8, .4, 1.4); }
+.ch-t.just::after { content: ""; position: absolute; right: 8px; top: 50%; width: 46px; height: 46px; margin-top: -23px; border-radius: 50%; border: 3px solid var(--foil); opacity: 0; animation: chRing 0.8s 0.1s ease-out; }
+@keyframes chRing { from { opacity: 1; scale: 0.4; } to { opacity: 0; scale: 1.6; } }
+.ch-p.just .ch-big .ch-seal .bd { animation: chSwing 1.2s ease-out; }
+.ch-p.just .ch-big .ch-seal .glow { opacity: 1; animation: chGlow 1s ease-out 2; }
+.ch-big .ch-sparks { top: 70px; }
+.ch-big .ch-plus { top: 6px; }
+/* Between charters: the page slides (.sigil-page), the next seal swings in. */
+.ch-modal .sigil-page:is(.from-right, .from-left) .ch-big .ch-seal .bd { animation: chSwing 1.2s 0.1s ease-out; }
+/* A seal as an element (sigilEl): --size wide; hung on cords it is taller. */
+.ch-sigil { display: inline-block; width: var(--size, 56px); flex: none; }
+.ch-sigil .ch-seal { width: 100%; height: auto; }
+/* Sparks and the stardust rising: still until their moment (.just, .tap, .burst). */
+.ch-sparks { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; z-index: 3; }
+.ch-sparks i { position: absolute; left: calc(var(--s) / -2); top: calc(var(--s) / -2); width: var(--s); height: var(--s); background: var(--star) no-repeat center / contain; opacity: 0; }
+:is(.just, .tap, .burst) > .ch-sparks i, :is(.just, .tap, .burst) .ch-sparks.go i { animation: chSpark 0.9s var(--d) cubic-bezier(.2, .8, .4, 1) both; }
+@keyframes chSpark { 0% { opacity: 1; transform: translate(0, 0) scale(0.3); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--x), var(--y)) scale(1) rotate(60deg); } }
+.ch-plus { position: absolute; left: 50%; top: 0; z-index: 4; translate: -50% 0; display: inline-flex; align-items: center; gap: 3px; pointer-events: none; white-space: nowrap;
+  font: 900 1.05rem/1 var(--body); color: var(--foil); text-shadow: 0 2px 0 var(--jet), 0 0 10px var(--jet); opacity: 0; }
+.ch-plus .ic { width: 1em; height: 1em; }
+.just .ch-plus { animation: chPlus 1.4s 0.15s ease-out both; }
+@keyframes chPlus { 0% { opacity: 0; transform: translateY(6px) scale(0.6); } 20% { opacity: 1; transform: translateY(-6px) scale(1.1); } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-30px); } }
+.ch-best { font-style: normal; }
+.ch-home .ch-k, .ch-home .ch-nm, .ch-home .ch-ln { text-overflow: ellipsis; }
+.sigil-awaken.ch .ch-seal .bd { animation: chSway 4.5s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .ch *, .ch *::before, .ch *::after { animation: none !important; transition: none !important; }
 }
-.st-text { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 0.85rem; line-height: 1.25; }
-.st-text span { color: var(--muted); font-size: 0.8rem; }
-.st-state { flex: none; font-weight: 900; font-size: 0.8rem; color: var(--foil); }
-.sigil-row-icons { display: flex; flex: none; }
-.sigil-row-icons .sigil + .sigil { margin-left: -8px; }
-.sigil-row-sub { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
+/* ==== end of the Grimoire ==== */
 .sigil-awaken { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 12px 0 6px; }
 /* Win-screen rows that open more: a sigil's page, the Moon Tasks. */
 button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; transition: transform 0.12s, border-color 0.2s; }
@@ -3005,13 +3133,13 @@ button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; tr
    shine. They pulse together three times once the row has zoomed in, then
    keep a steady glow: motion catches the eye, endless motion gets tuned out.
    Claimed or seen, the row is a plain one again. */
-.tap-row.claim, .sigil-card.claim, .grimoire-strip.claim {
+.tap-row.claim {
   --claim-at: 0.45s;
   border-color: var(--foil);
   background: color-mix(in srgb, var(--foil) 10%, var(--card2));
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--foil) 30%, transparent), 0 0 14px color-mix(in srgb, var(--foil) 30%, transparent);
 }
-.tap-row.claim:not(.zoom-wait), .sigil-card.claim, .grimoire-strip.claim { animation: claimGlow 1.4s ease-in-out var(--claim-at) 3; }
+.tap-row.claim:not(.zoom-wait) { animation: claimGlow 1.4s ease-in-out var(--claim-at) 3; }
 @keyframes claimGlow { 50% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--foil) 65%, transparent), 0 0 26px color-mix(in srgb, var(--foil) 60%, transparent); } }
 .claim .halo { position: relative; }
 .claim .halo::after {
@@ -3140,15 +3268,14 @@ button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; tr
    into the theme's card stock and its title, so they tell apart at a glance. */
 .prog-card.streak { --hue: #ff8a3d; }
 .prog-card.chest { --hue: #ffc14d; }
-.grimoire-strip { --hue: #a98bff; }
 .race-sky { --hue: #a98bff; }
 .race-together { --hue: #3fd6b8; }
-.prog-card, .grimoire-strip, .race-sky {
+.prog-card, .race-sky {
   background: linear-gradient(180deg, color-mix(in srgb, var(--hue, var(--foil)) 15%, var(--card)), var(--card) 75%);
   border-color: color-mix(in srgb, var(--hue, var(--foil)) 50%, var(--card));
 }
 .race-together { background: color-mix(in srgb, var(--hue) 12%, var(--card2)); }
-.prog-card .prog-title, .race-sky-title, .gs-main > b, .race-together-title {
+.prog-card .prog-title, .race-sky-title, .race-together-title {
   color: color-mix(in srgb, var(--hue, var(--foil)) 78%, #fff);
 }
 .prog-title .ic, .race-sky-title .ic { --ic-line: color-mix(in srgb, var(--hue, var(--foil)) 80%, #fff); }
