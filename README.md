@@ -255,6 +255,12 @@ In phpMyAdmin, these views read it, listed with the tables:
 
 Click a column to sort; **Export** saves any of them as CSV. Players show as their race name, or as `#` and the start of their random id. Deleting a row in `players` deletes everything from that player. After an update, import `server/schema.sql` again: it adds what's new and keeps every row.
 
+**Reading it from a computer:** `node tools/tuning.js` fetches the same views without phpMyAdmin, read-only, for whoever holds the read key.
+1. `node tools/tuning.js setup` makes a key, keeps it in `~/.config/infinite-bubble/tuning.json` (never in the repository), and prints a `'tuning_read_hash' => '…'` line.
+2. Add that line to `ib-race-config.php` on the server. With no such line, the data can only be read in phpMyAdmin.
+3. `node tools/tuning.js pull` saves every view as JSON in `tuning-data/`, which git ignores because it holds race names. `--since YYYY-MM-DD` limits the play log.
+4. `node tools/tuning.js report` compares first tries at campaign levels with each level's target pass rate, in bands of levels, and lists the levels furthest off. `--from v13` counts only that release and later.
+
 **Releases:** bump `CACHE` in `sw.js` and `TUNING.VERSION` in `js/tuning.js` together (a test checks they match), so the data says which release it came from.
 
 To hide an unsuitable name, set `hidden` to 1 on that row of `racers` in phpMyAdmin. The racer stays in their groups but leaves the global boards.
@@ -270,9 +276,13 @@ Levels are generated from a seed (`js/levels.js`). Difficulty is set the way mob
 
 A bot playing like a typical player (`js/solver.js`) plays each new level six times with no limit on casts, and the casts allowed are set where the target share of its games would have been won. Star thresholds come from its median game. A layout is re-rolled if a strong player bot can't win it either, or if it can win it in one or two casts: one shot that drops the whole sky or frees every familiar makes no puzzle, and the typical bot, missing it, would allow far more casts than needed. Bots rank levels well but don't predict people exactly, so the targets in `Levels.campaign` are the dial to turn, ideally against real pass rates from the tuning data.
 
-People turned out to need far fewer casts than the bot: in the first tuning data (to December 11, 2026), 98% of first attempts were won, with half the casts or more left over. So on campaign levels the bot's casts are scaled down to what people used: not at all in the first constellation, then down to half by level 60 (`castScale` in `Levels.campaign`). Star thresholds expect the casts people use, too. Star Forge levels aren't scaled yet.
+People turned out to need far fewer casts than the bot, and the gap grows with the level. In the tuning data to December 24, 2026, 97% of first tries were won against targets of 25-95%. The bot ranks levels about as well as one player predicts another: their casts on the same level agree as closely as two players' do. But it needs about 1.4 times people's casts at levels 1-30 and three times from level 100, more still on familiar levels, tall skies and Full Moons. Looking one move ahead, it misses what people plan for, such as one orb holding up the whole sky.
 
-Calibration for the first 500 campaign levels is pre-computed in `js/calibration.js`, so phones don't need to run it. Later levels and Star Forge levels are calibrated when they're generated.
+So after the first constellation, which was on target, a campaign level's casts are the bot's median game scaled to people's, times how far above their median people's casts spread for the target (`PEOPLE` in `js/levels.js`). People's share of the bot's casts depends on the level and its kind of sky. In December it went half of the way to the targets: past level 100 the data comes from a few strong players, so it moves in steps, checked against new data. Star Forge levels and the Weekly Sky aren't scaled yet.
+
+`node tools/tuning.js report` checks this against real players: first tries won against the targets, and the bot against people (people's casts over the bot's at people's rate, which should be near 1) by band of levels and kind of sky.
+
+Calibration for the first 1,500 campaign levels is pre-computed in `js/calibration.js`, so phones don't need to run it (`node tools/sim.js bake 1500 --jobs 7` remakes it in about four minutes on eight cores). Later levels and Star Forge levels are calibrated when they're generated.
 
 ```sh
 node tools/sim.js 1 100 3      # weaker and stronger bots play levels 1-100; shows win rates and stars

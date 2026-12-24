@@ -26,4 +26,10 @@ return [
   // Any long random text. Mixed into the hashes of visitors' addresses in the
   // rate-limit table, so the table never holds a readable IP address.
   'salt' => 'replace this with a long random string',
+
+  // Optional: lets tools/tuning.js read the tuning data, for whoever holds
+  // its read key. Run `node tools/tuning.js setup` and paste the hash it
+  // prints here (the key itself stays on that computer). Leave it out and
+  // the tuning data can only be read in phpMyAdmin.
+  // 'tuning_read_hash' => 'the 64-letter hash from tools/tuning.js setup',
 ];
