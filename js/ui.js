@@ -238,7 +238,7 @@ function goalText(level, theme, short = false) {
 const famMark = theme => Icons.mark(theme.spirit.icon);
 
 function livesRow(p) {
-  return el('p', { style: { fontSize: '1.35rem', letterSpacing: '2px' }, text: '💜'.repeat(p.lives) + '🖤'.repeat(CONFIG.MAX_LIVES - p.lives) });
+  return el('p', { class: 'lives-row' }, heartsRow(p));
 }
 
 // Play the current level again (campaign, Star Forge or practice).
@@ -847,16 +847,6 @@ function festivalWinRow(p, fest, gained, blessed) {
   return row;
 }
 
-// The level intro: what hides in this sky, and whether this win is blessed.
-function introFestival(fest, game) {
-  const t = fest.token;
-  return el('p', { class: 'intro-fest' }, [
-    `${fest.icon} ${plural(game.tokenOrbs, t.one, t.name)} ${t.glyph} ${game.tokenOrbs === 1 ? 'hides' : 'hide'} in this sky`,
-    game.tokenGreat ? el('span', { class: 'intro-great', text: `🌟 One is great: worth ${FESTIVAL_RULES.GREAT_VALUE}` }) : null,
-    game.tokenMult > 1 ? el('span', { class: 'intro-bless', text: `✦ A blessed win: ${t.name} count double (your first ${FESTIVAL_RULES.BLESS_PER_DAY} wins each day are blessed)` }) : null,
-  ]);
-}
-
 // ---------- Grimoire ----------
 // A sigil: its glyph on a disc of its tier's metal (0 = not yet inscribed).
 function sigilEl(glyph, tier, size = '56px') {
@@ -1248,66 +1238,101 @@ function openHomeChest(s) {
 
 // The Moon Tasks, each with its bar and a button to claim it once done.
 // onClaim(button) runs after a claim.
-function questRows(p, onClaim) {
-  const qs = Store.quests(p);
-  return qs.list.map(q => {
-    const def = QUESTS.find(d => d.id === q.id);
-    const complete = q.progress >= q.goal;
-    const reward = QUEST_REWARDS[q.tier];
-    return el('div', { class: `quest${complete ? ' complete' : ''}${q.claimed ? ' claimed' : ''}` }, [
-      el('span', { class: 'quest-icon', text: def.icon }),
-      el('div', { class: 'quest-main' }, [
-        el('p', { class: 'quest-text', text: def.text(q.goal) }),
-        el('div', { class: 'quest-bar' }, el('div', { class: 'quest-fill', style: { width: `${(q.progress / q.goal) * 100}%` } })),
-      ]),
-      q.claimed
-        ? el('span', { class: 'quest-done', text: '✓' })
-        : !complete
-          ? el('span', { class: 'quest-count', text: `${q.progress}/${q.goal}` })
-          : el('button', {
-            type: 'button', class: 'btn btn-small btn-primary',
-            onclick: e => { q.claimed = true; grant(p, { stardust: reward }, 'moon_task'); Tuning.use(p, 'moon_task'); Sound.powerup(); toast(`✨ +${reward} stardust`); onClaim(e.currentTarget); maybeQuestBonus(); },
-          }, `Claim ${reward}✨`),
-    ]);
-  });
-}
+// ---------- Moon Tasks: three tarot cards on a velvet cloth ----------
+// Each task is a card whose picture is a moon waxing as the task fills, its
+// count where a card's number goes and its icon on the name plate. A full
+// moon opens its eye. Claimed, the card turns over to the Eye of Fate back,
+// whose eye closes until tomorrow. With all three claimed, the cards gather
+// into one that turns up as The Moon and gives the Moon blessing, there in
+// the panel (see maybeQuestBonus).
 const questsSub = p => Store.quests(p).list.every(q => q.claimed) ? 'All done! New tasks tomorrow.' : 'Finish all three for a bonus gift';
+const questState = q => (q.claimed ? 'claimed' : q.progress >= q.goal ? 'ready' : 'going');
+
+// A task's card: its face (the moon, its count and icon unless small) and its back.
+function moonCard(q, small = false) {
+  const def = QUESTS.find(d => d.id === q.id);
+  const k = q.claimed ? 1 : Math.min(1, q.progress / q.goal);
+  const marks = small ? '' : `<span class="mc-num">${Math.floor(Math.min(q.progress, q.goal))}/${q.goal}</span><span class="mc-plate">${Icons.html(def.icon)}</span>`;
+  return el('div', { class: 'mc-card', 'aria-hidden': 'true' }, el('div', {
+    class: 'mc-turn',
+    html: Art.uniq(`<div class="mc-front">${TarotArt.moonFace(k)}${marks}</div><div class="mc-back">${TarotArt.back()}</div>`),
+  }));
+}
+
+// The three tasks on their cloth: on home (titled on a plate in its top
+// edge) or in the Moon Tasks window (inWindow). onClaim: after each claim.
+function questPanel(p, { inWindow = false, onClaim } = {}) {
+  const qs = Store.quests(p);
+  const sub = el('p', { class: 'mc-sub', text: questsSub(p) });
+  const cols = qs.list.map(q => {
+    const def = QUESTS.find(d => d.id === q.id);
+    const reward = QUEST_REWARDS[q.tier];
+    const end = el('div', { class: 'mc-end' });
+    const col = el('div', { class: `mc-col ${questState(q)}` }, [
+      moonCard(q),
+      el('p', { class: 'mc-words', text: def.text(q.goal) }),
+      el('span', { class: 'sr-only', text: q.claimed ? 'claimed' : `${Math.min(q.progress, q.goal)} of ${q.goal}` }),
+      end,
+    ]);
+    const show = () => end.replaceChildren(q.claimed ? el('span', { class: 'mc-done', text: '✦ Claimed' })
+      : q.progress >= q.goal ? el('button', { type: 'button', class: 'claim-pill mc-claim', onclick: e => claim(e.currentTarget) }, `Claim ${reward} ✨`)
+      : '');
+    const claim = btn => {
+      if (q.claimed) return;
+      q.claimed = true;
+      grant(p, { stardust: reward }, 'moon_task');
+      Tuning.use(p, 'moon_task');
+      Sound.powerup();
+      flyRewards(btn, 'dustPill');
+      toast(`✨ +${reward} stardust`);
+      col.classList.replace('ready', 'claimed');
+      if (!U.reducedMotion()) { col.classList.add('claiming'); setTimeout(() => col.classList.remove('claiming'), 150); }
+      show();
+      sub.textContent = questsSub(p);
+      onClaim?.();
+      maybeQuestBonus(box);
+    };
+    show();
+    return col;
+  });
+  const box = el('div', { class: `mc-cloth${inWindow ? ' in-window' : ''}` }, [
+    inWindow ? null : el('h3', { class: 'mc-title', text: '🌙 Moon Tasks' }),
+    el('div', { class: 'mc-cols' }, cols),
+    sub,
+  ]);
+  return box;
+}
 
 function renderQuests() {
-  const p = App.player;
-  $('quests').replaceChildren(
-    el('div', { class: 'quests-head' }, [el('h3', { text: '🌙 Moon Tasks' }), el('span', { class: 'quests-sub', text: questsSub(p) })]),
-    ...questRows(p, btn => { flyRewards(btn, 'dustPill'); renderHome(); }),
-  );
+  $('quests').replaceChildren(questPanel(App.player, { onClaim: updateResources }));
 }
 
 // The Moon Tasks in a window, over the win screen when a level finished one.
 // onChange: after each claim (the win screen's row keeps count).
 function moonTasksModal({ over = false, onChange } = {}) {
-  const p = App.player;
-  const list = el('div', { class: 'quests-list' });
-  const fill = () => { list.replaceChildren(el('p', { class: 'quests-sub', text: questsSub(p) }), ...questRows(p, fill)); onChange?.(); };
-  fill();
-  openModal({ title: '🌙 Moon Tasks', body: list, actions: [{ label: 'Close', primary: true }], over });
+  openModal({ title: '🌙 Moon Tasks', body: questPanel(App.player, { inWindow: true, onClaim: onChange }), actions: [{ label: 'Close', primary: true }], over });
 }
 
 // Win screen: Moon Tasks this level finished. While any of their stardust is
 // unclaimed the row waits (see .claim) and says how much; then it says so.
+// Its medallion is the task's card, small: its moon full, then turned over.
 function moonWinRow(p, done) {
   if (!done.length) return null;
   const text = done.map(q => QUESTS.find(d => d.id === q.id)?.text(q.goal)).filter(Boolean).join(' · ');
   const owed = () => Store.quests(p).list.filter(q => !q.claimed && done.some(d => d.id === q.id)).reduce((sum, q) => sum + QUEST_REWARDS[q.tier], 0);
   const end = el('span');
+  const mini = el('span', { class: 'mc-mini' }, moonCard({ ...done[0], claimed: false, progress: done[0].goal }, true));
   const show = () => {
     const n = owed();
     row.classList.toggle('claim', n > 0);
+    mini.className = `mc-mini ${n ? 'ready' : 'claimed'}`;
     end.className = n ? 'claim-pill' : 'chest-count';
     Icons.setText(end, n ? `Claim ${n} ✨` : 'Claimed ✓');
   };
   const row = el('button', { type: 'button', class: 'chest-row tap-row moon-row', onclick: () => { Sound.click(); moonTasksModal({ over: true, onChange: show }); } }, [
-    el('span', { class: 'chest-icon halo', 'aria-hidden': 'true', text: '🌙' }),
+    mini,
     el('span', { class: 'chest-main' }, [
-      el('span', { class: 'chest-title', text: done.length === 1 ? 'Moon Task complete!' : `${done.length} Moon Tasks complete!` }),
+      el('span', { class: 'chest-title', text: done.length === 1 ? 'Moon Task' : `${done.length} Moon Tasks` }),
       el('span', { class: 'sigil-row-sub', text }),
     ]),
     end,
@@ -1316,7 +1341,10 @@ function moonWinRow(p, done) {
   return row;
 }
 
-function maybeQuestBonus() {
+// All three claimed: the Moon blessing, once a day. In the panel the last
+// claim was made in (home, or the Moon Tasks window), the cards gather and
+// The Moon turns up with the gift; anywhere else, a window of its own.
+function maybeQuestBonus(panel) {
   const p = App.player;
   const qs = Store.quests(p);
   if (qs.bonusClaimed || !qs.list.every(q => q.claimed)) return;
@@ -1325,18 +1353,37 @@ function maybeQuestBonus() {
   const id = U.pick(Math.random, POWERUP_IDS);
   const reward = { stardust: 25, powerups: { [id]: 1 } };
   grant(p, reward, 'moon_tasks_bonus');
-  setTimeout(() => {
-    // Claimed in the Moon Tasks window: there is nothing left in it, so the
-    // blessing takes its place, and closing it goes back to what was under
-    // the window (the win screen, or the game).
-    if (modalOpen() && $('modalBody').querySelector('.quests-list')) closeModal();
-    openModal({
-      over: modalOpen(),
-      title: 'Moon blessing!',
-      body: el('div', {}, [el('p', { text: 'You completed every Moon Task today. The moon smiles upon you:' }), rewardChips(reward)]),
-      actions: [{ label: 'Wonderful ✦', primary: true }],
-    });
-  }, 300);
+  const gift = () => el('div', { class: 'mc-gift' }, [el('p', { text: 'You finished every Moon Task today. The moon smiles on you:' }), rewardChips(reward)]);
+  if (!panel?.isConnected) {
+    openModal({ over: modalOpen(), title: 'Moon blessing!', body: el('div', {}, [moonOfTarot(), gift()]), actions: [{ label: 'Wonderful ✦', primary: true }] });
+    return;
+  }
+  const inWindow = panel.closest('#modal');
+  const fast = U.reducedMotion();
+  const mid = panel.querySelectorAll('.mc-col')[1];
+  const steps = [
+    [fast ? 0 : 1100, () => panel.classList.add('blessed')],
+    [fast ? 0 : 750, () => {
+      mid.querySelector('.mc-front').innerHTML = Art.uniq(TarotArt.face('The Moon')) + '<span class="mc-num">XVIII</span><span class="mc-name">The Moon</span>';
+      mid.classList.add('up');
+      Sound.chime(4);
+      if (inWindow) {
+        $('modalTitle').textContent = 'Moon blessing!';
+        const close = $('modalActions').querySelector('.btn-primary');
+        if (close) Icons.setText(close, 'Wonderful ✦');
+      }
+    }],
+    [fast ? 0 : 700, () => panel.querySelector('.mc-sub').replaceWith(gift())],
+  ];
+  let t = 0;
+  for (const [wait, step] of steps) { t += wait; if (fast) step(); else setTimeout(() => { if (panel.isConnected) step(); }, t); }
+}
+
+// The Moon, turned up: the blessing's card when it has a window of its own.
+function moonOfTarot() {
+  return el('div', { class: 'mc-cloth mc-solo' }, el('div', { class: 'mc-cols' }, el('div', { class: 'mc-col up' }, el('div', { class: 'mc-card' }, el('div', {
+    class: 'mc-turn', html: `<div class="mc-front">${Art.uniq(TarotArt.face('The Moon'))}<span class="mc-num">XVIII</span><span class="mc-name">The Moon</span></div>`,
+  })))));
 }
 
 function updateResources() {
@@ -1403,28 +1450,72 @@ function livesModal() {
 function outOfLives(retry) {
   const p = App.player;
   Tuning.use(p, 'out_of_lives');
-  const timer = el('p', { class: 'result-score' });
+  // One card face down, its eye shut; it opens as the countdown runs (--f),
+  // the time on a plate across it. When the life comes back it opens wide
+  // and turns over to a heart.
+  const time = el('span', { class: 'lose-time', role: 'timer' });
+  const card = loseCard('solo', TarotArt.lifeFace(), 'VI', [el('span', { class: 'fo-name', text: '+1 life' }), el('span', { class: 'lose-sub', text: 'A life has returned!' })],
+    el('div', { class: 'lose-offer' }, [el('b', { text: 'Next life in' }), time]));
+  const spread = el('div', { class: 'lose-spread wake' }, [el('div', { class: 'fo-cloth', 'aria-hidden': 'true', html: Art.uniq(TarotArt.cloth) }), card]);
+  const hearts = heartsRow(p);
+  let ending = false;
+  // Its turn over, the hearts filling, then the level starts (or home).
+  const arrive = (n, then) => {
+    ending = true;
+    $('modalActions').querySelectorAll('button').forEach(b => { b.disabled = true; });
+    spread.style.setProperty('--f', 1);
+    spread.classList.add('woke');
+    const fast = U.reducedMotion();
+    setTimeout(() => card.classList.add('turned'), fast ? 0 : 500);
+    hearts.querySelectorAll('.heart-slot').forEach((h, i) => { if (i < n) setTimeout(() => fillHeart(h), fast ? 0 : 1000 + i * 70); });
+    setTimeout(() => { if (card.isConnected) { closeModal(); then(); } }, fast ? 300 : 1500 + n * 70);
+  };
   const tick = () => {
+    if (ending) return;
     Store.refreshLives(p);
-    if (p.lives > 0) { closeModal(); toast('A life has returned! 💜'); retry?.(); return; }
-    timer.textContent = U.fmtClock(Store.msToNextLife(p));
+    if (p.lives > 0) { Sound.powerup(); arrive(p.lives, () => retry?.()); return; }
+    const ms = Store.msToNextLife(p);
+    time.textContent = U.fmtClock(ms);
+    spread.style.setProperty('--f', U.clamp(1 - ms / CONFIG.LIFE_REGEN_MS, 0, 1).toFixed(4));
   };
   // Only while this modal is showing: a stale tick must never close another
   // modal or restart a level the player has already started.
-  const iv = setInterval(() => { if (timer.isConnected) tick(); else clearInterval(iv); }, 1000);
+  const iv = setInterval(() => { if (time.isConnected) tick(); else clearInterval(iv); }, 1000);
   tick();
   openModal({
     title: 'Out of lives',
-    body: el('div', {}, [
-      el('p', { text: 'The spirits need a moment to recharge. Your next life arrives in' }),
-      timer,
-      el('p', { class: 'muted', text: 'Tip: draw your Daily Fortune for free goodies while you wait.' }),
+    body: el('div', { class: 'lose lose-lives' }, [
+      el('p', { class: 'lose-lead', text: 'The spirits need a moment to recharge.' }),
+      el('div', { class: 'fortune' }, spread),
+      hearts,
+      el('p', { class: 'muted', style: { marginTop: '8px' }, text: 'Tip: draw your Daily Fortune for free goodies while you wait.' }),
     ]),
     actions: [
       { label: 'Wait', onClick: goHome },
-      { ...priceAction(p, CONFIG.PRICES.lives, `Refill · ${CONFIG.PRICES.lives} ✨`), primary: true, onClick: () => { Store.spend(p, CONFIG.PRICES.lives, 'lives'); Store.refillLives(p); Sound.powerup(); retry?.(); } },
+      {
+        ...(p.stardust < CONFIG.PRICES.lives ? priceAction(p, CONFIG.PRICES.lives, 'Refill') : { label: ['Refill', el('small', { class: 'btn-sub', text: `${CONFIG.PRICES.lives} ✨` })] }), primary: true, keepOpen: true,
+        onClick: () => {
+          Store.spend(p, CONFIG.PRICES.lives, 'lives');
+          Store.refillLives(p);
+          Sound.powerup();
+          card.querySelector('.fo-face .fo-name').textContent = `+${CONFIG.MAX_LIVES} lives`;
+          card.querySelector('.fo-face .lose-sub').textContent = 'All lives back';
+          arrive(CONFIG.MAX_LIVES, () => retry?.());
+        },
+      },
     ],
   });
+}
+
+// The lives as hearts: full ones in the seal colour, empty ones dim.
+function heartsRow(p) {
+  return el('span', { class: 'hearts-row', role: 'img', 'aria-label': `${p.lives} of ${CONFIG.MAX_LIVES} lives` },
+    Array.from({ length: CONFIG.MAX_LIVES }, (_, i) => el('i', { class: `heart-slot${i < p.lives ? ' on' : ''}`, html: Icons.svg(i < p.lives ? 'heart' : 'heart off') })));
+}
+function fillHeart(h) {
+  if (h.classList.contains('on')) return;
+  h.classList.add('on', 'pop');
+  h.innerHTML = Icons.svg('heart');
 }
 
 // ---------- Starting levels ----------
@@ -1654,34 +1745,158 @@ function showIntro(level) {
   show(0);
 }
 
-// The level card: the goal, and what hides in this sky. It stays up until the
-// player is ready.
+// ---------- The level card: the level's arcana ----------
+// A tarot card dealt face down (the Eye of Fate) that turns over: its numeral
+// at the top, a painting of the chapter's constellation with this level's
+// star pulsing and the line to it drawing in, the level on a foil plate (wax
+// for a Full Moon), the goal as one big icon and number, the two- and
+// three-star scores as wax seals stamped on, and what else is in this sky as
+// badges. Its back is a card of its own, solid, so nothing of the face shows
+// through as it turns: the card turns to its edge, the face takes the back's
+// place, and it turns on (see .lca in css/style.css).
+
+// What a special orb is called on a badge: its icon, one, many.
+const OBSTACLE_WORDS = {
+  crystal: ['shell', 'crystal shell', 'crystal shells'], lock: ['wreath', 'thorned orb', 'thorned orbs'], veil: ['veil', 'veiled orb', 'veiled orbs'],
+  shift: ['shift', 'shifting orb', 'shifting orbs'], timer: ['hourglass', 'hourglass', 'hourglasses'], hex: ['hex', 'hex', 'hexes'],
+  cauldron: ['cauldron', 'cauldron', 'cauldrons'], mirror: ['lunar', 'mirror', 'mirrors'], shade: ['shade', 'nightshade', 'nightshades'],
+  wander: ['orbit', 'wandering orb', 'wandering orbs'], eclipse: ['eclipse', 'eclipse', 'eclipses'],
+};
+
+// The chapter's nine level stars in a box: those won lit, this level's
+// pulsing with the line to it drawing in, the rest waiting; the Full Moon at
+// moon [x, y, r]. Markup for an <svg> ('@' ids still to be made unique).
+function cardSky(signId, { pos = 0, boss = false, won = boss ? 9 : pos - 1 }, box, moon, star = 4) {
+  const { r2, s4, circ } = Art;
+  const { stars: st, lines, levels } = Art.levelStars(signId);
+  const lv = new Map(levels.map((s, i) => [s, i + 1]));
+  const pts = st.map((s, i) => {
+    const n = lv.get(i) || 0;
+    return { x: r2(box.x + s.x * box.w), y: r2(box.y + s.y * box.h), n, won: n && n <= won, cur: !boss && n === pos };
+  });
+  const segs = lines.map(([a, b]) => ({ a: pts[a], b: pts[b], won: pts[a].won && pts[b].won, next: (pts[a].won && pts[b].cur) || (pts[b].won && pts[a].cur) }));
+  const cur = boss ? { x: moon[0], y: moon[1] } : pts.find(q => q.cur) || pts[0];
+  const ln = segs.map(q => `<path class="k-ln${q.won ? ' won' : q.next ? ' nx' : ''}" d="M${q.a.x} ${q.a.y}L${q.b.x} ${q.b.y}"/>`).join('');
+  const draw = segs.filter(q => q.next).map(q => { const [f, t] = q.a.won ? [q.a, q.b] : [q.b, q.a]; return `<path class="k-draw" pathLength="1" d="M${f.x} ${f.y}L${t.x} ${t.y}"/>`; }).join('');
+  const dots = pts.map((q, i) => {
+    const at = `transform-origin:${q.x}px ${q.y}px`;
+    if (q.cur) return `<g class="k-cur" style="${at}"><circle class="halo" cx="${q.x}" cy="${q.y}" r="${r2(star * 2.4)}" fill="url(#kGlow@)"/><circle class="ring" cx="${q.x}" cy="${q.y}" r="${r2(star * 1.3)}"/><path class="core" d="${s4(q.x, q.y, star)}"/></g>`;
+    if (q.won) return `<g class="k-won" style="${at};--d:${-i * 0.7}s"><circle cx="${q.x}" cy="${q.y}" r="${r2(star * 1.5)}" fill="url(#kSoft@)"/><path class="core" d="${s4(q.x, q.y, star * 0.75)}"/></g>`;
+    return `<circle class="${q.n ? 'k-todo' : 'k-minor'}" cx="${q.x}" cy="${q.y}" r="${r2(q.n ? star * 0.32 : star * 0.24)}"/>`;
+  }).join('');
+  const [mx, my, mr = star * 1.5] = moon;
+  const mn = boss
+    ? `<g class="k-moon cur" style="transform-origin:${mx}px ${my}px"><circle class="halo" cx="${mx}" cy="${my}" r="${r2(mr * 2.2)}" fill="url(#kGlow@)"/><circle class="ring" cx="${mx}" cy="${my}" r="${r2(mr * 1.3)}"/><circle class="disc" cx="${mx}" cy="${my}" r="${mr}"/><path class="crater" d="${circ(mx - mr * 0.34, my - mr * 0.22, mr * 0.21)}${circ(mx + mr * 0.31, my + mr * 0.28, mr * 0.28)}${circ(mx + mr * 0.34, my - mr * 0.45, mr * 0.13)}"/></g>`
+    : `<circle class="k-moon" cx="${mx}" cy="${my}" r="${r2(mr * 0.8)}"/>`;
+  const light = 'var(--k-light)';
+  const defs = Art.rg('kGlow', cur.x, cur.y, r2(boss ? mr * 2.2 : star * 2.4), light) + Art.rgo('kSoft', light, 0.5);
+  const rnd = Art.rng(7 + pos * 13 + (boss ? 5 : 0));
+  const dust = Array.from({ length: 34 }, () => circ(r2(6 + rnd() * 188), r2(4 + rnd() * 82), r2(0.25 + rnd() * 0.6))).join('');
+  return `<defs>${defs}</defs><path class="k-dust" d="${dust}"/>${boss ? '<path class="lca-hill" d="M0 90V74Q40 62 100 70T200 66V90Z"/>' : ''}${ln}${draw}${mn}${dots}`;
+}
+
+// What else is in this sky, as badges: its special orbs (new ones marked),
+// a tall sky, the festival's tokens and a blessed win, the Lucky Streak.
+function levelExtras(level, n, p, game = null) {
+  const out = [];
+  for (const [id, count] of Object.entries(level.obstacles || {})) {
+    const [icon, one, many] = OBSTACLE_WORDS[id] || ['star', id, id];
+    const from = OBSTACLES.find(o => o.id === id)?.from || 0;
+    out.push({ tone: 'orb', icon, text: `${count} ${count === 1 ? one : many}`, fresh: n >= from && n < from + 10 });
+  }
+  if (level.layout === 'reveal') out.push({ tone: 'sky', icon: 'tower', text: 'Tall sky' });
+  if (game && App.fest && game.tokensTotal) {
+    const t = App.fest.token;
+    out.push({ tone: 'fest', text: `${t.glyph} ${game.tokenOrbs} ${game.tokenOrbs === 1 ? t.one : t.name}`, long: `${plural(game.tokenOrbs, t.one, t.name)} hide in this sky` });
+    if (game.tokenGreat) out.push({ tone: 'fest', icon: 'great', text: `One is great: worth ${FESTIVAL_RULES.GREAT_VALUE}` });
+    if (game.tokenMult > 1) out.push({ tone: 'bless', icon: 'spark', text: 'Blessed win ×2', long: `A blessed win: ${t.name} count double (your first ${FESTIVAL_RULES.BLESS_PER_DAY} wins each day are blessed)` });
+  }
+  const tier = game && Store.opens(p, 'meter') ? Store.streakTier(p) : 0;
+  if (tier) out.push({ tone: 'streak', flames: tier, text: `Lucky Streak ×${p.winStreak}`, long: `Lucky Streak ×${p.winStreak}: ${['', 'Cosmic Meter ¼ full', 'Cosmic Meter ½ full', 'Cosmic Charge almost ready'][tier]}` });
+  return out;
+}
+
+// The card. opts: n (a campaign level's number; 0 for the Star Forge and
+// practice), label (the plate's first line), best ({ score, stars }), preview
+// (the Star Map's: the board in the painting, Back and Play), estimated (its
+// casts and scores still being measured), extras, onGo, onBack.
+function levelCard(level, { n = 0, label, best = null, preview = false, extras = [], onGo, onBack, canvas = null }) {
+  const p = App.player;
+  const theme = getTheme(p.theme);
+  const sign = level.sign || findSign(p.sign);
+  const boss = !!level.boss;
+  const fmt = v => (level.estimated ? '…' : U.fmtNum(v));
+  const pic = el('div', { class: `lca-pic${preview ? ' board' : ''}` });
+  if (preview && canvas) pic.append(canvas);
+  else pic.innerHTML = Art.uniq(`<svg viewBox="0 0 200 90" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${cardSky(sign.id, { pos: n ? level.pos : 0, boss, won: n ? undefined : 9 }, { x: 34, y: 14, w: 132, h: 62 }, boss ? [148, 30, 15] : [176, 24])}</svg>`);
+  const rescue = level.objective === 'rescue';
+  const goal = el('div', { class: 'lca-goal' }, [
+    el('span', { class: 'lca-gi', html: Icons.svg(rescue ? theme.spirit.icon : 'broom') }, rescue ? el('i', { text: String(level.spirits) }) : null),
+    el('span', { class: 'lca-gt' }, [
+      el('b', { text: rescue ? `Free ${level.spirits} ${theme.spirit.name}` : 'Clear the sky' }),
+      el('span', {}, [el('strong', { text: level.estimated ? '…' : String(level.shots) }), ' casts']),
+    ]),
+  ]);
+  const [, s2, s3] = level.starScores;
+  const won = best?.stars || 0;
+  const seal = (k, score, off) => el('span', { class: `lca-seal${off ? ' off' : ''}`, style: { '--turn': `${k === 2 ? -8 : 7}deg` } }, [
+    el('span', { class: `k-wax${off ? ' off' : ''}`, html: Art.uniq(Art.waxStars(k, (n || 7) % 97)) }),
+    el('b', { text: fmt(score) }),
+  ]);
+  const middle = preview && best
+    ? el('span', { class: 'lca-best' }, [el('small', { text: 'Best' }), el('b', { text: U.fmtNum(best.score) }), el('i', {}, ['★'.repeat(won), el('em', { text: '★'.repeat(3 - won) })])])
+    : best ? el('span', { class: 'lca-best' }, [el('small', { text: 'Your best' }), el('b', { text: U.fmtNum(best.score) })])
+    : el('span', { class: 'lca-or', text: 'to aim for' });
+  const seals = el('div', { class: 'lca-seals' }, [seal(2, s2, preview && won < 2), middle, seal(3, s3, preview && won < 3)]);
+  const badges = extras.length ? el('ul', { class: 'lca-x' }, extras.map((x, i) => el('li', { class: `t-${x.tone}`, style: { '--i': i }, title: x.long || null }, [
+    x.flames ? flamesEl(x.flames) : x.icon ? el('span', { html: Icons.svg(x.icon) }) : null,
+    el('span', { text: x.text }, x.fresh ? [' ', el('em', { text: 'new' })] : null),
+  ]))) : null;
+  const facts = preview ? el('p', { class: 'lca-facts', text: [level.descendEvery ? 'The sky descends' : null, `${level.palette.length} colours`].filter(Boolean).join(' · ') }) : null;
+  const go = el('button', { type: 'button', class: 'btn btn-primary lca-go', onclick: () => onGo?.() }, preview ? 'Play ✦' : 'Begin ✦');
+  const btns = el('div', { class: 'lca-btns' }, preview ? [el('button', { type: 'button', class: 'btn btn-ghost', onclick: () => onBack?.() }, 'Back'), go] : [go]);
+  const face = el('div', { class: 'lca-face' }, [
+    el('span', { class: 'lca-num', text: n ? roman(n) : '✦' }),
+    el('div', { class: 'lca-frame' }, [pic, el('span', { class: 'lca-key', html: Art.glyph(sign.id) })]),
+    el('div', { class: 'lca-plate' }, [el('b', { text: label || (n ? `Level ${n}` : 'Star Forge') }), el('span', { text: level.title })]),
+    goal, seals, badges, facts, btns,
+  ]);
+  const back = el('div', { class: 'lca-back', 'aria-hidden': 'true', html: Art.uniq(TarotArt.back().replace('<svg ', '<svg preserveAspectRatio="xMidYMid slice" ')) });
+  return el('div', { class: `lca${boss ? ' moon' : ''}${preview ? ' preview' : ''}` }, el('div', { class: 'lca-card' }, el('div', { class: 'lca-turn' }, [face, back])));
+}
+
+// The level card before play. It stays up until the player is ready: Begin
+// turns it back over and away up into the HUD; a tap on the board starts at once.
 function showLevelCard(level) {
   const p = App.player;
-  const card = $('introCard');
-  const n = App.current.mode === 'campaign' ? App.current.n : 0;
-  const children = [
-    el('h3', { text: App.current.mode === 'campaign' ? `Level ${n}` : 'Star Forge' }),
-    el('p', { text: level.title }),
-    el('p', { class: 'intro-goal', text: `${goalText(level, getTheme(p.theme))} in ${level.shots} casts` }),
-  ];
-  // The star targets, to plan for (each cast left at the win counts too).
-  const [, s2, s3] = level.starScores, best = n ? p.levels[n]?.score : App.current.mode === 'forge' ? p.forge[`${App.current.opts.difficulty}|${App.current.opts.code}`] : 0;
-  children.push(el('p', { class: 'intro-stars' }, [
-    el('b', { text: '★★' }), ` ${U.fmtNum(s2)} · `, el('b', { text: '★★★' }), ` ${U.fmtNum(s3)}`,
-    best ? el('span', { class: 'intro-best', text: ` · your best ${U.fmtNum(best)}` }) : null,
-  ]));
-  if (App.fest && App.game.tokensTotal) children.push(introFestival(App.fest, App.game));
-  const tier = Store.opens(p, 'meter') ? Store.streakTier(p) : 0;
-  if (tier) children.push(el('p', { class: 'intro-streak' }, [flamesEl(tier), ` Lucky Streak ×${p.winStreak}: ${['', 'Cosmic Meter ¼ full', 'Cosmic Meter ½ full', 'Cosmic Charge almost ready'][tier]}`]));
-  children.push(el('button', { type: 'button', class: 'btn btn-primary intro-ok', onclick: () => { Sound.click(); App.game.dismissIntro(); } }, 'Got it ✦'));
-  card.replaceChildren(...children);
-  card.classList.remove('out');
-  card.hidden = false;
+  const host = $('introCard');
+  const cur = App.current;
+  const n = cur.mode === 'campaign' ? cur.n : 0;
+  const score = n ? p.levels[n]?.score : cur.mode === 'forge' ? p.forge[`${cur.opts.difficulty}|${cur.opts.code}`] : 0;
+  const label = n ? `Level ${n}` : cur.mode === 'forge' ? (Race.isSky(cur.opts) ? 'Weekly Sky' : 'Star Forge') : 'Practice';
+  let gone = false;
+  const go = () => {
+    if (gone) return;
+    gone = true;
+    Sound.click();
+    if (U.reducedMotion()) { App.game.dismissIntro(); return; }
+    card.classList.add('go');
+    introTimer = setTimeout(() => App.game.dismissIntro(), 720);
+  };
+  const card = levelCard(level, { n, label, best: score ? { score, stars: p.levels[n]?.stars || 0 } : null, extras: levelExtras(level, n, p, App.game), onGo: go });
+  if (!U.reducedMotion()) card.classList.add('in');
+  host.replaceChildren(card);
+  host.classList.remove('out');
+  host.hidden = false;
   clearTimeout(introTimer);
-  const hide = () => { card.classList.add('out'); introTimer = setTimeout(() => { card.hidden = true; }, 400); };
-  App.game.onIntroSkip = () => { clearTimeout(introTimer); hide(); };
-  card.querySelector('.intro-ok').focus({ preventScroll: true });
+  App.game.onIntroSkip = () => {
+    clearTimeout(introTimer);
+    gone = true;
+    if (card.classList.contains('go')) { host.hidden = true; return; }
+    host.classList.add('out');
+    introTimer = setTimeout(() => { host.hidden = true; }, 400);
+  };
+  card.querySelector('.lca-go').focus({ preventScroll: true });
 }
 
 function renderPowerbar() {
@@ -2329,22 +2544,89 @@ function loseModal(result) {
     ? 1 - result.spiritsLeft / Math.max(1, result.spiritsTotal)
     : 1 - result.orbsLeft / Math.max(1, result.orbsTotal);
   const pct = Math.round(U.clamp(done, 0, 1) * 100);
+  // A reading on the Daily Fortune's cloth: face up, the sky as the level
+  // left it (who or what is left, how many on its plate); face down, the
+  // offer, the Eye of Fate watching. Keep going turns the offer over to its
+  // casts; Give up shuts the eye.
+  const danger = result.reason === 'danger';
+  const n = App.game.level.objective === 'rescue' ? result.spiritsLeft : result.orbsLeft;
+  const casts = danger ? 3 : CONFIG.EXTRA_SHOTS;
+  const fills = theme.orbs.map(o => o.fill);
+  const things = Array.from({ length: Math.min(n, 3) }, (_, i) => (App.game.level.objective === 'rescue' ? { spirit: theme.spirit } : { fill: fills[(i * 3 + 1) % fills.length] }));
+  const unit = App.game.level.objective === 'rescue' ? (n === 1 ? 'familiar' : theme.spirit.name) : (n === 1 ? 'orb' : 'orbs');
+  const sky = loseCard('c0 turned', TarotArt.leftFace(things, danger), App.current.mode === 'campaign' ? roman(App.current.n) : '', [
+    el('span', { class: 'fo-name', text: `${n} ${unit}` }), el('span', { class: 'lose-sub', text: App.game.level.objective === 'rescue' ? 'left to free' : 'left' })]);
+  const offer = loseCard('c1', TarotArt.castsFace(casts, fills), 'XXI', [
+    el('span', { class: 'fo-name', text: `+${casts} casts` }), el('span', { class: 'lose-sub', text: `${price} ✨ paid` })],
+  el('div', { class: 'lose-offer' }, [el('b', { text: danger ? 'Banish rows' : 'Keep going' }), el('span', { text: `+${casts} casts` }), el('span', { class: 'nw', text: `${price} ✨` })]));
+  const streak = p.winStreak >= 1 && Store.opens(p, 'meter') ? loseStreak(p) : null;
+  const body = el('div', { class: 'lose' }, [
+    el('p', { class: 'lose-why', text: why }),
+    el('div', { class: 'fortune' }, el('div', { class: 'lose-spread' }, [el('div', { class: 'fo-cloth', 'aria-hidden': 'true', html: Art.uniq(TarotArt.cloth) }), sky, offer])),
+    pct >= 40 ? goldBar(pct) : null,
+    el('p', { class: 'lose-left', text: left }),
+    streak,
+    App.fest && result.tokens ? el('p', { class: 'lose-fest', text: `${App.fest.token.glyph} Win to keep the ${result.tokens} ${result.tokens === 1 ? App.fest.token.one : App.fest.token.name} you found` }) : null,
+    el('p', { class: 'lose-offer-line' }, [el('span', { text: `${extra} for ` }), el('span', { class: 'nw', text: `${price} ✨?` }), ' ', el('span', { class: 'nw', text: `You have ${U.fmtNum(p.stardust)} ✨.` })]),
+    result.continues ? el('p', { class: 'lose-more', text: `Each Keep going in a level costs ${CONFIG.PRICES.moves} ✨ more than the last.` }) : null,
+  ]);
+  // A choice plays its move, then happens (at once with less motion).
+  const play = (ms, move, then) => {
+    $('modalActions').querySelectorAll('button').forEach(b => { b.disabled = true; });
+    if (U.reducedMotion()) { closeModal(); then(); return; }
+    move();
+    setTimeout(() => { closeModal(); then(); }, ms);
+  };
   openModal({
     title: 'So close!',
-    body: el('div', {}, [
-      el('p', { text: why }),
-      el('p', { class: 'near-miss', text: left }),
-      pct >= 40 ? el('div', { class: 'near-bar', 'aria-label': `${pct}% done` }, [el('div', { class: 'near-fill', style: { width: `${pct}%` } }), el('span', { text: `${pct}% done` })]) : null,
-      p.winStreak >= 1 && Store.opens(p, 'meter') ? el('p', { class: 'streak-warn' }, [flamesEl(Store.streakTier(p)), ` Give up and your ×${p.winStreak} Lucky Streak ends`]) : null,
-      App.fest && result.tokens ? el('p', { class: 'streak-warn', text: `${App.fest.token.glyph} Win to keep the ${result.tokens} ${result.tokens === 1 ? App.fest.token.one : App.fest.token.name} you found` }) : null,
-      el('p', { class: 'muted', style: { marginTop: '8px' }, text: `${extra} for ${price} ✨? You have ${U.fmtNum(p.stardust)} ✨.` }),
-    ]),
+    body,
     dismissable: false,
     actions: [
-      { label: 'Give up', onClick: () => failLevel() },
-      { ...(p.stardust < price ? priceAction(p, price, 'Keep going') : { label: ['Keep going', el('small', { class: 'btn-sub', text: `${price} ✨` })] }), primary: true, onClick: () => { Store.spend(p, price, 'continue'); App.game.continueGame(result.reason); } },
+      { label: 'Give up', keepOpen: true, onClick: () => play(900, () => { offer.classList.add('shut'); sky.querySelector('.fo-face svg').classList.add('lose-fade'); if (streak) snuffStreak(streak); }, failLevel) },
+      {
+        ...(p.stardust < price ? priceAction(p, price, 'Keep going') : { label: ['Keep going', el('small', { class: 'btn-sub', text: `${price} ✨` })] }), primary: true, keepOpen: true,
+        onClick: () => { Store.spend(p, price, 'continue'); Sound.powerup(); play(1100, () => offer.classList.add('turned'), () => App.game.continueGame(result.reason)); },
+      },
     ],
   });
+  requestAnimationFrame(() => requestAnimationFrame(() => body.querySelector('.gold-bar')?.classList.remove('at0')));
+}
+
+// A card of the So close and Out of lives readings: the Eye of Fate on its
+// back (with what is written over it), a painted face, its number and plate.
+function loseCard(cls, face, num, plate, over = null) {
+  const back = el('div', { class: 'fo-back', html: Art.uniq(TarotArt.back()) });
+  if (over) back.append(over);
+  return el('div', { class: `lose-card ${cls}` }, el('div', { class: 'fo-lift' }, el('div', { class: 'fo-turn' }, [
+    back, el('div', { class: 'fo-face', html: Art.uniq(face) }, [el('span', { class: 'fo-num', text: num }), el('span', { class: 'fo-plate' }, plate)]),
+  ])));
+}
+const roman = n => [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']]
+  .reduce((out, [v, r]) => { while (n >= v) { out += r; n -= v; } return out; }, '');
+
+// A gold meter (the Astral Chest's): a black track, a foil fill and a star at
+// its end, its words beside it. Drawn empty (.at0), it fills once shown.
+function goldBar(pct) {
+  return el('div', { class: 'gold-bar at0', role: 'img', 'aria-label': `${pct}% done`, style: { '--p': `${pct}%` } }, [
+    el('div', { class: 'gold-track' }, [el('i', { class: 'gold-fill' }), el('i', { class: 'gold-cap' })]),
+    el('span', { class: 'gold-t', text: `${pct}% done` }),
+  ]);
+}
+
+// The Lucky Streak at stake: its candelabrum, as on home, and what giving up costs.
+function loseStreak(p) {
+  const tier = Store.streakTier(p);
+  return el('div', { class: 'prog-card streak hot lose-streak' }, el('div', { class: 'ls-stage' }, [
+    LuckyStreak.node(tier),
+    el('p', { class: 'prog-title', text: 'Lucky Streak' }),
+    el('p', { class: 'prog-sub', text: 'Give up and it ends' }),
+    p.winStreak >= 3 ? el('span', { class: 'ls-count', 'aria-hidden': 'true', text: `×${p.winStreak}` }) : null,
+    el('span', { class: 'sr-only', text: `Give up and your ×${p.winStreak} Lucky Streak ends` }),
+  ]));
+}
+function snuffStreak(card) {
+  card.querySelectorAll('.lucky-streak').forEach(w => LuckyStreak.snuff(w));
+  card.querySelector('.ls-count')?.classList.add('gone');
 }
 
 function failLevel() {
@@ -3071,27 +3353,24 @@ function levelPreview(n) {
   const params = Levels.campaign(n);
   const theme = getTheme(p.theme);
   const rec = p.levels[n];
-  const preview = el('canvas', { width: 220, height: 200, style: { width: '60%', borderRadius: '14px', background: 'rgba(0,0,0,0.3)', margin: '4px auto 10px', display: 'block' } });
-  const goalLine = el('p'), factsLine = el('p', { class: 'muted' });
-  const show = lvl => {
-    drawPreview(preview, lvl, theme);
-    Icons.setText(goalLine, `${goalText(lvl, theme, true)} · ${lvl.estimated ? '…' : lvl.shots} casts`);
-    factsLine.textContent = [lvl.layout === 'reveal' ? 'Tall sky' : null, lvl.descendEvery ? 'Descending veil' : null, `${lvl.palette.length} colours`].filter(Boolean).join(' · ');
+  const canvas = el('canvas', { width: 220, height: 200 });
+  const body = el('div');
+  const show = (lvl, fresh) => {
+    drawPreview(canvas, lvl, theme);
+    const card = levelCard(lvl, {
+      n, preview: true, canvas, best: rec ? { score: rec.score, stars: rec.stars } : null, extras: levelExtras(lvl, n, p),
+      onBack: () => { Sound.click(); closeModal(); },
+      onGo: () => { Sound.click(); closeModal(); startCampaign(n); },
+    });
+    if (fresh && !U.reducedMotion()) card.classList.add('in');
+    body.replaceChildren(card);
+    return card;
   };
   const quick = Levels.generate(params, { calibrate: false });
-  show(quick);
-  if (quick.estimated) Calibration.later(params, lvl => { if (preview.isConnected) show(lvl); });
-  openModal({
-    title: `Level ${n}`,
-    body: el('div', {}, [
-      el('p', { text: params.title }),
-      preview,
-      goalLine,
-      factsLine,
-      rec ? el('p', { class: 'muted', text: `Best: ${'★'.repeat(rec.stars)} · ${U.fmtNum(rec.score)}` }) : null,
-    ]),
-    actions: [{ label: 'Back' }, { label: 'Play ✦', primary: true, onClick: () => startCampaign(n) }],
-  });
+  const card = show(quick, true);
+  if (quick.estimated) Calibration.later(params, lvl => { if (body.isConnected) show(lvl, false); });
+  openModal({ title: `Level ${n}`, body, cls: 'modal-bare' });
+  card.querySelector('.lca-go').focus({ preventScroll: true });
 }
 
 // Small thumbnail of a level's board.

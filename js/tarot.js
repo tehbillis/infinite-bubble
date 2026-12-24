@@ -354,7 +354,57 @@ ${[[40, 32], [260, 32], [30, 132], [270, 132]].map(([x, y]) => `<path class="F" 
 ${Array.from({ length: 29 }, (_, i) => { const x = 6 + i * 10.3; return `<path class="F2" d="M${x} 158V166"/><circle class="F" cx="${x}" cy="167" r="2.4"/>`; }).join('').replace(/<path class="F2" d="([^"]+)"\/>/g, '<path class="N sf2" stroke-width="1.6" d="$1"/>')}
 </svg>`;
 
-  return { face: faceSvg, num: name => ARCANA[name]?.num || '', back, cloth };
+  // A Moon Task's card: in its window of night sky, a moon waxing as the task
+  // fills (k of it lit), and the eye a full moon opens (.eye, shown by CSS).
+  const moonFace = k => `<svg class="fo-art" viewBox="0 0 100 160" aria-hidden="true"><defs>${Art.sky('mcSky', 17, 118)}
+<clipPath id="mcWin@"><rect x="9" y="17" width="82" height="101" rx="3"/></clipPath>${Art.rg('mcGlow', 50, 60, 40, 'var(--mglow)', 0.55, [0.5, 0.2])}</defs>
+<rect class="K" width="100" height="160" rx="7"/>
+<rect x="9" y="17" width="82" height="101" rx="3" fill="url(#mcSky@)"/>
+<g clip-path="url(#mcWin@)">
+<circle class="hl" cx="50" cy="60" r="40" fill="url(#mcGlow@)"/>
+<path class="F" d="${s4(20, 28, 2.6)}${s4(80, 34, 2)}${s4(24, 92, 1.6)}${s4(78, 88, 2.4)}"/>
+${Art.moon(50, 60, 22, k)}
+<g class="eye"><path class="T" d="M36 60Q50 49 64 60Q50 71 36 60Z"/><circle class="S iris" cx="50" cy="60" r="5.6"/><circle class="J" cx="50" cy="60" r="2.4"/><circle class="T" cx="48.4" cy="58.4" r="1"/>
+<path class="N sf" stroke-width="1.1" d="M36 60Q50 49 64 60Q50 71 36 60Z"/><path class="N sf" stroke-width=".9" d="M38.6 54.6l-1.6-2.2M44 51.8l-.8-2.6M50 51v-2.8M56 51.8l.8-2.6M61.4 54.6l1.6-2.2"/></g>
+${[[38, 96], [50, 100], [62, 96]].map(([x, y]) => `<path class="F2" d="M${x} ${y - 3.4}Q${x + 2.2} ${y} ${x} ${y + 1.2}Q${x - 2.2} ${y} ${x} ${y - 3.4}Z"/>`).join('')}
+<path class="J" d="M9 108Q50 101 91 108V118H9Z"/></g>
+<rect class="N sf2" stroke-width=".9" x="9" y="17" width="82" height="101" rx="3"/>
+</svg>`;
+
+  // ---- So close and Out of lives (loseModal, outOfLives in js/ui.js) ----
+  // A face with a window of night sky ('@' made unique later), what is in it inside.
+  const skyFace = (inner, defs = '') => `<svg class="fo-art" viewBox="0 0 100 160" aria-hidden="true"><defs>${Art.sky('lsSky', 17, 118)}<clipPath id="lsWin@"><rect x="9" y="17" width="82" height="101" rx="3"/></clipPath>`
+    + `<radialGradient id="lShade@" cx=".36" cy=".34" r=".78"><stop offset=".5" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".55"/></radialGradient>`
+    + `<radialGradient id="lLit@" cx=".34" cy=".3" r=".5"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>${defs}</defs>`
+    + '<rect class="K" width="100" height="160"/><rect x="9" y="17" width="82" height="101" rx="3" fill="url(#lsSky@)"/>'
+    + `<g clip-path="url(#lsWin@)">${[[20, 30, 2.4], [80, 26, 2], [70, 48, 1.6], [26, 60, 1.8], [84, 70, 1.4], [16, 92, 1.6]].map(([x, y, r]) => `<path class="F tw" d="${s4(x, y, r)}"/>`).join('')}${inner}</g>`
+    + `<rect class="N sf2" stroke-width=".9" x="9" y="17" width="82" height="101" rx="3"/><path class="F" d="${s4(9, 17, 2.6)}${s4(91, 17, 2.6)}"/></svg>`;
+  // An orb, lit as on the board; a familiar in its glass bubble.
+  const orbAt = (x, y, r, fill) => `<g><circle cx="${x}" cy="${y}" r="${r}" style="fill:${fill}"/><circle cx="${x}" cy="${y}" r="${r}" fill="url(#lLit@)"/><circle cx="${x}" cy="${y}" r="${r}" fill="url(#lShade@)"/>`
+    + `<ellipse cx="${r2(x - r * 0.36)}" cy="${r2(y - r * 0.46)}" rx="${r2(r * 0.32)}" ry="${r2(r * 0.18)}" fill="#fff" opacity=".85" transform="rotate(-28 ${r2(x - r * 0.36)} ${r2(y - r * 0.46)})"/></g>`;
+  const bubbleAt = (x, y, r, spirit) => {
+    const size = r * 1.55;
+    return `<g><circle cx="${x}" cy="${y}" r="${r}" style="fill:color-mix(in srgb, ${spirit.fill} 26%, transparent);stroke:color-mix(in srgb, #fff 70%, transparent);stroke-width:${r2(r * 0.08)}"/>`
+      + `<g transform="translate(${r2(x - size / 2)} ${r2(y + r * 0.05 - size / 2)}) scale(${r2(size / 24)})">${Familiars.svg(spirit.icon)}</g>`
+      + `<path d="M${r2(x - r * 0.62)} ${r2(y - r * 0.2)}A${r2(r * 0.66)} ${r2(r * 0.66)} 0 0 1 ${r2(x - r * 0.1)} ${r2(y - r * 0.66)}" style="fill:none;stroke:#fff;stroke-opacity:.75;stroke-width:${r2(r * 0.12)};stroke-linecap:round"/></g>`;
+  };
+  const AT = [[50, 56], [30, 86], [70, 88]];
+  // The sky as the level left it: up to three of what is left (familiars in
+  // their bubbles, or orbs: things, each { spirit } or { fill }), bobbing;
+  // the darkness risen at its foot if that is what ended it.
+  const leftFace = (things, danger) => skyFace(things.slice(0, 3).map((t, i) => `<g class="bob" style="--d:${-i * 0.7}s;--t:${2.3 + i * 0.4}s">${t.spirit ? bubbleAt(...AT[i], 15, t.spirit) : orbAt(...AT[i], 11, t.fill)}</g>`).join('')
+    + (danger ? '<path style="fill:color-mix(in srgb, var(--jet) 92%, #000)" d="M0 118V96C14 88 22 100 34 94S54 84 66 94 86 88 100 96V118Z"/><path class="wisp" style="stroke-width:3" d="M6 100C18 92 28 104 40 98S62 90 74 98"/>' : ''));
+  // The casts Keep going gives, as orbs in a row (fills: the theme's orb colours).
+  const castsFace = (n, fills) => skyFace(Array.from({ length: n }, (_, i) => `<g class="bob" style="--d:${-i * 0.4}s;--t:2.4s">${orbAt(r2(50 + (i - (n - 1) / 2) * 15), 66 + (i % 2 ? 8 : -6), 7.5, fills[(i * 2 + 1) % fills.length])}</g>`).join(''));
+  // A heart, s wide, centred at (x, y) (the heart icon's shape), glowing.
+  const heartD = (x, y, s) => {
+    const k = s / 17, P = (px, py) => `${r2(x + (px - 12) * k)} ${r2(y + (py - 13) * k)}`;
+    return `M${P(12, 20.5)}C${P(8, 18)} ${P(3.5, 14.2)} ${P(3.5, 9.2)}A${r2(4.6 * k)} ${r2(4.6 * k)} 0 0 1 ${P(12, 6.6)}A${r2(4.6 * k)} ${r2(4.6 * k)} 0 0 1 ${P(20.5, 9.2)}C${P(20.5, 14.2)} ${P(16, 18)} ${P(12, 20.5)}Z`;
+  };
+  const lifeFace = () => skyFace(`<circle cx="50" cy="66" r="34" fill="url(#lsHeart@)"/><path class="S sj" stroke-width="1.4" d="${heartD(50, 68, 50)}"/><path style="fill:none;stroke:#fff;stroke-opacity:.5;stroke-width:2.2;stroke-linecap:round" d="M36 56A9 9 0 0 1 44 49"/>`,
+    Art.rg('lsHeart', 50, 66, 34, 'color-mix(in srgb, var(--foil) 30%, #fff)', 0.7, [0.5, 0.2]));
+
+  return { face: faceSvg, num: name => ARCANA[name]?.num || '', back, cloth, moonFace, leftFace, castsFace, lifeFace };
 })();
 
 if (typeof module !== 'undefined') module.exports = { TarotArt };

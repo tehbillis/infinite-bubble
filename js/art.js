@@ -124,7 +124,36 @@ const Art = (() => {
   // A drawing's '@'s made unique on the page.
   const uniq = svg => svg.replaceAll('@', `-a${++uid}`);
 
-  return { r2, rad, pol, s4, s5, circ, spokes, rng, blob, rg, rgo, lg, sky, levelStars, seal, glyph, uniq };
+  // ---- A waxing moon (the Moon Tasks' cards) ----
+  // Its lit part, lit on the right, k of its face lit: the terminator is a
+  // half-ellipse of x-radius r·|1 - 2k|, which lights exactly k of the disc.
+  const lit = (cx, cy, r, k) => {
+    k = Math.max(0, Math.min(1, k));
+    if (k < 0.004) return `M${r2(cx)} ${r2(cy - r)}Z`;
+    if (k > 0.996) return circ(cx, cy, r);
+    const rx = Math.max(0.01, r * Math.abs(1 - 2 * k));
+    return `M${r2(cx)} ${r2(cy - r)}A${r2(r)} ${r2(r)} 0 0 1 ${r2(cx)} ${r2(cy + r)}A${r2(rx)} ${r2(r)} 0 0 ${k < 0.5 ? 0 : 1} ${r2(cx)} ${r2(cy - r)}Z`;
+  };
+  const CRATERS = [[-0.34, -0.22, 0.2], [0.26, 0.12, 0.24], [0.02, 0.5, 0.13], [0.42, -0.4, 0.11], [-0.3, 0.38, 0.1], [0.08, -0.5, 0.08]];
+  // Its dark disc, its lit part, craters on the lit part, a rim (styled by .mn-* in css/style.css).
+  const moon = (cx, cy, r, k) => `<g class="mn"><clipPath id="mnc@"><path d="${lit(cx, cy, r, k)}"/></clipPath>`
+    + `<circle class="mn-dk" cx="${cx}" cy="${cy}" r="${r}"/><path class="mn-lt" d="${lit(cx, cy, r, k)}"/>`
+    + `<path class="mn-cr" clip-path="url(#mnc@)" d="${CRATERS.map(([x, y, c]) => circ(cx + x * r, cy + y * r, c * r)).join('')}"/><circle class="mn-rim" cx="${cx}" cy="${cy}" r="${r}"/></g>`;
+
+  // A wax seal pressed with n stars (the level card's star scores): the
+  // first-win seal's wax (.pb-wax), in a .k-wax wrapper for its colours.
+  const waxStars = (n, seed = 11) => {
+    const d = blob(32, 32, 29.5, 14, 2.1, seed + n);
+    const at = n === 3 ? [[20, 35, -14], [32, 26.5, 0], [44, 35, 14]] : [[24.2, 32.5, -8], [39.8, 32.5, 8]];
+    const r = n === 3 ? 7.6 : 8.6;
+    return `<svg class="pb-wax" viewBox="0 0 64 64" aria-hidden="true"><defs>${rg('kWaxHi', 20, 17, 9, '#fff', 0.3)}<clipPath id="kWaxClip@"><path d="${d}"/></clipPath></defs>`
+      + `<path class="wxs" d="${d}" transform="translate(1.2 1.8)"/><path class="wx" d="${d}"/>`
+      + '<circle class="wxp" cx="32" cy="32" r="22.4"/><path class="wxr" d="M15.4 39.6A18.6 18.6 0 0 1 45.8 18.4"/><path class="wxl" d="M48.6 24.4A18.6 18.6 0 0 1 18.2 45.6"/>'
+      + at.map(([x, y, rot]) => `<path class="wxe" d="${s5(x + 0.6, y + 1.1, r, r * 0.46, rot)}"/><path class="wxst" d="${s5(x, y, r, r * 0.46, rot)}"/>`).join('')
+      + `<g clip-path="url(#kWaxClip@)"><path class="sheen" d="M-6 40L22 -6H32L4 40Z"/></g><ellipse cx="20" cy="17" rx="9" ry="4.5" fill="url(#kWaxHi@)" transform="rotate(-35 20 17)"/></svg>`;
+  };
+
+  return { r2, rad, pol, s4, s5, circ, spokes, rng, blob, rg, rgo, lg, sky, levelStars, seal, glyph, uniq, moon, waxStars };
 })();
 
 if (typeof module !== 'undefined') module.exports = { Art };

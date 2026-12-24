@@ -152,7 +152,7 @@ h1, h2, h3, p { margin: 0; }
 
 /* ---------- Cards, buttons, inputs ---------- */
 /* Every card: black stock, one dim foil rule, a hard shadow. */
-.panel, .festival-banner, .prog-card, .quests, .grimoire-strip, .tile, .shop-item, .theme-card,
+.panel, .festival-banner, .prog-card, .grimoire-strip, .tile, .shop-item, .theme-card,
 .sigil-card, .player-pick, .side-panel, .race-card, .race-sky, .race-group {
   background: var(--card);
   border: 2px solid var(--rule);
@@ -161,7 +161,7 @@ h1, h2, h3, p { margin: 0; }
 }
 /* The reading, the dialogs and the level card are the cards that are drawn:
    a bright frame, an inner rule and a star in each corner. */
-.horoscope, .modal, .intro-card {
+.horoscope, .modal {
   background:
     var(--star) no-repeat left 9px top 9px / 9px, var(--star) no-repeat right 9px top 9px / 9px,
     var(--star) no-repeat left 9px bottom 9px / 9px, var(--star) no-repeat right 9px bottom 9px / 9px,
@@ -761,21 +761,7 @@ h1, h2, h3, p { margin: 0; }
 .power.active { border-color: var(--foil); box-shadow: inset 0 0 0 2px var(--foil), 0 4px 0 var(--jet); background: var(--card2); animation: bump 1s infinite; }
 
 /* Level intro card */
-.intro-card {
-  position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%); z-index: 20; width: min(88vw, 380px);
-  padding: 22px 20px; text-align: center; pointer-events: none;
-  animation: introIn 0.5s cubic-bezier(.2, .9, .3, 1.4);
-}
-.intro-card.out { animation: introOut 0.4s forwards; }
-.intro-card h3 { font-family: var(--display); font-weight: 400; color: var(--foil); font-size: 1.6rem; margin-bottom: 6px; }
-.intro-card p { color: var(--text); line-height: 1.4; }
-.intro-card .intro-goal { margin-top: 10px; font-size: 1.05rem; }
-.intro-card .intro-stars { margin-top: 6px; font-size: 0.95rem; color: var(--text); }
-.intro-card .intro-stars b { color: var(--foil); font-weight: 400; letter-spacing: -1px; }
-.intro-card .intro-best { color: var(--muted); }
-.intro-card .intro-ok { pointer-events: auto; margin-top: 16px; min-width: 140px; }
 .button-row .btn.btn-quiet { flex: 1 1 100px; padding-top: 8px; padding-bottom: 8px; font-size: 0.9rem; opacity: 0.85; }
-@keyframes introIn { from { opacity: 0; transform: translate(-50%, -30%) scale(0.8); } }
 @keyframes introOut { to { opacity: 0; transform: translate(-50%, -70%) scale(0.9); } }
 
 /* ---------- Modal ---------- */
@@ -1080,6 +1066,360 @@ h1, h2, h3, p { margin: 0; }
 .fortune.chosen .picked .fo-shine { animation: foShine 0.6s ease-in-out 1.15s; }
 .fortune { --fo-gift-at: 1300ms; --fo-end: 2100ms; }
 
+/* ---------- Moon Tasks (questPanel in js/ui.js, the card face in js/tarot.js) ----------
+   Three tarot cards on a velvet cloth, drawn like the Daily Fortune's: each
+   card's moon waxes as its task fills and opens its eye when full; claimed, it
+   turns over to the Eye of Fate back, whose eye closes. All three claimed,
+   they gather into one that turns up as The Moon with the blessing's gift. */
+.mc-card, .mc-mini { --moon: color-mix(in srgb, var(--foil) 20%, #fff); --moon2: color-mix(in srgb, var(--foil) 48%, #fff); --mdark: color-mix(in srgb, var(--card2) 55%, var(--jet)); --mglow: color-mix(in srgb, var(--foil) 35%, #fff); }
+.mn-dk { fill: var(--mdark); stroke: var(--foil2); stroke-width: 1; }
+.mn-lt { fill: var(--moon); }
+.mn-cr { fill: var(--moon2); opacity: 0.5; }
+.mn-rim { fill: none; stroke: var(--foil); stroke-width: 1; }
+.quests { margin-top: 14px; }
+.mc-title {
+  position: absolute; top: 0; left: 50%; transform: translate(-50%, -58%); z-index: 2; margin: 0;
+  padding: 1px 12px 2px; white-space: nowrap; font: 400 1.05rem/1.2 var(--serif); color: var(--foil);
+  background: var(--jet); box-shadow: 0 -1px 0 var(--foil2), 0 1px 0 var(--foil2);
+}
+.mc-title .ic { --ic-line: var(--foil); --ic-body: var(--card2); width: 1em; height: 1em; vertical-align: -0.12em; margin-right: 4px; }
+.mc-claim { font: inherit; font-weight: 900; font-size: 0.8rem; padding: 5px 9px; gap: 3px; cursor: pointer; }
+.mc-claim .ic { width: 1.1em; height: 1.1em; }
+.mc-claim::after { animation: claimShine 1.4s ease-in-out 0.6s 3; }
+.mc-claim:active { transform: translateY(2px); box-shadow: inset 0 0 0 2px var(--foil), inset 0 0 0 3px var(--jet), 0 1px 0 var(--jet); }
+.mc-claim:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+.mc-gift p { margin: 0 auto 4px; max-width: 30ch; font-size: 0.86rem; color: var(--text); line-height: 1.35; animation: fade 0.5s backwards; }
+.mc-gift .reward-chip { margin: 3px; padding: 5px 11px; font-size: 0.88rem; animation: modalIn 0.5s backwards; }
+.mc-gift .reward-chip + .reward-chip { animation-delay: 0.15s; }
+.mc-solo { padding: 18px 8px 22px; margin-bottom: 10px; }
+.mc-solo .mc-cols { grid-template-columns: minmax(0, 120px); justify-content: center; }
+.mc-solo .mc-card { max-width: 120px; }
+/* The win screen's line: its medallion is the task's card, small. */
+.vc-ledger .moon-row .mc-mini { justify-self: center; width: 26px; }
+.mc-cloth {
+  position: relative; padding: 20px 8px 10px; border-radius: var(--radius); text-align: center;
+  background: var(--star) no-repeat left 7px top 7px / 8px, var(--star) no-repeat right 7px top 7px / 8px,
+    var(--star) no-repeat left 7px bottom 7px / 8px, var(--star) no-repeat right 7px bottom 7px / 8px,
+    radial-gradient(ellipse 80% 70% at 50% 38%, color-mix(in srgb, var(--seal) 42%, var(--card2)), color-mix(in srgb, var(--seal) 20%, var(--jet)));
+  border: 2px solid var(--foil2); box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--seal) 24%, var(--jet)), inset 0 0 0 4px var(--foil2), var(--lift);
+}
+.mc-cloth.in-window { padding-top: 14px; }
+.mc-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; position: relative; }
+.mc-col { display: flex; flex-direction: column; align-items: center; min-width: 0; transition: transform 0.7s cubic-bezier(.5, 0, .3, 1), opacity 0.5s; }
+.mc-card { position: relative; width: 100%; max-width: 96px; aspect-ratio: 100 / 160; perspective: 700px; container-type: inline-size; transition: transform 0.4s cubic-bezier(.3, 1.4, .5, 1); }
+.mc-turn { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform 0.75s cubic-bezier(.4, 0, .2, 1); }
+.mc-front, .mc-back { position: absolute; inset: 0; backface-visibility: hidden; border-radius: 7px; overflow: hidden; box-shadow: 0 3px 0 var(--jet); }
+.mc-front { background: var(--card); color: var(--foil); }
+.mc-front::before { content: ''; position: absolute; inset: 0; border-radius: 7px; z-index: 1; pointer-events: none; border: 2px solid var(--foil); box-shadow: inset 0 0 0 3px var(--card), inset 0 0 0 4px var(--foil2); }
+.mc-back { transform: rotateY(180deg); }
+.mc-front > svg, .mc-back > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.mc-num { position: absolute; left: 0; right: 0; top: 2.4%; z-index: 1; font: 400 13cqi/1 var(--serif); color: var(--foil); letter-spacing: 0.02em; }
+.mc-plate { position: absolute; left: 22%; right: 22%; bottom: 4.5%; height: 17%; z-index: 1; display: grid; place-items: center;
+  background: var(--jet); border: 1px solid var(--foil); border-radius: 3px; box-shadow: inset 0 0 0 1.5px var(--jet), inset 0 0 0 2.2px var(--foil2); }
+.mc-plate .ic { width: 21cqi; height: 21cqi; }
+.mc-front .eye { opacity: 0; transform-box: view-box; transform-origin: 50px 60px; scale: 1 0.05; transition: scale 0.35s, opacity 0.2s; }
+.mc-card .hl { opacity: 0.2; transition: opacity 0.5s; }
+.mc-col.ready .mc-front .eye { opacity: 1; scale: 1 1; transition-delay: 0.2s; }
+.mc-col.ready .hl { opacity: 1; }
+.mc-col.ready .mc-card { transform: translateY(-5px); }
+.mc-col.ready .mc-front { box-shadow: 0 0 0 1.5px var(--foil), 0 0 18px color-mix(in srgb, var(--foil) 55%, transparent), 0 8px 0 var(--jet); }
+.mc-col.ready .mc-front .eye .S { animation: mcLook 4s ease-in-out infinite; transform-box: view-box; }
+@keyframes mcLook { 0%, 100% { translate: 0 0; } 30% { translate: -3px 0; } 60% { translate: 3px 0; } }
+.claimed .mc-turn { transform: rotateY(180deg); }
+/* The back's eye: open as it turns, then it closes (its lid). */
+.mc-back :is(.eye, .lid) { transform-box: view-box; transform-origin: 50px 80px; }
+.mc-back .lid { scale: 1 1; transition: scale 0.35s ease-in 0.9s; }
+.claiming .mc-back .lid { scale: 1 0; transition: none; }
+.mc-words { font-size: 0.76rem; font-weight: 800; line-height: 1.2; margin: 7px 0 0; min-height: 2.4em; text-wrap: balance; transition: opacity 0.4s; }
+.mc-end { min-height: 30px; display: grid; place-items: center; transition: opacity 0.4s; }
+.mc-end > * { animation: fade 0.35s backwards; }
+.mc-end:empty { min-height: 0; }
+.mc-done { font-size: 0.74rem; font-weight: 900; color: var(--foil); display: inline-flex; align-items: center; gap: 3px; }
+.mc-done .ic { width: 1.05em; height: 1.05em; }
+.claimed .mc-words { opacity: 0.65; }
+.mc-sub { margin: 4px 0 0; font-size: 0.74rem; color: color-mix(in srgb, var(--text) 75%, var(--seal)); transition: opacity 0.4s; }
+.mc-name { position: absolute; left: 8%; right: 8%; bottom: 4.5%; z-index: 2; padding: 4% 3%; background: var(--jet); border: 1px solid var(--foil); border-radius: 3px;
+  box-shadow: inset 0 0 0 1.5px var(--jet), inset 0 0 0 2.2px var(--foil2); font: 400 13cqi/1 var(--serif); color: var(--foil); }
+.mc-name-num { position: absolute; left: 0; right: 0; top: 3%; z-index: 2; font: 400 10cqi/1 var(--serif); color: var(--foil); letter-spacing: 0.04em; }
+/* The Moon blessing: the cards gather and turn up as The Moon. */
+.mc-cloth.blessed .mc-col:nth-child(1) { transform: translateX(calc(100% + 8px)); opacity: 0; }
+.mc-cloth.blessed .mc-col:nth-child(3) { transform: translateX(calc(-100% - 8px)); opacity: 0; }
+.mc-cloth.blessed .mc-col:nth-child(2) { z-index: 2; }
+.mc-cloth.blessed .mc-words, .mc-cloth.blessed .mc-end, .mc-cloth.blessed .mc-sub { opacity: 0; }
+.mc-cloth.blessed .mc-col:nth-child(2) .mc-card { transform: scale(1.18) translateY(6px); }
+.mc-col.up .mc-turn { transform: none; }
+.mc-col.up .mc-front { box-shadow: 0 0 0 1.5px var(--foil), 0 0 24px color-mix(in srgb, var(--foil) 60%, transparent), 0 8px 0 var(--jet); }
+.mc-gift { margin-top: -38px; position: relative; z-index: 3; }
+.mc-mini { display: block; width: 26px; }
+.mc-mini .mc-card { max-width: none; }
+.mc-mini .mc-front::before { border-width: 1px; box-shadow: none; }
+.mc-mini .mc-front, .mc-mini .mc-back { border-radius: 3px; box-shadow: 0 2px 0 var(--jet); }
+.mc-mini.ready .mc-card { transform: none; }
+/* ==== end of the Moon Tasks ==== */
+
+/* ---------- So close and Out of lives (loseModal, outOfLives in js/ui.js) ----------
+   A reading on the Daily Fortune's cloth with its cards (.fo-lift, .fo-turn,
+   .fo-back, .fo-face: their eye blinks and wanders as it does there). So
+   close: face up, the sky as the level left it; face down, the offer, which
+   Keep going turns over (.turned) and Give up shuts (.shut). Out of lives:
+   one card, its eye opening with the countdown (--f), turning over to a
+   heart when a life comes back (.woke, .turned). */
+.lose-why { color: var(--muted); font-size: 0.92rem; margin-bottom: 4px; }
+.lose-spread { --cw: 37cqi; --ch: calc(var(--cw) * 1.6); position: relative; height: calc(var(--ch) + 30px); margin: 4px 0 6px; }
+.lose-spread .fo-cloth { position: absolute; left: -3%; right: -3%; top: 12%; bottom: 0; }
+.lose-card { position: absolute; top: 6px; width: var(--cw); height: var(--ch); left: calc(50% - var(--cw) / 2); translate: var(--x, 0px) 0; rotate: var(--r, 0deg); transition: translate 0.5s, rotate 0.5s; animation: loseLay 0.5s cubic-bezier(.3, .9, .4, 1.1) backwards; }
+.lose-card.c0 { --x: calc(var(--cw) * -0.58); --r: -4deg; }
+.lose-card.c1 { --x: calc(var(--cw) * 0.58); --r: 4deg; animation-delay: 0.15s; }
+.lose-lives .lose-spread { --cw: 40cqi; height: calc(var(--ch) + 26px); }
+@keyframes loseLay { from { opacity: 0; scale: 1.25; } }
+.lose-card .fo-turn { transition-delay: 0s; }
+.lose-card.turned .fo-turn { transform: rotateY(180deg); }
+.lose-card .fo-face .tw { animation: foTwinkle 2.4s ease-in-out infinite; }
+.lose-card .fo-face .bob { transform-box: fill-box; transform-origin: center; animation: loseBob var(--t) ease-in-out var(--d) infinite; }
+@keyframes loseBob { 50% { transform: translateY(-2.5px); } }
+.lose-card .fo-face .wisp { fill: none; stroke: color-mix(in srgb, var(--jet) 60%, #000); stroke-linecap: round; opacity: 0.85; }
+.lose-card .fo-plate { bottom: 4%; padding: 3% 3% 2.5%; }
+.lose-card .fo-name { font-size: calc(var(--cw) * 0.118); }
+.lose-sub { font: 800 calc(var(--cw) * 0.095)/1.15 var(--body); color: var(--text); text-align: center; }
+.lose-sub .ic, .lose-offer .ic { width: 1.1em; height: 1.1em; vertical-align: -0.2em; }
+.lose-card .fo-num { font-size: calc(var(--cw) * 0.09); }
+/* The offer, on a plate across the back. */
+.lose-offer { position: absolute; z-index: 2; left: 7%; right: 7%; bottom: 5%; padding: 4% 3%; text-align: center; background: var(--jet); border: 1px solid var(--foil); border-radius: 3px; box-shadow: inset 0 0 0 1.5px var(--jet), inset 0 0 0 2.2px var(--foil2); }
+.lose-offer b { display: block; font: 400 calc(var(--cw) * 0.118)/1.05 var(--serif); color: var(--foil); }
+.lose-offer span { display: block; font: 900 calc(var(--cw) * 0.11)/1.2 var(--body); color: var(--text); font-variant-numeric: tabular-nums; }
+.lose-card.turned .lose-offer { opacity: 0; transition: opacity 0.2s; }
+.lose-card.shut .fo-back .lid { scale: 1 1; transition: scale 0.35s ease-in; }
+.lose-card.shut .fo-back :is(.eye, .iris) { animation: none; }
+.lose-fade { transition: opacity 0.6s; opacity: 0.25; }
+.lose .gold-bar { margin: 2px 6px 0; }
+.lose-left { margin-top: 8px; font-weight: 900; color: var(--foil); font-size: 1.02rem; text-wrap: balance; }
+.lose-left .ic-fam { width: 1.45em; height: 1.45em; vertical-align: -0.38em; }
+.lose-fest { margin-top: 8px; color: var(--foil); font-size: 0.88rem; text-wrap: balance; }
+.lose-offer-line { margin-top: 8px; color: var(--muted); font-size: 0.9rem; text-wrap: balance; }
+.lose-offer-line .ic, .lose-more .ic { vertical-align: -0.22em; }
+.lose-more { margin-top: 4px; color: var(--muted); font-size: 0.8rem; text-wrap: balance; }
+.nw { white-space: nowrap; }
+/* The Lucky Streak at stake: its home card, sized for the window; Give up snuffs it. */
+.lose-streak { width: min(100%, 186px); margin: 12px auto 0; }
+.lose-streak .ls-stage { width: 100%; }
+.modal-body .lose-streak :is(.prog-title, .prog-sub) { line-height: 1.15; }
+/* Out of lives: the eye opens with the clock. */
+.lose-lead { text-wrap: balance; }
+.lose-spread.wake .fo-back .lid { scale: 1 calc(1 - var(--f, 0) * 0.85); transition: scale 1s linear; }
+.lose-spread.wake .fo-back .eye { animation: none; }
+.lose-spread.wake .fo-back .iris { animation: none; opacity: calc(0.4 + var(--f, 0) * 0.6); }
+.lose-spread.wake .fo-back .sb { opacity: calc(0.35 + var(--f, 0) * 0.6); }
+.lose-spread.woke .fo-back .lid { scale: 1 0; transition: scale 0.3s; }
+.lose-spread.woke .fo-back .sb { opacity: 1; scale: 1.2; transition: scale 0.5s, opacity 0.5s; }
+.lose-time { font-variant-numeric: tabular-nums; }
+.lose .hearts-row { margin-top: 10px; }
+/* A short phone: smaller cards, so a window with the Lucky Streak still fits without scrolling. */
+@media (max-height: 700px) {
+  .lose:not(.lose-lives) .lose-spread { --cw: 28cqi; height: calc(var(--ch) + 18px); margin-top: 0; }
+  .lose-why { margin-bottom: 0; }
+  .lose-left { margin-top: 4px; }
+  .lose-streak { margin-top: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lose-card, .lose-card .fo-face :is(.tw, .bob) { animation: none; }
+}
+
+/* A gold meter, as the Astral Chest's: a black track in a foil rule, a foil
+   fill, and a star at its end. Its words sit beside it. */
+.gold-bar { display: flex; align-items: center; gap: 10px; }
+.gold-track { position: relative; flex: 1; height: 12px; border-radius: 2px; background: var(--jet); border: 1.5px solid var(--foil2); box-shadow: 0 2px 0 var(--jet); }
+.gold-fill { position: absolute; inset: 0 auto 0 0; width: var(--p); background: linear-gradient(180deg, color-mix(in srgb, var(--foil) 50%, #fff), var(--foil) 55%, var(--foil2)); transition: width 0.9s cubic-bezier(.3, .8, .3, 1); }
+.gold-cap { position: absolute; top: 50%; left: var(--p); width: 22px; height: 22px; margin: -11px 0 0 -11px; background: var(--star) center / contain no-repeat; transition: left 0.9s cubic-bezier(.3, .8, .3, 1); }
+.gold-bar.at0 .gold-fill { width: 0; } .gold-bar.at0 .gold-cap { left: 0; }
+.gold-t { font-size: 0.85rem; font-weight: 900; color: var(--foil); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* The lives, as hearts: full ones in the seal colour, empty ones dim. */
+.hearts-row { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 1px; }
+.heart-slot { display: inline-grid; font-style: normal; font-size: 1.1rem; }
+.heart-slot .ic { width: 1.05em; height: 1.05em; vertical-align: 0; }
+.heart-slot.pop { animation: heartPop 0.6s cubic-bezier(.2, .9, .3, 1.6) backwards; }
+@keyframes heartPop { 0% { transform: scale(0.2); } 55% { transform: scale(1.5); } }
+.lives-row { margin: 4px 0 8px; }
+.lives-row .heart-slot { font-size: 1.3rem; }
+/* ==== end of So close and Out of lives ==== */
+
+/* ---------- The level card (levelCard in js/ui.js): the level's arcana ---------- */
+/* The card: a tarot card's face (the game's drawn frame: foil edge, inner
+   rule, corner stars) over the Eye of Fate back, turned with rotateY. */
+.lca { max-width: 360px; margin: 0 auto; --k-light: color-mix(in srgb, var(--foil) 26%, #fff); }
+.lca-card { position: relative; }
+.lca-turn { position: relative; }
+.lca-face, .lca-back { border-radius: 12px; }
+/* The back is a solid card laid over the face: it shows while the card is
+   dealt and until the turn reaches the card's edge, where the face takes its
+   place (no backface: nothing of the face shows through, mirrored). */
+.lca-back {
+  position: absolute; inset: 0; z-index: 3; overflow: hidden; opacity: 0; pointer-events: none;
+  background: var(--jet); border: 2.5px solid var(--foil); box-shadow: 0 6px 0 var(--jet), 0 14px 30px #0008;
+}
+.lca-back svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lca-face {
+  position: relative; display: flex; flex-direction: column; align-items: center; padding: 10px 16px 16px;
+  background:
+    var(--star) no-repeat left 10px top 10px / 9px, var(--star) no-repeat right 10px top 10px / 9px,
+    var(--star) no-repeat left 10px bottom 10px / 9px, var(--star) no-repeat right 10px bottom 10px / 9px,
+    radial-gradient(120% 60% at 50% 0%, color-mix(in srgb, var(--card2) 93%, var(--foil)), var(--card) 70%),
+    var(--card);
+  border: 2.5px solid var(--foil);
+  box-shadow: inset 0 0 0 4px var(--card), inset 0 0 0 5.5px var(--foil2), 0 6px 0 var(--jet), 0 14px 30px #0008;
+}
+.lca-num { font: 400 0.95rem/1 var(--display); color: var(--foil); letter-spacing: 0.12em; margin-bottom: 6px; }
+/* The painting: an arched window onto the chapter's sky. */
+.lca-frame { position: relative; width: 100%; margin-top: 6px; }
+.lca-pic {
+  position: relative; width: 100%; height: clamp(96px, 22cqh, 146px); overflow: hidden;
+  border-radius: 50% 50% 6px 6px / 34% 34% 6px 6px;
+  background: radial-gradient(80% 70% at 50% 100%, color-mix(in srgb, var(--foil) 16%, transparent), transparent 70%), linear-gradient(180deg, var(--sky0), var(--sky1) 55%, var(--sky2));
+  border: 2px solid var(--foil); box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--jet) 70%, transparent), inset 0 0 0 4px var(--foil2), 0 3px 0 var(--jet);
+}
+.lca-pic > svg { position: absolute; inset: 6px 4px 2px; width: calc(100% - 8px); height: calc(100% - 8px); overflow: visible; }
+.lca-pic.board { display: grid; place-items: start center; padding: 18px 10px 0; }
+.lca-pic.board canvas { display: block; width: auto; height: 100%; max-width: 100%; }
+.lca-hill { fill: color-mix(in srgb, var(--jet) 70%, var(--sky1)); }
+.lca.moon .lca-pic { background: radial-gradient(60% 70% at 74% 34%, color-mix(in srgb, var(--k-light) 30%, transparent), transparent 70%), linear-gradient(180deg, var(--sky0), var(--sky1) 55%, var(--sky2)); }
+/* The sign, in a keystone on the arch. */
+.lca-key {
+  position: absolute; left: 50%; top: -10px; translate: -50% 0; width: 30px; height: 30px; display: grid; place-items: center;
+  background: var(--foil); border: 2px solid var(--jet); border-radius: 6px; rotate: 45deg; box-shadow: 0 3px 0 var(--jet);
+}
+.lca-key .sg { width: 20px; height: 20px; rotate: -45deg; --sg-o: var(--jet); --sg-u: var(--foil); --sg-uw: 0; --sg-w: 2.2; }
+/* The name plate across the painting's foot. */
+.lca-plate {
+  position: relative; z-index: 1; margin-top: -16px; min-width: 62%; padding: 4px 18px 6px; border-radius: 6px;
+  display: flex; flex-direction: column; align-items: center; line-height: 1.05;
+  background: var(--foil); color: var(--jet); border: 2px solid var(--jet);
+  box-shadow: inset 0 0 0 3px var(--foil), inset 0 0 0 4.5px var(--jet), 0 4px 0 var(--jet);
+}
+.lca-plate b { font: 400 1.6rem/1.05 var(--display); letter-spacing: 0.03em; }
+.lca-plate span { font-weight: 900; font-size: 0.9rem; }
+.lca.moon .lca-plate { background: var(--seal); color: var(--text); box-shadow: inset 0 0 0 3px var(--seal), inset 0 0 0 4.5px var(--foil), 0 4px 0 var(--jet); }
+/* The goal: one big icon and number. */
+.lca-goal { display: flex; align-items: center; gap: 12px; margin-top: 12px; text-align: left; }
+.lca-gi { position: relative; width: 54px; height: 54px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--card2); box-shadow: inset 0 0 0 1.5px var(--foil2); }
+.lca-gi .ic { width: 38px; height: 38px; }
+.lca-gi i { position: absolute; right: -6px; bottom: -4px; min-width: 24px; height: 24px; padding: 0 5px; border-radius: 12px; display: grid; place-items: center; font-style: normal; font-weight: 900; font-size: 0.9rem; background: var(--seal); color: var(--text); border: 2px solid var(--jet); }
+.lca-gt { display: flex; flex-direction: column; line-height: 1.1; }
+.lca-gt > b { font-size: 1.12rem; font-weight: 900; color: var(--text); }
+.lca-gt > span { font-size: 1rem; font-weight: 800; color: var(--muted); }
+.lca-gt strong { font-size: 2.1rem; font-weight: 900; color: var(--foil); line-height: 1; vertical-align: -0.12em; }
+/* The star scores: two seals, the words between them. */
+.lca-seals { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 10px; width: 100%; }
+.lca-seal { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.lca-seal .k-wax { --wax-size: 58px; transform: rotate(var(--turn)); }
+.lca-seal b { font-size: 1.05rem; font-weight: 900; color: var(--text); font-variant-numeric: tabular-nums; }
+.lca-seal.off b { color: var(--muted); }
+.lca-or { font-size: 0.8rem; color: var(--muted); font-weight: 800; width: 64px; }
+.lca-best { display: flex; flex-direction: column; align-items: center; line-height: 1.15; min-width: 64px; }
+.lca-best small { font-size: 0.78rem; color: var(--muted); font-weight: 800; }
+.lca-best b { font-size: 1.15rem; font-weight: 900; color: var(--foil); }
+.lca-best i { font-style: normal; color: var(--foil); letter-spacing: 1px; }
+.lca-best em { font-style: normal; color: var(--rule); }
+/* The extras: badges in a row. */
+.lca-x { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.lca-x li { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px 4px 6px; border-radius: 14px; background: var(--card2); border: 1.5px solid var(--rule); font-size: 0.8rem; font-weight: 800; line-height: 1.1; white-space: nowrap; }
+.lca-x li .ic { width: 1.25em; height: 1.25em; }
+.lca-x li em { font-style: normal; font-size: 0.68rem; font-weight: 900; color: var(--jet); background: var(--foil); padding: 1px 4px; border-radius: 4px; vertical-align: 1px; }
+.lca-x li.t-fest, .lca-x li.t-bless { border-color: var(--foil2); }
+.lca-x li.t-bless { background: var(--foil); color: var(--jet); border-color: var(--jet); }
+.lca-x li.t-bless .ic { --ic-body: var(--jet); --ic-line: var(--jet); }
+.lca-x li.t-streak { color: var(--foil); }
+.lca-x li .flames { font-size: 0.85em; }
+.lca-x li > span:first-child:has(.ic) { display: contents; }
+.lca-facts { margin-top: 10px; font-size: 0.85rem; color: var(--muted); }
+.lca-btns { width: 100%; margin-top: 14px; display: flex; justify-content: center; }
+.lca-btns > .btn-primary:only-child { min-width: 60%; }
+
+/* Entrance: dealt face down from above, turned over, then the seals stamp on and the badges pop in. */
+.lca.in .lca-card { animation: lcaDeal 0.5s cubic-bezier(.2, .8, .3, 1.1) both; }
+.lca.in .lca-turn { animation: lcaTurn 0.6s linear 0.45s both; }
+.lca.in .lca-back { animation: lcaBackOff 0.6s linear 0.45s both; }
+.lca.in { --draw-at: 1.05s; }
+.lca.in .lca-seal .k-wax { animation: kStamp 0.5s cubic-bezier(.3, .7, .4, 1.2) both; }
+.lca.in .lca-seal:first-child .k-wax { animation-delay: 1.05s; }
+.lca.in .lca-seal:last-child .k-wax { animation-delay: 1.25s; }
+.lca.in .lca-seal b, .lca.in :is(.lca-or, .lca-best) { animation: kFade 0.3s ease-out 1.35s both; }
+.lca.in .lca-x li { animation: kPop 0.3s cubic-bezier(.3, .8, .4, 1.4) calc(1.45s + var(--i) * 0.08s) both; }
+.lca.in .lca-btns { animation: kRise 0.35s ease-out 1.6s both; }
+@keyframes lcaDeal { from { opacity: 0; transform: translateY(-70%) rotate(-8deg) scale(0.8); } }
+/* To its edge on the back, then on from the other edge on the face, a little past, and back. */
+@keyframes lcaTurn {
+  0% { transform: perspective(900px) rotateY(0deg); animation-timing-function: cubic-bezier(.5, 0, .9, .5); }
+  45% { transform: perspective(900px) rotateY(90deg); }
+  45.01% { transform: perspective(900px) rotateY(-90deg); animation-timing-function: cubic-bezier(.2, .6, .4, 1.3); }
+  85% { transform: perspective(900px) rotateY(8deg) scale(1.03); }
+  100% { transform: none; }
+}
+@keyframes lcaBackOff { 0%, 45% { opacity: 1; } 45.01%, 100% { opacity: 0; } }
+/* Play: turned back over and away up into the HUD. */
+.lca.go .lca-turn { animation: lcaUnturn 0.4s linear both; }
+.lca.go .lca-back { animation: lcaBackOn 0.4s linear both; }
+.lca.go .lca-card { animation: lcaAway 0.72s cubic-bezier(.5, 0, .75, .3) both; }
+@keyframes lcaUnturn {
+  0% { transform: perspective(900px) rotateY(0deg); animation-timing-function: ease-in; }
+  50% { transform: perspective(900px) rotateY(-90deg); }
+  50.01% { transform: perspective(900px) rotateY(90deg); animation-timing-function: ease-out; }
+  100% { transform: perspective(900px) rotateY(0deg); }
+}
+@keyframes lcaBackOn { 0%, 50% { opacity: 0; } 50.01%, 100% { opacity: 1; } }
+@keyframes lcaAway { 0%, 35% { transform: none; opacity: 1; } 100% { transform: translateY(-62cqh) scale(0.22); opacity: 0; } }
+
+/* The painting's sky (cardSky in js/ui.js): the chapter's lines and stars. */
+.lca .k-ln { fill: none; stroke: var(--foil2); stroke-width: 0.6; stroke-dasharray: 1.2 1.7; stroke-linecap: round; opacity: 0.8; }
+.lca .k-ln.won { stroke: var(--k-light); stroke-dasharray: none; stroke-width: 0.7; opacity: 0.7; }
+.lca .k-ln.nx { stroke: var(--k-light); opacity: 0.55; }
+.lca .k-draw { fill: none; stroke: var(--k-light); stroke-width: 0.9; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 0; }
+.lca.in .k-draw { animation: kDraw 0.5s ease-out 1.05s both; }
+@keyframes kDraw { from { stroke-dashoffset: 1; } }
+.lca .k-todo { fill: var(--text); opacity: 0.5; }
+.lca .k-minor { fill: var(--text); opacity: 0.3; }
+.lca .k-dust { fill: var(--text); opacity: 0.45; }
+.lca :is(.k-won, .k-cur) .core { fill: var(--k-light); }
+.lca .k-won { animation: kTwinkle 3.2s ease-in-out var(--d, 0s) infinite; }
+.lca .k-cur .ring, .lca .k-moon.cur .ring { fill: none; stroke: var(--k-light); stroke-width: 0.8; transform-origin: inherit; animation: kRing 2s ease-out infinite; }
+.lca .k-cur .halo, .lca .k-moon.cur .halo { transform-origin: inherit; animation: kHalo 2s ease-in-out infinite; }
+.lca .k-moon { fill: var(--k-light); fill-opacity: 0.1; stroke: var(--foil2); stroke-width: 0.6; stroke-dasharray: 1.2 1.2; }
+.lca .k-moon.cur { fill-opacity: 1; stroke: none; }
+.lca .k-moon.cur .disc { fill: var(--k-light); }
+.lca .k-moon.cur .crater { fill: color-mix(in srgb, var(--foil) 45%, #fff); opacity: 0.6; }
+@keyframes kRing { 0% { transform: scale(0.5); opacity: 1; } 100% { transform: scale(1.9); opacity: 0; } }
+@keyframes kHalo { 50% { opacity: 0.5; } }
+@keyframes kTwinkle { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+/* A wax seal pressed with stars (Art.waxStars): the first-win seal's colours; .off for stars not yet won. */
+.k-wax {
+  position: relative; display: block; width: var(--wax-size, 64px); aspect-ratio: 1; flex: none;
+  --wax: var(--seal); --waxD: color-mix(in srgb, var(--seal) 58%, #000); --waxP: color-mix(in srgb, var(--seal) 86%, #000); --waxL: color-mix(in srgb, var(--seal) 62%, #fff);
+}
+.k-wax .pb-wax { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.k-wax .wxst { fill: var(--foil); stroke: var(--waxD); stroke-width: 0.8; }
+.k-wax .wxe { fill: var(--waxD); opacity: 0.8; }
+.k-wax.off { --wax: var(--card2); --waxD: var(--jet); --waxP: color-mix(in srgb, var(--card2) 80%, #000); --waxL: var(--rule); }
+.k-wax.off .sheen { display: none; }
+@keyframes kStamp {
+  0% { opacity: 0; transform: rotate(var(--turn, 0deg)) scale(1.8); }
+  55% { opacity: 1; transform: rotate(var(--turn, 0deg)) scale(0.9, 0.86); }
+  78% { transform: rotate(var(--turn, 0deg)) scale(1.05); }
+  100% { transform: rotate(var(--turn, 0deg)); }
+}
+@keyframes kPop { from { opacity: 0; transform: scale(0.6); } }
+@keyframes kRise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes kFade { from { opacity: 0; } }
+/* Where it sits: over the board, before play; in a bare window on the Star Map. */
+.intro-card { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 20; width: min(92vw, 360px); max-height: 96svh; pointer-events: none; }
+.intro-card .lca-card { pointer-events: auto; }
+.intro-card.out { animation: introOut 0.4s forwards; }
+.modal.modal-bare { background: none; border: 0; box-shadow: none; padding: 0; overflow: visible; }
+.modal.modal-bare .modal-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.modal.modal-bare .modal-scroll { padding: 0; }
+.modal.modal-bare::before, .modal.modal-bare::after { display: none; }
+.modal.modal-bare .button-row:empty { display: none; }
+@media (prefers-reduced-motion: reduce) { .lca *, .lca { animation: none !important; } }
+/* ==== end of the level card ==== */
+
 /* Toast */
 .toast {
   position: fixed; left: 50%; bottom: calc(24px + var(--safe-bottom)); transform: translateX(-50%); z-index: 40;
@@ -1111,21 +1451,10 @@ h1, h2, h3, p { margin: 0; }
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition: none !important; }
 }
 
-/* ---------- Moon Tasks ---------- */
-.quests { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
-.quests-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.quests-head h3 { font-family: var(--serif); font-weight: 400; color: var(--foil); font-size: 1.15rem; }
-.quests-sub { font-size: 0.75rem; color: var(--muted); }
-.quest { display: flex; align-items: center; gap: 10px; }
-.quest-icon { font-size: 1.35rem; width: 32px; text-align: center; flex: none; }
-.quest-main { flex: 1; min-width: 0; }
-.quest-text { font-size: 0.9rem; margin-bottom: 5px; }
+/* ---------- Bars ---------- */
 /* Progress: a black slot with a dim foil edge, filling with foil. */
 .quest-bar { height: 9px; border-radius: 2px; background: var(--jet); border: 1.5px solid var(--foil2); overflow: hidden; }
 .quest-fill { height: 100%; background: var(--foil); transition: width 0.6s; }
-.quest .btn { flex: none; min-width: 84px; padding: 8px 10px; font-size: 0.8rem; }
-.quest.claimed { opacity: 0.55; }
-.quest-done { width: 84px; text-align: center; color: var(--foil); font-size: 1.3rem; }
 
 /* ---------- Win screen (winModal in js/ui.js): a star chart and a ledger ----------
    The level's own constellation is its three stars, each lit with a line of
@@ -1339,10 +1668,9 @@ h1, h2, h3, p { margin: 0; }
 .c-pick.settled .c-star { transform: none; }
 .c-pick.settled .c-glow { opacity: 0.7; }
 /* The way on: its words stay on one line on a small phone. */
-.modal:has(.victory) .button-row .btn { padding-inline: 12px; white-space: nowrap; }
+.modal:has(.victory, .lose) .button-row .btn { padding-inline: 12px; white-space: nowrap; }
 
 /* ---------- Win screen ---------- */
-.near-miss { margin-top: 10px; font-size: 1.15rem; font-weight: 900; color: var(--foil); animation: bump 1.2s infinite; }
 
 .side-panel { display: none; }
 @media (min-width: 1100px) and (min-height: 600px) {
@@ -1405,7 +1733,6 @@ h1, h2, h3, p { margin: 0; }
 .flames .em { fill: var(--ic-line); stroke: none; opacity: 0; transform-box: fill-box; transform-origin: center; animation: streakEmber var(--u, 1.3s) ease-out calc(var(--d, 0s) + var(--e, 0s)) infinite; }
 @keyframes flameLick { 0%, 100% { transform: scale(1, 1) skewX(0); } 33% { transform: scale(0.94, 1.14) skewX(-4deg); } 66% { transform: scale(1.03, 0.95) skewX(3deg); } }
 @keyframes streakEmber { 0% { opacity: 0; transform: translate(0, 0) scale(1); } 15% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx, 0px), -7px) scale(0.35); } }
-.intro-card .intro-streak { margin-top: 10px; font-size: 0.92rem; color: var(--foil); }
 
 /* ---------- The Astral Chest (js/chest.js) ----------
    Its size and its times; how it looks and moves is the skin, below. The
@@ -1775,10 +2102,6 @@ button.tap-row.zoomable { transition: transform 0.12s, border-color 0.2s, scale 
 .reward-chip.ac-rise.settled { animation: none; }
 @keyframes acRise { from { opacity: 0; transform: translate(var(--rx), var(--ry)) scale(0.15); } 35% { opacity: 1; } }
 
-.near-bar { position: relative; height: 20px; border-radius: 2px; background: var(--jet); border: 1.5px solid var(--foil2); margin: 10px 8px 0; overflow: hidden; }
-.near-fill { height: 100%; background: var(--foil); }
-.near-bar span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 0.75rem; font-weight: 900; color: var(--text); text-shadow: 0 1px 0 var(--jet), 0 -1px 0 var(--jet), 1px 0 0 var(--jet), -1px 0 0 var(--jet); }
-.streak-warn { margin-top: 10px; color: var(--foil); font-size: 0.92rem; }
 .btn:has(.btn-sub) { flex-direction: column; gap: 0; line-height: 1.15; padding-top: 9px; padding-bottom: 9px; }
 .btn-sub { font-size: 0.8rem; opacity: 0.8; }
 
@@ -1842,8 +2165,6 @@ button.tap-row.zoomable { transition: transform 0.12s, border-color 0.2s, scale 
 .fest-paid { flex-basis: 100%; margin-top: 2px; text-align: center; }
 .fest-paid .chest-title { margin-bottom: 2px; }
 .fest-paid .reward-chip { background: var(--card); }
-.intro-card .intro-fest { margin-top: 10px; font-size: 0.92rem; color: var(--text); }
-.intro-fest .intro-great, .intro-fest .intro-bless { display: block; margin-top: 4px; font-weight: 900; color: var(--foil); }
 .fest-rules { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 2px; text-align: left; font-size: 0.85rem; color: var(--muted); }
 .fest-rules p { padding: 8px 12px; border-radius: 6px; background: var(--card2); }
 .fest-rules b { color: var(--text); }
@@ -2004,8 +2325,6 @@ button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; tr
 .sigil-dots { display: flex; justify-content: center; gap: 8px; margin-top: 14px; }
 .sigil-dots span { width: 7px; height: 7px; border-radius: 50%; background: var(--foil2); opacity: 0.6; transition: transform 0.2s, background 0.2s; }
 .sigil-dots span.on { background: var(--foil); opacity: 1; transform: scale(1.35); }
-.quests-list { display: flex; flex-direction: column; gap: 12px; text-align: left; }
-.quests-list > .quests-sub { text-align: center; }
 
 /* ---------- The Star Race (js/race.js): shown only while its server answers ---------- */
 .race-card { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; text-align: left; color: var(--text); }
@@ -2114,13 +2433,11 @@ button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; tr
 }
 .btn-cant .btn-sub { opacity: 1; color: color-mix(in srgb, var(--danger) 35%, #fff); }
 /* Moon Tasks still under way: a plain count, not a button. */
-.quest-count { width: 84px; text-align: center; color: var(--muted); font-weight: 900; font-size: 0.9rem; }
 
 /* Each part of the home screen and the Star Race has a hue of its own, mixed
    into the theme's card stock and its title, so they tell apart at a glance. */
 .prog-card.streak { --hue: #ff8a3d; }
 .prog-card.chest { --hue: #ffc14d; }
-.quests { --hue: #6fb6ff; }
 .race-card { --hue: #3fd6b8; }
 .grimoire-strip { --hue: #a98bff; }
 .race-sky { --hue: #a98bff; }
@@ -2131,15 +2448,15 @@ button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; tr
 #shopButton { --hue: #7ee08a; }
 #themesButton { --hue: #ff8cc6; }
 #settingsButton { --hue: #a3a9bd; }
-.prog-card, .quests, .race-card, .grimoire-strip, .tile, .race-sky {
+.prog-card, .race-card, .grimoire-strip, .tile, .race-sky {
   background: linear-gradient(180deg, color-mix(in srgb, var(--hue, var(--foil)) 15%, var(--card)), var(--card) 75%);
   border-color: color-mix(in srgb, var(--hue, var(--foil)) 50%, var(--card));
 }
 .race-together { background: color-mix(in srgb, var(--hue) 12%, var(--card2)); }
-.prog-card .prog-title, .quests-head h3, .race-card-title, .race-sky-title, .gs-main > b, .race-together-title {
+.prog-card .prog-title, .race-card-title, .race-sky-title, .gs-main > b, .race-together-title {
   color: color-mix(in srgb, var(--hue, var(--foil)) 78%, #fff);
 }
-.quests-head .ic, .prog-title .ic, .race-card-icon .ic, .race-sky-title .ic, .tile-icon .ic { --ic-line: color-mix(in srgb, var(--hue, var(--foil)) 80%, #fff); }
+.prog-title .ic, .race-card-icon .ic, .race-sky-title .ic, .tile-icon .ic { --ic-line: color-mix(in srgb, var(--hue, var(--foil)) 80%, #fff); }
 .tile-icon {
   width: 48px; height: 48px; display: grid; place-items: center; border-radius: 50%;
   background: color-mix(in srgb, var(--hue, var(--foil)) 22%, var(--card));
