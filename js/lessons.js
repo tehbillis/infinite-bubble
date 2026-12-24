@@ -503,9 +503,7 @@ function words(s, str, x, y, size, color, font = SANS, weight = 800) {
   Icons.text(g, str, x, y, size, { colors: Icons.colors(s.theme.ui) });
 }
 function forgeHome(s, scroll, lit, pressed) {
-  const g = s.ctx, ui = s.theme.ui, dim = 'rgba(255,255,255,0.22)';
-  // A tile's icon line: its hue, a fifth of the way to white (.tile-icon .ic).
-  const tint = hex => { const n = parseInt(hex.slice(1), 16); return `rgb(${[16, 8, 0].map(b => Math.round(((n >> b) & 255) * 0.8 + 51)).join(',')})`; };
+  const g = s.ctx, ui = s.theme.ui;
   g.save();
   g.translate(0, -scroll);
   words(s, 'Infinite Bubble', 130, 13, 14, ui.foil, SERIF, 400);
@@ -520,50 +518,95 @@ function forgeHome(s, scroll, lit, pressed) {
   Icons.paint(g, 'chest', 191, 131, 36, { colors: Icons.colors(ui) });
   panel(s, 12, 154, 236, 44, '#6fb6ff'); bars(s, 22, 163, [70, 150, 150, 150]);
   panel(s, 12, 204, 236, 24, '#a98bff'); bars(s, 22, 212, [90, 130]);
-  // The menu's tiles, each in its hue (#mapButton… in css/style.css) with its icon.
-  const tiles = [[['Star Map', '#5ec8ff', 'map'], ['Star Forge', '#ff9a4d', 'ball'], ['Fortune', '#c58cff', 'card']], [['Apothecary', '#7ee08a', 'potion'], ['Themes', '#ff8cc6', 'palette'], ['Settings', dim, 'gear']]];
-  tiles.forEach((row, r) => row.forEach(([name, edge, icon], c) => {
-    const x = 12 + c * 81, y = 234 + r * 56, cx = x + 37, forge = r === 0 && c === 1;
-    g.save();
-    if (forge && pressed > 0) { g.translate(cx, y + 25); g.scale(1 - 0.06 * pressed, 1 - 0.06 * pressed); g.translate(-cx, -y - 25); }
-    if (forge && lit) {
-      const k = 0.5 + 0.5 * Math.sin(s.t * 5);
-      g.save(); g.shadowColor = ui.foil; g.shadowBlur = 8 + 8 * k;
-      rrect(g, x, y, 74, 50, 6); g.strokeStyle = ui.foil; g.lineWidth = 2.5; g.stroke(); g.restore();
-    }
-    panel(s, x, y, 74, 50, edge, ui.card2);
-    Icons.paint(g, icon, cx, y + 19, 22, { colors: { ...Icons.colors(ui), line: edge === dim ? ui.foil : tint(edge) } });
-    words(s, name, cx, y + 41, 8, ui.text);
-    g.restore();
-  }));
+  // The Curio Shelf (js/menu.js): two lacquer shelves, a name plate for each
+  // thing, and the things standing on them.
+  const lacquer = (x, y, w, h) => { g.fillStyle = ui.card2; g.fillRect(x, y, w, h); g.save(); g.globalAlpha = 0.45; g.fillStyle = ui.seal; g.fillRect(x, y, w, h); g.restore(); g.fillStyle = ui.foil; g.fillRect(x, y + 1.6, w, 0.7); };
+  const ring = (x, y, r, fill, line = ui.foil, lw = 1) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); if (fill) { g.fillStyle = fill; g.fill(); } if (line) { g.strokeStyle = line; g.lineWidth = lw; g.stroke(); } };
+  const fire = (x, y, k) => { g.fillStyle = '#ff8a3d'; g.beginPath(); g.ellipse(x, y - 3 * k, 2.2 * k, 3.6 * k, 0, 0, Math.PI * 2); g.fill(); g.fillStyle = '#ffc14d'; g.beginPath(); g.ellipse(x, y - 2.4 * k, 1.2 * k, 2.2 * k, 0, 0, Math.PI * 2); g.fill(); };
+  const orbs = s.theme.orbs.map(o => o.fill);
+  const things = {
+    map: (cx, by) => { g.fillStyle = ui.foil; g.fillRect(cx - 1, by - 8, 2, 6); g.fillRect(cx - 6, by - 2, 12, 2); ring(cx, by - 20, 11, s.theme.sky[1], ui.foil, 1.6); ring(cx - 3, by - 17, 2.4, ui.foil, null); ring(cx + 3, by - 23, 2.6, ui.seal || orbs[0], null); },
+    forge: (cx, by) => { fire(cx, by - 1, 0.9); ring(cx, by - 15, 8.5, '#0b0820', ui.foil, 1.1); [[-3, -16], [3, -16], [0, -12]].forEach(([dx, dy], i) => ring(cx + dx, by + dy, 2.2, orbs[i], null)); g.strokeStyle = ui.foil; g.strokeRect(cx - 2.2, by - 31, 4.4, 8); },
+    fortune: (cx, by) => { g.fillStyle = ui.card; g.fillRect(cx - 8, by - 31, 16, 25); g.strokeStyle = ui.foil; g.lineWidth = 1; g.strokeRect(cx - 8, by - 31, 16, 25); g.beginPath(); g.ellipse(cx, by - 18.5, 4.6, 2.4, 0, 0, Math.PI * 2); g.stroke(); ring(cx, by - 18.5, 1.4, ui.foil, null); g.fillStyle = ui.foil; g.fillRect(cx - 10, by - 6, 20, 2); },
+    shop: (cx, by) => { fire(cx, by, 1); g.fillStyle = '#16121c'; g.beginPath(); g.ellipse(cx, by - 13, 11, 8.5, 0, 0, Math.PI); g.fill(); g.fillStyle = ui.seal || '#c0304a'; g.beginPath(); g.ellipse(cx, by - 13, 9.5, 2.2, 0, 0, Math.PI * 2); g.fill(); [[-5, -22], [1, -26], [6, -21]].forEach(([dx, dy]) => ring(cx + dx, by + dy, 1.8, ui.seal || '#c0304a', null)); },
+    themes: (cx, by) => { ring(cx, by - 20, 10, null, ui.foil, 0.8); [[-0.4, orbs[2]], [0.4, orbs[3]], [0, orbs[0]]].forEach(([a, c]) => { g.save(); g.translate(cx, by - 4); g.rotate(a); g.fillStyle = ui.card; g.fillRect(-5.5, -22, 11, 17); g.strokeStyle = ui.foil; g.lineWidth = 0.8; g.strokeRect(-5.5, -22, 11, 17); ring(0, -15, 2.4, c, null); g.restore(); }); },
+    settings: (cx, by) => Icons.paint(g, 'gear', cx, by - 9, 16, { colors: Icons.colors(ui) }),
+  };
+  [[['Star Map', 'map'], ['Star Forge', 'forge'], ['Fortune', 'fortune']], [['Apothecary', 'shop'], ['Themes', 'themes'], ['Settings', 'settings']]].forEach((row, r) => {
+    const y = 234 + r * 56, by = y + 37;
+    lacquer(12, by, 236, 11);
+    g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(12, by + 11, 236, 1.6);
+    row.forEach(([name, k], c) => {
+      const cx = 12 + c * 81 + 37, forge = k === 'forge';
+      g.save();
+      if (forge && pressed > 0) { g.translate(cx, y + 25); g.scale(1 - 0.06 * pressed, 1 - 0.06 * pressed); g.translate(-cx, -y - 25); }
+      if (forge && lit) {
+        const glow = 0.5 + 0.5 * Math.sin(s.t * 5);
+        g.save(); g.globalAlpha = 0.25 + 0.25 * glow; ring(cx, by - 16, 17, ui.foil, null); g.restore();
+      }
+      things[k](cx, by);
+      g.fillStyle = 'rgba(0,0,0,0.85)'; g.fillRect(cx - 27, by + 2.5, 54, 8);
+      g.fillStyle = ui.foil; g.fillRect(cx - 27, by + 2.5, 54, 0.5); g.fillRect(cx - 27, by + 10, 54, 0.5);
+      words(s, name, cx, by + 6.6, 7, ui.foil, SERIF, 400);
+      g.restore();
+    });
+  });
   g.restore();
 }
+// The Star Forge as the alchemist's bench (js/ui.js renderForge): potions
+// on a shelf, the racks of vials, the code on parchment by a die, the sky in
+// a round flask over its burner, and Cast the sky.
 function forgeScreen(s, pressed) {
   const g = s.ctx, ui = s.theme.ui;
   g.fillStyle = ui.bg; g.fillRect(0, 0, STAGE.W, STAGE.H);
-  panel(s, 6, 3, 248, 21, 'rgba(255,255,255,0.08)', ui.panel);
-  rrect(g, 11, 7, 38, 13, 4); g.strokeStyle = ui.foil; g.lineWidth = 1; g.stroke();
-  words(s, '← Home', 30, 13.5, 7, ui.foil);
-  words(s, 'Star Forge', 130, 14, 12, ui.foil, SERIF, 400);
+  panel(s, 6, 3, 248, 19, 'rgba(255,255,255,0.08)', ui.panel);
+  rrect(g, 11, 6, 38, 13, 4); g.strokeStyle = ui.foil; g.lineWidth = 1; g.stroke();
+  words(s, '← Home', 30, 12.5, 7, ui.foil);
+  words(s, 'Star Forge', 130, 13, 12, ui.foil, SERIF, 400);
+  // The shelf: four bottles, the chosen (Mystic) one lit; a plank under each pair.
+  const liquids = [ui.muted, ui.foil, ui.seal || '#c0304a', '#2a1630'];
   ['Gentle', 'Mystic', 'Wicked', 'Nightmare'].forEach((name, i) => {
-    const x = 12 + (i % 2) * 122, y = 30 + Math.floor(i / 2) * 20;
-    panel(s, x, y, 114, 16, i === 1 ? ui.foil : 'rgba(255,255,255,0.08)', ui.card2);
-    words(s, name, x + 57, y + 8.5, 8, ui.text);
+    const x = 14 + (i % 2) * 122, y = 26 + Math.floor(i / 2) * 22;
+    g.beginPath(); g.arc(x + 6, y + 12, 5.5, 0, Math.PI * 2); g.fillStyle = liquids[i]; g.globalAlpha = i === 1 ? 1 : 0.7; g.fill(); g.globalAlpha = 1;
+    g.fillRect(x + 4, y + 1, 4, 5);
+    g.strokeStyle = i === 1 ? ui.foil : ui.foil2 || ui.foil; g.lineWidth = 1; g.stroke();
+    g.textAlign = 'left';
+    g.font = `900 8px ${SANS}`; g.fillStyle = i === 1 ? ui.foil : ui.text; g.fillText(name, x + 16, y + 9);
+    g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(x + 16, y + 13, 70, 2.5);
+    if (i % 2) { g.fillStyle = ui.foil2 || ui.foil; g.fillRect(10, y + 19, 240, 2); }
   });
-  panel(s, 12, 74, 62, 46, 'rgba(255,255,255,0.25)', '#07051a');
-  for (let r = 0; r < 4; r++) for (let c = 0; c < 7 - (r & 1); c++) {
-    g.beginPath(); g.arc(19 + c * 8 + (r & 1) * 4, 81 + r * 7, 3.3, 0, Math.PI * 2);
+  // The racks: Sky and Goal, the chosen vial filled.
+  [['Sky', 0], ['Goal', 1]].forEach(([label, k], r) => {
+    const y = 72 + r * 15;
+    g.textAlign = 'left'; g.font = `400 8px ${SERIF}`; g.fillStyle = ui.foil; g.fillText(label, 12, y + 6);
+    for (let i = 0; i < 3; i++) {
+      const x = 40 + i * 70;
+      rrect(g, x, y, 64, 11, 5.5);
+      g.fillStyle = i === k ? ui.foil : 'rgba(255,255,255,0.1)'; g.fill();
+      g.strokeStyle = ui.foil2 || ui.foil; g.lineWidth = 0.8; g.stroke();
+    }
+  });
+  // The code on parchment, and the die.
+  g.fillStyle = '#e8dcc0'; g.fillRect(12, 104, 196, 15);
+  words(s, 'L U N A 7', 110, 112, 9, '#1b1208', SERIF, 400);
+  rrect(g, 218, 103, 17, 17, 4); g.fillStyle = '#e8dcc0'; g.fill();
+  g.fillStyle = '#1b1208'; [[222, 107], [231, 116], [226.5, 111.5]].forEach(([x, y]) => { g.beginPath(); g.arc(x, y, 1.4, 0, Math.PI * 2); g.fill(); });
+  // The flask: its round bulb of sky over a little flame, the facts beside it.
+  g.beginPath(); g.arc(40, 141, 15, 0, Math.PI * 2); g.fillStyle = '#07051a'; g.fill();
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 5 - (r & 1); c++) {
+    g.beginPath(); g.arc(31 + c * 4.6 + (r & 1) * 2.3, 135 + r * 4.2, 2, 0, Math.PI * 2);
     g.fillStyle = s.theme.orbs[(c * 3 + r * 5) % 4].fill; g.fill();
   }
+  g.beginPath(); g.arc(40, 141, 15, 0, Math.PI * 2); g.strokeStyle = ui.foil; g.lineWidth = 1.2; g.stroke();
+  g.fillStyle = ui.foil; g.fillRect(37, 121, 6, 6);
   g.textAlign = 'left';
-  g.font = `800 8.5px ${SANS}`; g.fillStyle = ui.text; g.fillText('Free 5 familiars', 84, 82);
-  g.font = `700 7.5px ${SANS}`; g.fillStyle = ui.muted;
-  g.fillText('18 casts · 4 colours', 84, 95); g.fillText('Still sky', 84, 106);
+  g.font = `800 8px ${SANS}`; g.fillStyle = ui.text; g.fillText('Free 5 familiars', 64, 133);
+  g.font = `700 7px ${SANS}`; g.fillStyle = ui.muted; g.fillText('18 casts · 4 colours · Still sky', 64, 144);
   g.save();
-  g.translate(130, 139); g.scale(1 - 0.05 * pressed, 1 - 0.05 * pressed); g.translate(-130, -139);
-  rrect(g, 12, 128, 236, 22, 6); g.fillStyle = ui.foil; g.fill();
-  rrect(g, 14.5, 130.5, 231, 17, 4); g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 1; g.stroke();
-  words(s, 'Cast the sky ✦', 130, 139.5, 10, '#1b1208');
+  g.translate(190, 160); g.scale(1 - 0.05 * pressed, 1 - 0.05 * pressed); g.translate(-190, -160);
+  rrect(g, 132, 151, 116, 18, 6); g.fillStyle = ui.foil; g.fill();
+  rrect(g, 134, 153, 112, 14, 4); g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 1; g.stroke();
+  words(s, 'Cast the sky ✦', 190, 160.5, 9, '#1b1208');
   g.restore();
 }
 
@@ -1151,7 +1194,7 @@ const SCENES = {
       g.save();
       g.globalAlpha = shown * (1 - into);
       g.translate(STAGE.W * (1 - slide), 0);
-      g.translate(130, 139); g.scale(1 + into * 0.35, 1 + into * 0.35); g.translate(-130, -139);
+      g.translate(190, 160); g.scale(1 + into * 0.35, 1 + into * 0.35); g.translate(-190, -160);
       forgeScreen(s, press(3.42, 3.66));
       g.restore();
     }
@@ -1169,7 +1212,7 @@ const SCENES = {
     }
     // The finger: a drag up the page, then a tap on the tile and one on the button.
     const at = U.clamp(t, 0, 3.9);
-    const TX = 154, TY = FORGE_TILE_Y - 8, BX = 196, BY = 139; // the taps: the tile's right, clear of its name; the button's end
+    const TX = 154, TY = FORGE_TILE_Y - 8, BX = 226, BY = 160; // the taps: the tile's right, clear of its name; the button's end
     const path = [[0.3, 232, 140, 0], [0.62, 232, 140, 1], [1.7, 232, 58, 1], [1.82, 232, 58, 0], [2.08, TX, TY, 0],
       [2.14, TX, TY, 1], [2.4, TX, TY, 0], [2.95, TX, TY + 12, 0], [3.36, BX, BY, 0], [3.44, BX, BY, 1], [3.7, BX, BY, 0]];
     let i = path.findIndex(k => k[0] > at);
@@ -1178,7 +1221,7 @@ const SCENES = {
     // What to do, in a word or two, under the finger.
     s.pill('Scroll down the home screen', 118, 160, span(t, 0.4, 0.6) * (1 - span(t, 1.8, 1.95)) * shown);
     s.pill('Tap the Star Forge', 130, 160, span(t, 1.95, 2.1) * (1 - span(t, 2.6, 2.75)) * shown);
-    s.pill('Cast your sky', 130, 161, span(t, 2.95, 3.1) * (1 - span(t, 3.75, 3.9)) * shown);
+    s.pill('Cast your sky', 64, 161, span(t, 2.95, 3.1) * (1 - span(t, 3.75, 3.9)) * shown);
     s.tap(TX, TY, span(t, 2.16, 2.6));
     s.tap(BX, BY, span(t, 3.46, 3.9));
     s.hand(U.lerp(a[1], b[1], k), U.lerp(a[2], b[2], k), U.lerp(a[3], b[3], k), span(t, 0.25, 0.45) * (1 - span(t, 3.75, 4.0)) * shown);

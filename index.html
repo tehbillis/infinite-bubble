@@ -84,13 +84,14 @@
 
       <button type="button" class="grimoire-strip" id="grimoireStrip"></button>
 
-      <nav class="home-grid" aria-label="Menu">
-        <button type="button" class="tile" id="mapButton"><span class="tile-icon">🗺️</span><span>Star Map</span></button>
-        <button type="button" class="tile" id="forgeButton"><span class="tile-icon">🔮</span><span>Star Forge</span></button>
-        <button type="button" class="tile" id="fortuneButton"><span class="tile-icon">🃏</span><span>Daily Fortune</span><span class="badge" id="fortuneBadge" hidden>!</span></button>
-        <button type="button" class="tile" id="shopButton"><span class="tile-icon">🧪</span><span>Apothecary</span></button>
-        <button type="button" class="tile" id="themesButton"><span class="tile-icon">🎨</span><span>Themes</span></button>
-        <button type="button" class="tile" id="settingsButton"><span class="tile-icon">⚙️</span><span>Settings</span></button>
+      <!-- The Curio Shelf: the drawings are put in by js/ui.js renderShelf. -->
+      <nav class="home-grid m-menu" id="homeMenu" aria-label="Menu">
+        <button type="button" class="tile" id="mapButton" data-k="map"><span class="sh-obj" aria-hidden="true"></span><span class="sh-shelf"><span class="sh-plate"><span class="sh-name">Star Map</span></span></span></button>
+        <button type="button" class="tile" id="forgeButton" data-k="forge"><span class="sh-obj" aria-hidden="true"></span><span class="sh-shelf"><span class="sh-plate"><span class="sh-name">Star Forge</span></span></span></button>
+        <button type="button" class="tile" id="fortuneButton" data-k="fortune"><span class="sh-obj" aria-hidden="true"></span><span class="sh-shelf"><span class="sh-plate"><span class="sh-name">Daily Fortune</span></span></span></button>
+        <button type="button" class="tile" id="shopButton" data-k="shop"><span class="sh-obj" aria-hidden="true"></span><span class="sh-shelf"><span class="sh-plate"><span class="sh-name">Apothecary</span></span></span></button>
+        <button type="button" class="tile" id="themesButton" data-k="themes"><span class="sh-obj" aria-hidden="true"></span><span class="sh-shelf"><span class="sh-plate"><span class="sh-name">Themes</span></span></span></button>
+        <button type="button" class="tile" id="settingsButton" data-k="settings"><span class="sh-obj" aria-hidden="true"></span><span class="sh-shelf"><span class="sh-plate"><span class="sh-name">Settings</span></span></span></button>
       </nav>
     </section>
 
@@ -111,21 +112,24 @@
         <h2 class="subbar-title">Star Forge</h2>
         <span class="subbar-stat"></span>
       </header>
-      <div class="panel">
-        <p class="panel-hint">Forge a brand-new sky. Every cosmic code makes a different level: share yours with a friend!</p>
-        <p class="field-label">Difficulty</p>
-        <div class="choice-grid" id="forgeDifficulty" role="radiogroup" aria-label="Difficulty"></div>
-        <p class="field-label">Sky</p>
-        <div class="chip-row" id="forgeLayout" role="radiogroup" aria-label="Sky layout"></div>
-        <p class="field-label">Goal</p>
-        <div class="chip-row" id="forgeObjective" role="radiogroup" aria-label="Goal"></div>
-        <p class="field-label"><label for="forgeCode">Cosmic code</label></p>
-        <div class="code-row">
-          <input class="text-input code-input" id="forgeCode" maxlength="8" autocomplete="off" spellcheck="false">
-          <button type="button" class="btn btn-ghost" id="forgeShuffle" aria-label="New random code">🎲</button>
+      <div class="ab" id="forgeBench">
+        <p class="ab-hint">Forge a brand-new sky. Every cosmic code makes a different level: share yours with a friend!</p>
+        <div class="ab-shelf" id="forgeDifficulty" role="radiogroup" aria-label="Difficulty"></div>
+        <div class="ab-racks">
+          <div class="ab-row"><span aria-hidden="true">Sky</span><div class="ab-rack" id="forgeLayout" role="radiogroup" aria-label="Sky layout"></div></div>
+          <div class="ab-row"><span aria-hidden="true">Goal</span><div class="ab-rack" id="forgeObjective" role="radiogroup" aria-label="Goal"></div></div>
+          <p class="ab-note" id="forgeNote" role="status"></p>
         </div>
-        <div class="forge-preview"><canvas id="forgePreview" width="220" height="200" aria-label="Preview of the level"></canvas><div class="forge-facts" id="forgeFacts"></div></div>
+        <div class="ab-coderow">
+          <div class="ab-code"><i class="ab-parch"></i><div class="ab-tiles" id="forgeTiles" aria-hidden="true"></div><input class="ab-code-in" id="forgeCode" maxlength="8" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" aria-label="Cosmic code, 1 to 8 letters and numbers"></div>
+          <button type="button" class="ab-die" id="forgeShuffle" aria-label="New random code"></button>
+        </div>
+        <div class="ab-bench">
+          <div class="ab-flask" id="forgeFlask"><div class="ab-globe"><canvas id="forgePreview" aria-label="Preview of the level"></canvas><span class="boil" id="forgeBoil"></span></div></div>
+          <ul class="ab-recipe" id="forgeFacts"></ul>
+        </div>
         <button type="button" class="btn btn-primary btn-wide" id="forgePlay">Cast the sky ✦</button>
+        <div class="ab-flash"></div>
       </div>
     </section>
 
@@ -136,8 +140,7 @@
         <h2 class="subbar-title">Apothecary</h2>
         <span class="subbar-stat" id="shopDust"></span>
       </header>
-      <p class="panel-hint center">Stardust ✨ is earned by winning levels, collecting golden orbs and drawing your daily fortune.</p>
-      <div class="shop-grid" id="shopGrid"></div>
+      <div class="cd" id="shopGrid"></div>
     </section>
 
     <!-- Themes -->
@@ -147,7 +150,7 @@
         <h2 class="subbar-title">Themes</h2>
         <span class="subbar-stat"></span>
       </header>
-      <div class="theme-grid" id="themeGrid"></div>
+      <div class="themes" id="themeGrid"></div>
     </section>
 
     <!-- Grimoire (sigils for long-term goals) -->
@@ -217,6 +220,7 @@
   <script src="js/streak.js"></script>
   <script src="js/art.js"></script>
   <script src="js/tarot.js"></script>
+  <script src="js/menu.js"></script>
   <script src="js/util.js"></script>
   <script src="js/board.js"></script>
   <script src="js/solver.js"></script>

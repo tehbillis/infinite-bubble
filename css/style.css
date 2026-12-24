@@ -152,7 +152,7 @@ h1, h2, h3, p { margin: 0; }
 
 /* ---------- Cards, buttons, inputs ---------- */
 /* Every card: black stock, one dim foil rule, a hard shadow. */
-.panel, .festival-banner, .prog-card, .grimoire-strip, .tile, .shop-item, .theme-card,
+.panel, .festival-banner, .prog-card, .grimoire-strip,
 .sigil-card, .player-pick, .side-panel, .race-sky, .race-group {
   background: var(--card);
   border: 2px solid var(--rule);
@@ -443,22 +443,180 @@ h1, h2, h3, p { margin: 0; }
 }
 
 
-.home-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.tile {
-  position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 6px;
-  font-size: 0.85rem; transition: transform 0.15s;
+/* ---------- The Curio Shelf: the home menu ----------
+   Two shelves in the Astral Chest's lacquer and foil, and on them six things
+   standing on their own (js/menu.js, put in by js/ui.js renderShelf), each
+   with its name on a black plate set into the shelf's edge. While a fortune
+   waits, the Eye is open and the wall behind it glows. Press: the thing
+   settles onto the board and its plate goes in; then its own moment (.tap). */
+.home-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 0; padding: 0 2px 8px; }
+.home-grid .tile { position: relative; display: grid; grid-template-rows: 72px auto; justify-items: center; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; container-type: inline-size; -webkit-tap-highlight-color: transparent; }
+/* The thing, standing on the board, its shadow under it. */
+.sh-obj { position: relative; width: 100%; height: 72px; display: grid; place-items: end center; transition: translate 0.12s; }
+.sh-obj > svg { position: relative; z-index: 1; height: var(--h, 66px); width: auto; margin-bottom: -1px; }
+.sh-obj::after { content: ""; position: absolute; bottom: -3px; left: 50%; width: var(--sw, 46px); height: 7px; margin-left: calc(var(--sw, 46px) / -2); border-radius: 50%; background: radial-gradient(closest-side, rgba(0, 0, 0, 0.55), transparent); }
+#mapButton .sh-obj { --h: 70px; --sw: 34px; }
+#forgeButton .sh-obj { --h: 71px; --sw: 30px; }
+#fortuneButton .sh-obj { --h: 70px; --sw: 40px; }
+#shopButton .sh-obj { --h: 68px; --sw: 54px; }
+#themesButton .sh-obj { --h: 62px; --sw: 56px; }
+#settingsButton .sh-obj { --h: 38px; --sw: 32px; }
+/* The light behind the Eye while a card waits. */
+.sh-obj::before { content: ""; position: absolute; left: 50%; top: 2px; width: 86px; height: 86px; margin-left: -43px; border-radius: 50%; opacity: 0;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--seal) 70%, var(--foil)), color-mix(in srgb, var(--seal) 30%, transparent) 55%, transparent); }
+#fortuneButton.waiting .sh-obj::before { opacity: 0.55; animation: shGlow 3.2s ease-in-out infinite; }
+@keyframes shGlow { 50% { opacity: 0.85; } }
+/* The shelf: its top, then its front edge with the plate set in it. One
+   piece per tile, so the three of a row join into one board. */
+.sh-shelf { position: relative; width: 100%; height: 25px; display: grid; place-items: center; z-index: 2;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--foil2) 70%, var(--aBodyL)) 0 4px, var(--foil) 4px 5.5px, var(--aBody) 5.5px calc(100% - 2px), var(--aBodyD) calc(100% - 2px));
+  box-shadow: 0 4px 0 var(--jet); }
+.home-grid .tile:nth-child(3n+1) .sh-shelf { border-radius: 3px 0 0 3px; }
+.home-grid .tile:nth-child(3n) .sh-shelf { border-radius: 0 3px 3px 0; }
+/* Its corbels, under the two ends of each shelf. */
+.sh-shelf::after { content: none; position: absolute; top: 100%; width: 9px; height: 11px; background: linear-gradient(135deg, var(--foil2) 50%, transparent 51%); filter: drop-shadow(0 1px 0 var(--jet)); }
+.home-grid .tile:nth-child(3n+1) .sh-shelf::after { content: ""; left: 8px; }
+.home-grid .tile:nth-child(3n) .sh-shelf::after { content: ""; right: 8px; transform: scaleX(-1); }
+.sh-plate { margin-top: 4px; padding: 1px 4px 2px; max-width: calc(100% - 4px); background: var(--jet); box-shadow: 0 -1px 0 var(--foil2), 0 1px 0 var(--foil2); transition: translate 0.12s, box-shadow 0.12s; }
+.sh-name { display: block; font: 400 clamp(11px, 12.9cqw, 15.5px)/1.15 var(--display); color: var(--foil); letter-spacing: 0.02em; white-space: nowrap; text-shadow: 0 1px 0 var(--jet); }
+#settingsButton .sh-name { color: color-mix(in srgb, var(--foil) 70%, var(--muted)); }
+.home-grid .tile:active .sh-obj { translate: 0 2px; }
+.home-grid .tile:active .sh-plate { translate: 0 1px; box-shadow: 0 -1px 0 var(--foil), 0 1px 0 var(--foil), inset 0 0 0 1px var(--foil2); }
+.home-grid .tile:focus-visible { outline: none; }
+.home-grid .tile:focus-visible .sh-plate { outline: 2px solid var(--foil); outline-offset: 3px; }
+/* The cog: a glint now and then. */
+.home-grid .cgl { animation: shGlint 6s ease-in-out infinite; }
+@keyframes shGlint { 0%, 80%, 100% { opacity: 0.3; } 88% { opacity: 1; } }
+/* The paint kit and the six things' moves (js/menu.js). */
+.m-menu {
+  --aBody: color-mix(in srgb, var(--seal) 34%, var(--card2));
+  --aBodyL: color-mix(in srgb, var(--seal) 52%, var(--card2));
+  --aBodyD: color-mix(in srgb, var(--seal) 22%, var(--jet));
+  --aMetal: var(--foil);
+  --aMetalD: var(--foil2);
+  --aMetalL: color-mix(in srgb, var(--foil) 45%, #fff);
+  --aNight: color-mix(in srgb, var(--card) 55%, #000);
+  --aLight: color-mix(in srgb, var(--foil) 26%, #fff);
+  --aLine: var(--jet);
+  --aIron: color-mix(in srgb, var(--card2) 62%, #000);
+  --aIronL: color-mix(in srgb, var(--card2) 55%, var(--text) 25%);
+  --aGlass: color-mix(in srgb, var(--text) 10%, transparent);
+  --aGlassL: color-mix(in srgb, var(--text) 62%, transparent);
+  --aBrew: color-mix(in srgb, var(--seal) 78%, #ff4f6d);
+  --aBrew2: color-mix(in srgb, var(--seal) 50%, #ffc2cf);
+  --aWood: color-mix(in srgb, var(--foil) 22%, #4a2e1c);
+  --aF1: #ff8a3d; --aF2: #ffc14d; --aF3: #fff3c4;
+  --aShadow: rgba(0, 0, 0, 0.42);
 }
-.tile:hover { transform: translateY(-3px); }
-.tile:active { transform: scale(0.95); }
-.tile-icon { font-size: 1.75rem; line-height: 1; }
-.badge {
-  position: absolute; top: 6px; right: 10px; min-width: 22px; height: 22px; padding: 0 4px; border-radius: 6px; background: var(--seal);
-  color: var(--text); border: 2px solid var(--jet); font-size: 0.8rem; display: grid; place-items: center; animation: bump 1.2s infinite;
+.m-art { display: block; overflow: visible; }
+.m-art .m { fill: var(--aMetal); stroke: var(--aLine); stroke-width: 0.7; stroke-linejoin: round; }
+.m-art .md { fill: var(--aMetalD); stroke: var(--aLine); stroke-width: 0.7; stroke-linejoin: round; }
+.m-art .ln { fill: none; stroke: var(--aMetal); stroke-width: 0.9; stroke-linecap: round; }
+.m-art .hl { fill: none; stroke: #fff; stroke-opacity: 0.5; stroke-width: 1.2; stroke-linecap: round; }
+.m-art .sh { fill: var(--aShadow); }
+.m-art .g { fill: var(--aBrew); stroke: color-mix(in srgb, var(--aBrew) 50%, #000); stroke-width: 0.5; }
+.m-art .glow { pointer-events: none; }
+/* Fire */
+.m-art .f1 { fill: var(--aF1); } .m-art .f2 { fill: var(--aF2); } .m-art .f3 { fill: var(--aF3); }
+.m-art .wood { fill: var(--aWood); stroke: var(--aLine); stroke-width: 0.7; }
+/* The map */
+.m-art .cl { fill: none; stroke: var(--aMetal); stroke-width: 0.5; stroke-dasharray: 1.2 1.4; opacity: 0.55; }
+.m-art .cs { fill: color-mix(in srgb, var(--text) 70%, var(--aMetal)); opacity: 0.7; }
+.m-art .cs.won { fill: var(--aLight); opacity: 1; }
+.m-art .cs.nx { fill: var(--aLight); opacity: 1; }
+.m-art .path { fill: none; stroke: var(--aMetalD); stroke-width: 1; stroke-dasharray: 0.1 2.2; stroke-linecap: round; }
+.m-art .smoke { fill: color-mix(in srgb, var(--aNight) 70%, var(--text) 8%); stroke: color-mix(in srgb, var(--aLight) 50%, transparent); stroke-width: 0.6; }
+.m-art .warm { fill: color-mix(in srgb, var(--aLight) 55%, transparent); opacity: 0.45; }
+.m-art .rd { fill: none; stroke: var(--aMetal); stroke-width: 0.8; stroke-dasharray: 1.6 1.1; }
+.m-art .rs { fill: var(--aLight); stroke: var(--aLine); stroke-width: 0.35; }
+.m-art .eq { fill: none; stroke: var(--aMetalD); stroke-width: 0.6; opacity: 0.6; }
+.m-art .mer { fill: none; stroke: var(--aMetal); stroke-width: 1.8; }
+.m-art .mring { fill: none; stroke: var(--aMetalD); stroke-width: 2.6; stroke-linecap: round; }
+/* The flask */
+.m-art .gl { fill: var(--aGlass); stroke: var(--aMetal); stroke-width: 1.3; stroke-linejoin: round; }
+.m-art .cork { fill: color-mix(in srgb, var(--aMetalD) 55%, var(--aWood)); stroke: var(--aLine); stroke-width: 0.6; }
+.m-art .bb { fill: none; stroke: var(--aGlassL); stroke-width: 0.6; opacity: 0; }
+.m-art .boil { opacity: 0; }
+/* The cauldron */
+.m-art .ir { fill: var(--aIron); stroke: var(--aLine); stroke-width: 0.9; stroke-linejoin: round; }
+.m-art .irl { fill: none; stroke: var(--aIronL); stroke-width: 1.4; stroke-linecap: round; opacity: 0.8; }
+.m-art .rim { fill: var(--aMetalD); stroke: var(--aLine); stroke-width: 0.8; }
+.m-art .riml { fill: none; stroke: var(--aMetalL); stroke-width: 0.7; opacity: 0.8; }
+.m-art .brew { fill: var(--aBrew); }
+.m-art .brewl { fill: var(--aBrew2); opacity: 0.6; }
+.m-art .bp { fill: var(--aBrew2); stroke: color-mix(in srgb, var(--aBrew) 60%, #000); stroke-width: 0.4; transform-box: fill-box; transform-origin: 50% 100%; }
+.m-art .hbg { fill: color-mix(in srgb, var(--text) 9%, transparent); stroke: var(--aGlassL); stroke-width: 0.7; }
+/* The spread */
+.m-art .wr { fill: color-mix(in srgb, var(--aLight) 8%, transparent); stroke: var(--aMetalD); stroke-width: 1.1; }
+.m-art .wr2 { fill: none; stroke: var(--aMetalD); stroke-width: 0.5; stroke-dasharray: 1 1.4; }
+.m-art .ws { fill: none; stroke: var(--aMetalD); stroke-width: 0.7; }
+.m-art .wd { fill: var(--aMetal); }
+.m-art .mc { rotate: var(--r); transition: rotate 0.45s cubic-bezier(.3, 1.5, .5, 1); }
+/* The cog: dimmer foil, a quiet thing */
+.m-art .cg { fill: var(--aMetalD); stroke: var(--aLine); stroke-width: 0.9; stroke-linejoin: round; }
+.m-art .cgr { fill: none; stroke: color-mix(in srgb, var(--aLine) 70%, transparent); stroke-width: 0.8; }
+.m-art .cgh { fill: var(--aNight); stroke: var(--aLine); stroke-width: 0.8; }
+.m-art .cgl { fill: none; stroke: var(--aMetalL); stroke-width: 1; stroke-linecap: round; opacity: 0.55; }
+
+/* The Eye of Fate (TarotArt.back): open while a card waits, shut once drawn. */
+.m-eye :is(.eye, .lid, .sb) { transform-box: view-box; transform-origin: 50px 80px; }
+.m-eye .lid { scale: 1 0; transition: scale 0.35s ease-in; }
+.m-eye .sb { opacity: 0.6; }
+.m-menu :not(.waiting) > .sh-obj .m-eye .lid { scale: 1 1; }
+.m-menu :not(.waiting) > .sh-obj .m-eye .eye { opacity: 0; }
+.m-menu :not(.waiting) > .sh-obj .m-eye { filter: saturate(0.55) brightness(0.8); }
+.waiting .m-eye .sb { opacity: 1; }
+
+/* ---------- Idle: small and cheap (transform and opacity only) ---------- */
+.m-art .fl { transform-box: fill-box; transform-origin: 50% 100%; animation: mFlick 0.9s ease-in-out infinite alternate; }
+.m-art .fl.b { animation-duration: 0.7s; animation-delay: -0.35s; }
+@keyframes mFlick { to { transform: scale(0.84, 1.14); } }
+.m-art .ring { animation: mTurn 18s linear infinite; }
+@keyframes mTurn { to { rotate: 360deg; } }
+.m-art .tw { transform-box: fill-box; transform-origin: center; animation: mTwinkle 2.6s ease-in-out infinite; }
+@keyframes mTwinkle { 50% { opacity: 0.35; transform: scale(0.6) rotate(45deg); } }
+.m-art .bb { transform-box: fill-box; animation: mRise 2.4s ease-in infinite; }
+@keyframes mRise { 0% { opacity: 0; transform: translateY(0); } 25% { opacity: 1; } 100% { opacity: 0; transform: translateY(-16px); } }
+.m-art .bp { animation: mPop 2.2s ease-in infinite; }
+@keyframes mPop { 0%, 55% { transform: scale(0.4); opacity: 0; } 70% { opacity: 1; } 100% { transform: scale(1.2); opacity: 0; } }
+.m-art .hb { transform-box: fill-box; transform-origin: center; animation: mFloat 4s ease-in-out infinite; }
+@keyframes mFloat { 50% { transform: translateY(-2.5px); } }
+.m-art .wheel { animation: mTurn 60s linear infinite; }
+.waiting .m-eye .eye { animation: mBlink 5.2s ease-in-out infinite; }
+.waiting .m-eye .iris { animation: mLook 7s ease-in-out infinite; transform-box: view-box; }
+@keyframes mBlink { 0%, 46%, 54%, 100% { scale: 1 1; } 50% { scale: 1 0.08; } }
+@keyframes mLook { 0%, 100% { translate: 0 0; } 25% { translate: -3px 0; } 60% { translate: 3px 0.5px; } }
+
+/* ---------- The tap: each object's own moment (.tap, about 0.8s) ---------- */
+.tap .m-art .ring { animation: mTurn 0.8s cubic-bezier(.2, .7, .3, 1); }
+.tap .m-art .cur > .o { transform-box: fill-box; transform-origin: center; animation: mFlare 0.6s ease-out; }
+@keyframes mFlare { 40% { transform: scale(1.35); } }
+.tap .m-art .cork { transform-box: fill-box; transform-origin: center; animation: mCork 0.8s cubic-bezier(.2, .7, .4, 1); }
+@keyframes mCork { 35% { transform: translate(2px, -9px) rotate(40deg); } 70% { transform: translate(0, -1px) rotate(-6deg); } }
+.tap .m-art .fl { animation: mFlare2 0.25s ease-in-out 3 alternate; }
+@keyframes mFlare2 { to { transform: scale(1.3, 1.6); } }
+.tap .m-art .bb { animation-duration: 0.6s; }
+.tap .m-art .boil { animation: mBoil 0.8s ease-out; }
+@keyframes mBoil { 30% { opacity: 1; } }
+.tap .m-eye .eye { animation: mWide 0.6s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes mWide { 50% { scale: 1.3; } }
+.tap .m-eye .sb { animation: mBlaze 0.7s ease-out; }
+@keyframes mBlaze { 40% { scale: 1.25; opacity: 1; } }
+.tap .m-art .bp { animation-duration: 0.5s; }
+.tap .m-art .hb { animation: mHeartUp 0.8s ease-out; }
+@keyframes mHeartUp { 50% { transform: translateY(-7px) scale(1.15); } }
+.tap .m-art .mc0 { rotate: calc(var(--r) - 12deg); }
+.tap .m-art .mc2 { rotate: calc(var(--r) + 12deg); }
+.tap .m-art .cog { animation: mCog 0.8s cubic-bezier(.3, 1.4, .5, 1); }
+@keyframes mCog { to { rotate: 90deg; } }
+@media (prefers-reduced-motion: reduce) {
+  .m-menu *, .m-menu *::before, .m-menu *::after { animation: none !important; transition: none !important; }
 }
+/* ==== end of the Curio Shelf ==== */
 
 /* ---------- Sub screens ---------- */
 .subbar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; position: sticky; top: 0; z-index: 2; padding: 8px 10px; border-radius: var(--radius); background: var(--bg); }
-.subbar .back { justify-self: start; }
+.subbar .back { justify-self: start; white-space: nowrap; }
 .subbar-title { font-family: var(--serif); font-weight: 400; color: var(--foil); font-size: 1.45rem; }
 .subbar-stat { justify-self: end; font-weight: 900; color: var(--muted); font-size: 0.9rem; }
 
@@ -652,52 +810,17 @@ h1, h2, h3, p { margin: 0; }
 @keyframes o1Ignite { 0% { opacity: 1; } 45% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes o1RingIn { from { transform: scale(0.4) rotate(-120deg); opacity: 0; } }
 
-/* Forge */
-.choice-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-.choice {
-  text-align: left; padding: 12px; border-radius: var(--radius); background: var(--card2); border: 2px solid transparent;
-  display: flex; flex-direction: column; gap: 4px;
-}
-.choice[aria-checked="true"] { border-color: var(--foil); }
-.choice-title { font-size: 1.05rem; font-weight: 900; }
-.choice-title b { color: var(--foil); margin-right: 6px; }
-.choice-desc { font-size: 0.78rem; color: var(--muted); line-height: 1.3; }
-.chip-row { display: flex; gap: 8px; flex-wrap: wrap; }
-.chip { padding: 9px 14px; border-radius: var(--radius); background: var(--card2); border: 2px solid transparent; font-size: 0.95rem; }
-.chip { border-color: var(--rule); color: var(--muted); }
-/* The one picked is filled with foil, so which tab you are on is plain. */
-.chip[aria-checked="true"] {
-  background: var(--foil); border-color: var(--foil); color: var(--jet); box-shadow: 0 3px 0 var(--jet);
-  --ic-body: var(--jet); --ic-line: var(--jet); --ic-acc: var(--seal); --ic-ink: var(--foil);
-}
-.code-row { display: flex; gap: 10px; }
-.code-input { text-transform: uppercase; letter-spacing: 0.3em; text-align: center; font-family: var(--serif); }
-.forge-preview { display: flex; gap: 14px; align-items: center; margin-top: 16px; }
-.forge-preview canvas { width: 46%; max-width: 220px; aspect-ratio: 11 / 10; border-radius: 6px; background: var(--jet); border: 2px solid var(--rule); }
-.forge-facts { flex: 1; display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; color: var(--muted); }
-.forge-facts b { color: var(--text); }
 
 /* Shop */
-.shop-grid, .theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
-.shop-item, .theme-card { padding: 16px 12px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.shop-icon { font-size: 2.4rem; line-height: 1; animation: float 3s ease-in-out infinite; }
 @keyframes float { 50% { transform: translateY(-5px) rotate(4deg); } }
-.shop-name { font-weight: 900; font-size: 1.05rem; }
-.shop-desc { font-size: 0.8rem; color: var(--muted); line-height: 1.3; flex: 1; }
-.shop-owned { font-size: 0.8rem; color: var(--foil); }
-.shop-item .btn { width: 100%; margin-top: 4px; padding: 10px; }
 
 /* Theme cards are printed in their own theme's deck (.palette). */
-.theme-card { gap: 10px; color: var(--text); transition: transform 0.15s; }
-.theme-card[aria-pressed="true"] { border-color: var(--foil); box-shadow: inset 0 0 0 2px var(--card), inset 0 0 0 4px var(--foil), var(--lift); }
 .theme-swatch { width: 100%; height: 90px; border-radius: 6px; position: relative; overflow: hidden; display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 6px; padding: 8px; }
 .theme-swatch i {
   width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 13px;
 }
 /* Emoji glyphs print as black silhouettes, as they do on the orbs. */
 .theme-swatch i b { font-weight: 900; filter: brightness(0); }
-.theme-name { font-family: var(--serif); font-weight: 400; font-size: 1.08rem; color: var(--foil); }
-.theme-tag { font-size: 0.78rem; color: var(--muted); }
 
 /* ---------- Game ---------- */
 .screen-game { padding: 0; gap: 0; overflow: hidden; animation: none; }
@@ -743,22 +866,85 @@ h1, h2, h3, p { margin: 0; }
 .hud-goal.warn { color: var(--danger); animation: bump 0.8s infinite; }
 .stage { flex: 1; position: relative; min-height: 0; }
 .stage canvas { position: absolute; inset: 0; touch-action: none; display: block; }
-.powerbar { display: flex; gap: 8px; justify-content: center; padding: 6px 10px 10px; }
+/* The power bar: a hand of tarot cards held up from the foot of the screen
+   (js/ui.js renderPowerbar). The cards run below the bar's edge, clipped
+   there; a drawn card rises above it. */
+.powerbar { position: relative; height: 79px; flex: none; }
+/* The hand reaches 40px up over the board's foot, so a drawn card can rise,
+   and clips at the bar's foot: what lies below adds nothing to scroll. */
+.ph-hand { position: absolute; left: 0; right: 0; top: -40px; bottom: 0; overflow: hidden; display: flex; justify-content: center; align-items: flex-end; gap: 12px; padding: 0 8px; pointer-events: none; }
+.ph-hand .power { pointer-events: auto; height: 79px; }
 .power {
-  position: relative; flex: 1; max-width: 86px; padding: 8px 4px 6px; border-radius: var(--radius);
-  background: var(--card); border: 2px solid var(--rule); box-shadow: 0 4px 0 var(--jet);
-  display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 0.66rem; color: var(--muted);
-  transition: transform 0.12s;
+  position: relative; width: 62px; flex: none; padding: 0; border: 0; background: none; font: inherit; color: inherit;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  transform-origin: 50% 340%; transform: rotate(calc((var(--i) - (var(--n) - 1) / 2) * 3.4deg));
 }
-.power:active { transform: scale(0.92); }
-.power-icon { font-size: 1.45rem; line-height: 1.1; }
-.power-count {
-  position: absolute; top: -8px; right: -6px; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 6px;
-  background: var(--seal); color: var(--text); border: 2px solid var(--jet); font-size: 0.75rem; font-weight: 900; display: grid; place-items: center;
+.power:focus-visible { outline: 3px solid var(--foil); outline-offset: 2px; }
+.ph-c {
+  position: absolute; left: 0; right: 0; top: 7px; height: 96px; border-radius: 6px;
+  transition: transform 0.3s cubic-bezier(.2, .9, .3, 1.3), box-shadow 0.3s, opacity 0.25s;
+  background: var(--star) no-repeat right 5px top 5px / 8px, linear-gradient(180deg, color-mix(in srgb, var(--card2) 70%, #fff1), var(--card) 60%);
+  box-shadow: inset 0 0 0 1.5px var(--jet), inset 0 0 0 4px var(--card), inset 0 0 0 5.2px var(--foil2), 0 -1px 0 1px #0007, -3px 0 8px -2px #0009;
 }
-.power.empty { opacity: 0.55; }
-.power.empty .power-count { background: var(--card2); color: var(--muted); }
-.power.active { border-color: var(--foil); box-shadow: inset 0 0 0 2px var(--foil), 0 4px 0 var(--jet); background: var(--card2); animation: bump 1s infinite; }
+/* Its index: the count, in the corner, in foil, a little star beneath. */
+.ph-ix { position: absolute; left: 6px; top: 5px; width: 16px; display: flex; flex-direction: column; align-items: center; gap: 1px; overflow: hidden; }
+.ph-n { display: block; font: 900 14px/1 var(--body); color: var(--foil); font-variant-numeric: tabular-nums; letter-spacing: -0.05em; text-shadow: 0 1px 0 #000; }
+.ph-ix::after { content: ''; width: 7px; height: 7px; background: var(--star) center / contain no-repeat; }
+/* The emblem: the powerup in a foil roundel, still until it's loaded. */
+.ph-r { position: absolute; left: 50%; top: 14px; width: 34px; height: 34px; margin-left: -15px; border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, color-mix(in srgb, var(--card2) 60%, #fff2), var(--jet) 75%);
+  box-shadow: inset 0 0 0 1.5px var(--foil), inset 0 0 0 3px var(--jet), 0 0 0 1px #0008; transition: box-shadow 0.3s; }
+.ph-ic { position: absolute; left: 50%; top: 18px; width: 26px; height: 26px; margin-left: -11px; line-height: 0; transition: opacity 0.25s; }
+.ph-ic.power-chip .ic, .ph-lift.power-chip .ic { width: 100%; height: 100%; margin: 0; display: block; vertical-align: 0; filter: none; }
+.power:not(.on) .ph-ic .cfx { display: none; }
+.power:not(.on) .ph-ic .ic, .power:not(.on) .ph-ic .ic * { animation: none; }
+/* The name, on a ribbon. */
+.ph-name { position: absolute; left: 2px; right: 2px; top: 51px; height: 15px; display: grid; place-items: center; font: 800 10.5px/1 var(--body); letter-spacing: 0.01em; white-space: nowrap; color: var(--jet);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--foil) 60%, #fff), var(--foil) 60%, var(--foil2));
+  clip-path: polygon(0 0, 100% 0, 94% 50%, 100% 100%, 0 100%, 6% 50%); }
+/* The card's back: deep ink, a foil lattice and a star; shown when none are left. */
+.ph-back { position: absolute; inset: 0; border-radius: inherit; opacity: 0; transition: opacity 0.01s;
+  background:
+    var(--star) no-repeat center 20px / 18px,
+    repeating-linear-gradient(45deg, transparent 0 6px, color-mix(in srgb, var(--foil) 35%, transparent) 6px 7px),
+    repeating-linear-gradient(-45deg, transparent 0 6px, color-mix(in srgb, var(--foil) 35%, transparent) 6px 7px),
+    color-mix(in srgb, var(--card2) 55%, var(--sky1));
+  box-shadow: inset 0 0 0 1.5px var(--jet), inset 0 0 0 4px color-mix(in srgb, var(--card2) 55%, var(--sky1)), inset 0 0 0 5.2px var(--foil2); }
+.ph-back b { position: absolute; left: 50%; top: 9px; width: 24px; height: 24px; margin-left: -12px; border-radius: 50%; display: grid; place-items: center;
+  font: 900 17px/1 var(--body); color: var(--foil); background: var(--jet); box-shadow: 0 0 0 1.5px var(--foil); }
+.ph-back i { position: absolute; left: 4px; right: 4px; top: 40px; text-align: center; font: 900 10.5px/1 var(--body); font-style: normal; color: var(--foil); padding: 3px 0; background: var(--jet); border-radius: 3px; }
+.power.empty .ph-back { opacity: 1; }
+/* Drawn: the card rises from the hand, its roundel empty and lit (the emblem is in the launcher). */
+.power.on .ph-c { transform: translateY(-9px); box-shadow: inset 0 0 0 1.5px var(--jet), inset 0 0 0 4px var(--card), inset 0 0 0 5.2px var(--foil), 0 0 0 2px var(--foil), 0 0 16px 2px color-mix(in srgb, var(--foil) 50%, transparent); }
+.power.on .ph-ic { opacity: 0.15; }
+.power.on .ph-r { box-shadow: inset 0 0 0 1.5px var(--foil), inset 0 0 0 3px var(--jet), 0 0 12px 3px color-mix(in srgb, var(--foil) 70%, transparent); animation: phLit 1.6s ease-in-out infinite; }
+@keyframes phLit { 50% { box-shadow: inset 0 0 0 1.5px var(--foil), inset 0 0 0 3px var(--jet), 0 0 4px 1px color-mix(in srgb, var(--foil) 50%, transparent); } }
+/* A free one: a cyan star in place of the corner's foil one, and a cyan edge. */
+.ph-free { position: absolute; right: 3px; top: 3px; width: 13px; height: 13px; background: #9ff3ff; opacity: 0; transform: scale(0.3);
+  clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%); transition: opacity 0.2s, transform 0.3s cubic-bezier(.2, .9, .3, 1.6); }
+.power.free .ph-free { opacity: 1; transform: scale(1); animation: phTwinkle 1.8s ease-in-out infinite; }
+.power.free .ph-c { box-shadow: inset 0 0 0 1.5px var(--jet), inset 0 0 0 4px var(--card), inset 0 0 0 5.2px #9ff3ff, 0 0 12px 1px #9ff3ff88; }
+@keyframes phTwinkle { 50% { transform: scale(0.7) rotate(45deg); } }
+/* Orbs in flight: the hand lowers. */
+.ph-hand.wait .ph-c { transform: translateY(6px); opacity: 0.7; }
+.ph-hand.wait .power.on .ph-c { transform: translateY(3px); }
+.power:active .ph-c { transform: translateY(3px); }
+/* Moves (js/ui.js): not now, a free one's gleam, a gift landing (.bump). */
+.ph-c.ph-no { animation: phNo 0.36s; }
+@keyframes phNo { 25% { transform: translateY(6px) rotate(-4deg); } 55% { transform: translateY(6px) rotate(3deg); } }
+.ph-c.ph-gleam::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; animation: phGleam 0.7s ease-out;
+  background: linear-gradient(115deg, transparent 30%, #dffcffcc 45%, #9ff3ff66 52%, transparent 65%) -80px 0 / 200% 100% no-repeat; }
+@keyframes phGleam { to { background-position: 80px 0; } }
+.power.bump .ph-c { animation: phBump 0.5s; }
+@keyframes phBump { 40% { transform: translateY(-10px) scale(1.06); } }
+.ph-lift { position: fixed; z-index: 50; pointer-events: none; line-height: 0; border-radius: 50%; background: radial-gradient(closest-side, #ffffff90, #ffffff20 70%, transparent); }
+.ph-spark { position: fixed; z-index: 50; width: 5px; height: 5px; background: var(--foil); pointer-events: none;
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); }
+/* In a level, notes sit above the hand, not over it. */
+body:has(#gameScreen:not([hidden])) .toast { bottom: calc(96px + var(--safe-bottom)); }
+@media (prefers-reduced-motion: reduce) {
+  .power.on .ph-r, .power.free .ph-free { animation: none; }
+}
 
 /* Level intro card */
 .button-row .btn.btn-quiet { flex: 1 1 100px; padding-top: 8px; padding-bottom: 8px; font-size: 0.9rem; opacity: 0.85; }
@@ -1626,6 +1812,358 @@ h1, h2, h3, p { margin: 0; }
 }
 /* ==== end of the Star Race ==== */
 
+/* The Apothecary: a cauldron over a fire, lives as heart bubbles, recipes on
+   a parchment scroll (js/ui.js renderShop). */
+.cd { max-width: 460px; margin: 0 auto; }
+.cd { --paper: color-mix(in srgb, var(--foil) 16%, #f2e8d0); --paperD: color-mix(in srgb, var(--foil) 34%, #d9c8a4); --ink: color-mix(in srgb, var(--jet) 80%, #3a2614);
+  --iron: color-mix(in srgb, var(--card2) 70%, #000); --ironL: color-mix(in srgb, var(--card2) 60%, var(--text) 14%); --brew: color-mix(in srgb, var(--seal) 80%, #ff4f6d); --brew2: color-mix(in srgb, var(--seal) 55%, #ffb3c1); }
+.cd-hearth { position: relative; margin: -4px 0 0; }
+.cd-hearth > svg { display: block; width: 100%; height: auto; overflow: visible; }
+.cd-hearth .iron { fill: var(--iron); stroke: var(--jet); stroke-width: 1.5; }
+.cd-hearth .ironL { fill: none; stroke: var(--ironL); stroke-width: 2.4; stroke-linecap: round; opacity: 0.8; }
+.cd-hearth .rim { fill: var(--foil2); stroke: var(--jet); stroke-width: 1.2; }
+.cd-hearth .rimL { fill: none; stroke: color-mix(in srgb, var(--foil) 60%, #fff); stroke-width: 1.2; opacity: 0.8; }
+.cd-hearth .brew { fill: var(--brew); transition: fill 0.5s; }
+.cd-hearth .brewL { fill: var(--brew2); opacity: 0.55; transition: fill 0.5s; }
+.cd-hearth .log { fill: color-mix(in srgb, var(--foil) 30%, #5a3a22); stroke: var(--jet); stroke-width: 1; }
+.cd-hearth .fl1 { fill: #ff8a3d; } .cd-hearth .fl2 { fill: #ffc14d; } .cd-hearth .fl3 { fill: #fff3c4; }
+.cd-hearth .flame { transform-box: fill-box; transform-origin: 50% 100%; animation: cdFlick 0.9s ease-in-out infinite alternate; }
+.cd-hearth .flame:nth-of-type(2n) { animation-duration: 0.7s; animation-delay: -0.3s; }
+@keyframes cdFlick { from { transform: scaleY(0.86) skewX(-3deg); } to { transform: scaleY(1.08) skewX(3deg); } }
+.cd-hearth .glowF { opacity: 0.55; }
+.cd-hearth .bub { fill: var(--brew2); stroke: color-mix(in srgb, var(--brew) 60%, #000); stroke-width: 0.6; transform-box: fill-box; transform-origin: 50% 100%; animation: cdBub 2.2s ease-in infinite; animation-delay: var(--bd); transition: fill 0.5s; }
+@keyframes cdBub { 0%, 60% { transform: scale(0); } 85% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.3); opacity: 0; } }
+.cd-hearth .steam { fill: none; stroke: color-mix(in srgb, var(--text) 45%, transparent); stroke-width: 3; stroke-linecap: round; opacity: 0; animation: cdSteam 3.6s ease-out infinite; animation-delay: var(--sd); }
+@keyframes cdSteam { 0% { opacity: 0; transform: translateY(6px); } 30% { opacity: 0.5; } 100% { opacity: 0; transform: translateY(-22px); } }
+.cd-hearth .hb { fill: color-mix(in srgb, var(--text) 8%, transparent); stroke: color-mix(in srgb, var(--text) 45%, transparent); stroke-width: 1.2; }
+.cd-hearth .hh { fill: var(--seal); stroke: color-mix(in srgb, var(--seal) 50%, #000); stroke-width: 0.8; transform-box: fill-box; transform-origin: 50% 50%; transform: scale(0); }
+.cd-hearth .on .hh { transform: none; }
+.cd-hearth .hbl { fill: none; stroke: #fff; stroke-opacity: 0.6; stroke-width: 1.2; stroke-linecap: round; }
+.cd-hearth .life { animation: cdRise 4s ease-in-out infinite; animation-delay: var(--ld); }
+@keyframes cdRise { 50% { transform: translateY(-3px); } }
+.cd-hearth .fill .hh { animation: cdHeart 0.5s cubic-bezier(.2, .9, .3, 1.6) var(--fd) backwards; }
+@keyframes cdHeart { from { transform: scale(0); } }
+.cd-plate {
+  position: absolute; left: 50%; top: 68%; transform: translate(-50%, -50%); padding: 2px 12px 3px; border-radius: 4px; text-align: center; white-space: nowrap;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--foil) 55%, #fff), var(--foil) 50%, var(--foil2)); box-shadow: 0 2px 0 var(--jet), inset 0 0 0 1px var(--jet), inset 0 0 0 2.5px color-mix(in srgb, var(--foil) 60%, #fff);
+  color: var(--jet); font: 400 0.95rem/1.1 var(--serif);
+}
+.cd-plate b { display: block; font: 900 1rem/1.15 var(--body); font-variant-numeric: tabular-nums; }
+.cd-plate small { font: 800 0.7rem/1 var(--body); }
+.cd-erow { display: flex; align-items: center; gap: 12px; margin-top: -6px; }
+.cd-erow p { flex: 1; font-size: 0.86rem; line-height: 1.3; color: var(--muted); text-wrap: balance; }
+.cd-erow [data-price] { flex: none; min-width: 46%; display: grid; }
+.cd .btn.cd-btn { padding: 7px 10px; font-size: 0.98rem; width: 100%; }
+.cd .btn.cd-btn .btn-sub { font-size: 0.76rem; white-space: nowrap; }
+/* The scroll of recipes. */
+.cd-scroll { position: relative; margin: 6px 10px 8px; width: calc(100% - 20px); padding: 14px 14px 10px; color: var(--ink);
+  background: radial-gradient(40% 30% at 85% 20%, color-mix(in srgb, var(--paperD) 60%, transparent), transparent), radial-gradient(30% 20% at 10% 80%, color-mix(in srgb, var(--paperD) 50%, transparent), transparent), var(--paper);
+  box-shadow: inset 6px 0 8px -6px color-mix(in srgb, var(--paperD) 90%, #000), inset -6px 0 8px -6px color-mix(in srgb, var(--paperD) 90%, #000), 0 4px 0 var(--jet); }
+.cd-scroll::before, .cd-scroll::after { content: ""; position: absolute; left: -10px; right: -10px; height: 16px; border-radius: 8px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--paper) 80%, #fff), var(--paperD) 55%, color-mix(in srgb, var(--paperD) 60%, #000)); box-shadow: 0 2px 0 var(--jet), inset 0 0 0 1px color-mix(in srgb, var(--jet) 50%, transparent); }
+.cd-scroll::before { top: -10px; } .cd-scroll::after { bottom: -10px; }
+.cd-rec { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; column-gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1.5px dashed color-mix(in srgb, var(--ink) 30%, transparent); }
+.cd-rec:last-child { border-bottom: 0; }
+.cd-round { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--jet) 92%, var(--seal)); box-shadow: 0 0 0 2px var(--ink), inset 0 0 0 2px var(--foil2); }
+.cd-round .cd-pw { width: 38px; height: 38px; }
+.cd-name { font: 400 1.12rem/1.1 var(--serif); color: color-mix(in srgb, var(--seal) 70%, var(--ink)); }
+.cd-have { font-size: 0.78rem; font-weight: 800; color: color-mix(in srgb, var(--ink) 75%, var(--paper)); }
+.cd-have b { font-weight: 900; color: var(--ink); display: inline-block; font-variant-numeric: tabular-nums; }
+.cd-rdesc { grid-column: 2 / -1; margin-top: 4px; font-size: 0.8rem; line-height: 1.3; color: color-mix(in srgb, var(--ink) 85%, var(--paper)); text-wrap: pretty; }
+.cd-rec [data-price] { min-width: 92px; display: grid; }
+.cd-rec.faded { opacity: 0.8; }
+.cd-rec.faded .cd-round { background: transparent; box-shadow: 0 0 0 2px color-mix(in srgb, var(--ink) 35%, transparent); color: color-mix(in srgb, var(--ink) 50%, transparent); font: 400 1.5rem/1 var(--serif); }
+.cd-rec.faded .cd-name { color: color-mix(in srgb, var(--ink) 55%, var(--paper)); }
+.cd-rec.faded .cd-rdesc { grid-column: 2 / -1; color: color-mix(in srgb, var(--ink) 80%, var(--paper)); }
+/* Moves */
+.cd-hearth.boil .bub { animation-duration: 0.7s; }
+.cd-hearth .puff { fill: color-mix(in srgb, var(--text) 70%, transparent); opacity: 0; transform-box: fill-box; transform-origin: 50% 100%; }
+.cd-hearth.boil .puff { animation: cdPuff 1.1s ease-out var(--pd, 0s); }
+@keyframes cdPuff { 0% { opacity: 0; transform: scale(0.4); } 30% { opacity: 0.7; } 100% { opacity: 0; transform: translateY(-30px) scale(1.6); } }
+.cd-flyer { position: fixed; z-index: 50; line-height: 0; width: 44px; height: 44px; pointer-events: none; }
+.cd-rec.got .cd-round { animation: cdGot 0.6s cubic-bezier(.2, .9, .3, 1.5); }
+@keyframes cdGot { 40% { transform: scale(1.25); } }
+.cd-pw { display: inline-grid; place-items: center; line-height: 0; }
+.cd-pw .ic, .cd-flyer .ic { width: 100%; height: 100%; margin: 0; vertical-align: 0; filter: none; }
+.cd-dust { display: inline-flex; align-items: center; gap: 4px; color: var(--foil); font-weight: 900; font-variant-numeric: tabular-nums; }
+.cd-dust .ic { width: 1.25em; height: 1.25em; vertical-align: 0; }
+.cd-hint { font-size: 0.86rem; margin: 18px 0 0; text-wrap: balance; }
+.cd .btn-sub .ic, .nw .ic { width: 1.1em; height: 1.1em; vertical-align: -0.22em; }
+.nw { white-space: nowrap; }
+.cd-fly { position: fixed; z-index: 50; width: 18px; height: 18px; pointer-events: none; display: grid; }
+.cd-fly .ic { width: 100%; height: 100%; vertical-align: 0; }
+.cd-flip { display: inline-block; animation: cdFlip 0.55s cubic-bezier(.2, .9, .3, 1.5); }
+@keyframes cdFlip { 0% { transform: translateY(70%) scale(0.6); opacity: 0; } 60% { transform: translateY(-12%) scale(1.25); opacity: 1; } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .cd-hearth .flame, .cd-hearth .bub, .cd-hearth .steam, .cd-hearth .life { animation: none; }
+  .cd-hearth .steam { opacity: 0.3; }
+}
+/* ==== end of the Apothecary ==== */
+
+/* The Star Forge: an alchemist's bench (js/ui.js renderForge). */
+.ab { --paper: color-mix(in srgb, var(--text) 74%, var(--foil)); --ink: var(--jet); --glass: color-mix(in srgb, var(--text) 18%, transparent); --brew: color-mix(in srgb, var(--foil) 70%, #fff); }
+.ab { display: flex; flex-direction: column; gap: 10px; max-width: 520px; margin: 0 auto; padding: 0 4px 12px; }
+.ab-hint { color: var(--muted); font-size: 0.88rem; line-height: 1.35; text-align: center; text-wrap: balance; }
+/* The shelf of potions */
+.ab-shelf { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; position: relative; }
+.ab-pt::after { content: ""; position: absolute; left: -5px; right: -5px; bottom: 0; height: 7px; border-radius: 2px; background: linear-gradient(var(--foil2), color-mix(in srgb, var(--foil2) 50%, var(--jet))); box-shadow: 0 3px 0 var(--jet); pointer-events: none; }
+.ab-pt { position: relative; display: grid; grid-template-columns: 38px minmax(0, 1fr); align-items: start; gap: 6px; padding: 6px 2px 9px; text-align: left; border-radius: 8px; color: var(--muted); }
+.ab-pt > svg { width: 38px; height: 56px; display: block; overflow: visible; align-self: end; }
+.ab-pt .gl { fill: var(--glass); stroke: var(--foil2); stroke-width: 1.4; }
+.ab-pt .lq { fill: var(--c); opacity: 0.75; }
+.ab-pt .ck { fill: color-mix(in srgb, var(--foil2) 60%, var(--card2)); stroke: var(--jet); stroke-width: 1; }
+.ab-pt .hl { fill: none; stroke: #fff; stroke-opacity: 0.4; stroke-width: 1.4; stroke-linecap: round; }
+.ab-pt .bb { fill: #fff; opacity: 0; }
+.ab-pt .tx { display: flex; flex-direction: column; gap: 1px; padding-bottom: 2px; }
+.ab-pt b { font-size: 0.9rem; font-weight: 900; color: var(--text); display: flex; align-items: center; gap: 4px; }
+.ab-pt b .ic { font-size: 0.85rem; }
+.ab-pt small { font-size: 0.72rem; line-height: 1.25; }
+.ab-pt[aria-checked=true] b { color: var(--foil); }
+.ab-pt[aria-checked=true] small { color: var(--text); }
+.ab-pt[aria-checked=true] .lq { opacity: 1; fill: color-mix(in srgb, var(--c) 70%, #fff); }
+.ab-pt[aria-checked=true] .gl { stroke: var(--foil); }
+.ab-pt[aria-checked=true] .glow { opacity: 1; }
+.ab-pt .glow { opacity: 0; transition: opacity 0.4s; }
+.ab-pt[aria-checked=true] .bb { animation: abBub 1.6s ease-in infinite; }
+.ab-pt[aria-checked=true] .bb:nth-of-type(2) { animation-delay: -0.6s; } .ab-pt[aria-checked=true] .bb:nth-of-type(3) { animation-delay: -1.1s; }
+@keyframes abBub { 0% { opacity: 0; transform: translateY(0); } 20% { opacity: 0.8; } 100% { opacity: 0; transform: translateY(-16px); } }
+/* Racks of vials */
+.ab-racks { display: flex; flex-direction: column; gap: 6px; }
+.ab-row { display: grid; grid-template-columns: 2.6em minmax(0, 1fr); align-items: center; gap: 6px; }
+.ab-row > span { font: 400 1.02rem/1 var(--serif); color: var(--foil); }
+.ab-rack { display: flex; gap: 5px; }
+.ab-vl { position: relative; flex: 1 1 auto; min-width: 0; border: 0; font-family: inherit; height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 8px 0 14px; font-size: 0.78rem; font-weight: 900; line-height: 1.1; white-space: nowrap; color: var(--muted); border-radius: 22px 12px 12px 22px; overflow: hidden;
+  background: linear-gradient(180deg, color-mix(in srgb, #fff 14%, transparent), transparent 40%), var(--glass); box-shadow: inset 0 0 0 1.5px var(--foil2), 0 3px 0 var(--jet); }
+/* The cork, at the vial's mouth. */
+.ab-vl::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 8px; border-radius: 0 3px 3px 0; background: color-mix(in srgb, var(--foil2) 60%, var(--card2)); box-shadow: inset 0 0 0 1px var(--jet); }
+/* The liquid: fills from the bottom of the vial. */
+.ab-vl .lq { position: absolute; left: 8px; right: 0; bottom: 0; height: 0; background: linear-gradient(180deg, var(--brew), var(--foil) 60%, var(--foil2)); transition: height 0.5s cubic-bezier(.3, .8, .4, 1); z-index: 0; }
+.ab-vl .lq::before { content: ""; position: absolute; left: 0; right: 0; top: -3px; height: 6px; border-radius: 50%; background: color-mix(in srgb, var(--brew) 70%, #fff); }
+.ab-vl > :not(.lq) { position: relative; z-index: 1; }
+.ab-vl[aria-checked=true] { color: var(--jet); box-shadow: inset 0 0 0 1.5px var(--foil), 0 3px 0 var(--jet), 0 0 10px color-mix(in srgb, var(--foil) 40%, transparent); --ic-body: var(--brew); --ic-line: var(--jet); --ic-acc: var(--seal); --ic-ink: var(--brew); }
+.ab-vl[aria-checked=true] .lq { height: 100%; }
+.ab-vl.drain .lq { transition-duration: 0.7s; }
+.ab-vl.fillslow .lq { transition: height 0.7s cubic-bezier(.3, .8, .4, 1) 0.45s; }
+.ab-vl.fillslow { transition: color 0.2s 0.7s; }
+.ab-note { min-height: 1.3em; margin: 0; font: italic 700 0.86rem/1.3 var(--body); opacity: 0; transition: opacity 0.3s; text-align: center; color: var(--foil); text-wrap: balance; }
+.ab-note.on { opacity: 1; }
+/* The parchment and the bone die */
+.ab-coderow { display: flex; align-items: center; gap: 10px; }
+.ab-code { position: relative; flex: 1; height: 54px; }
+.ab-parch { position: absolute; inset: 4px 0; background: linear-gradient(180deg, color-mix(in srgb, var(--paper) 92%, #fff), var(--paper) 60%, color-mix(in srgb, var(--paper) 80%, var(--foil2)));
+  clip-path: polygon(0 8%, 4% 0, 30% 6%, 58% 0, 86% 5%, 100% 0, 98% 50%, 100% 100%, 70% 94%, 44% 100%, 16% 94%, 0 100%, 2% 50%); }
+.ab-tiles { display: flex; justify-content: center; align-items: center; height: 100%; pointer-events: none; gap: 2px; position: relative; }
+.ab-lt { font: 400 1.75rem/1 var(--serif); color: var(--ink); min-width: 0; flex: 0 1 26px; text-align: center; }
+.ab-lt.slot { width: 18px; flex: none; height: 2px; align-self: center; margin-top: 18px; background: color-mix(in srgb, var(--ink) 50%, transparent); }
+.ab.typing .ab-lt.slot { animation: abCaret 1s steps(2) infinite; }
+@keyframes abCaret { 50% { opacity: 0; } }
+.ab-lt.ink { animation: abInk 0.4s ease-out calc(var(--k) * 110ms) backwards; }
+@keyframes abInk { from { clip-path: inset(0 100% 0 0); transform: translateY(-2px); } to { clip-path: inset(0 0 0 0); } }
+.ab-lt.smudge { animation: abSmudge 0.4s ease-in calc(var(--k) * 40ms) forwards; }
+@keyframes abSmudge { to { opacity: 0; transform: translateX(10px) skewX(-25deg); } }
+.ab-die { width: 54px; height: 54px; border-radius: 10px; padding: 0; border: 0; background: none; display: grid; place-items: center; flex: none; }
+.ab-die svg { display: block; overflow: visible; }
+.ab-die svg { width: 46px; height: 46px; }
+.ab-die .fc { fill: var(--paper); stroke: var(--jet); stroke-width: 1.6; }
+.ab-die .sd { fill: color-mix(in srgb, var(--paper) 60%, var(--card2)); stroke: var(--jet); stroke-width: 1.6; }
+.ab-die .pip { fill: var(--ink); }
+.ab-die svg g { transform-box: fill-box; transform-origin: center; }
+.ab-die.roll svg g { animation: abDie 0.7s cubic-bezier(.3, .7, .3, 1); }
+@keyframes abDie { 0% { transform: none; } 45% { transform: translate(-8px, -14px) rotate(170deg); } 100% { transform: rotate(360deg); } }
+/* The bench: the flask over its burner, and the recipe */
+.ab-bench { position: relative; z-index: 2; display: grid; grid-template-columns: 50% minmax(0, 1fr); gap: 12px; align-items: center; }
+.ab-flask { position: relative; aspect-ratio: 0.82; }
+.ab-flask > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.ab-flask .gl { fill: none; stroke: var(--foil); stroke-width: 2.2; }
+.ab-flask .gl2 { fill: var(--glass); stroke: var(--foil2); stroke-width: 1.5; }
+.ab-flask .ck { fill: color-mix(in srgb, var(--foil2) 60%, var(--card2)); stroke: var(--jet); stroke-width: 1.2; transform-box: fill-box; transform-origin: center; }
+.ab-flask .hl { fill: none; stroke: #fff; stroke-opacity: 0.45; stroke-width: 2.4; stroke-linecap: round; }
+.ab-flask .br { fill: color-mix(in srgb, var(--card2) 70%, var(--foil2)); stroke: var(--jet); stroke-width: 1.2; }
+.ab-flask .fl { fill: var(--brew); transform-box: fill-box; transform-origin: 50% 100%; animation: abFlame 0.8s ease-in-out infinite alternate; }
+.ab-flask .fl2 { fill: color-mix(in srgb, var(--seal) 50%, var(--foil)); transform-box: fill-box; transform-origin: 50% 100%; animation: abFlame 1.1s ease-in-out infinite alternate-reverse; }
+@keyframes abFlame { to { transform: scale(0.85, 1.12); } }
+.ab-globe { position: absolute; left: 14.6%; width: 70.8%; top: 22.4%; aspect-ratio: 1; border-radius: 50%; overflow: hidden; background: radial-gradient(circle at 50% 40%, var(--sky1), var(--sky0) 80%); }
+.ab-globe .boil { position: absolute; inset: 0; pointer-events: none; }
+.ab-globe .boil i { position: absolute; bottom: -10px; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, #fff 70%, transparent); opacity: 0; }
+.ab.casting .ab-globe .boil i { animation: abBoil 0.7s ease-in calc(var(--k) * 90ms) 2; }
+@keyframes abBoil { 0% { opacity: 0; transform: translateY(0); } 20% { opacity: 1; } 100% { opacity: 0; transform: translateY(-110px); } }
+.ab-recipe { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 0.84rem; color: var(--muted); line-height: 1.3; }
+.ab-recipe li { padding-left: 14px; position: relative; }
+.ab-recipe li::before { content: ""; position: absolute; left: 0; top: 0.35em; width: 7px; height: 9px; border-radius: 50% 50% 45% 45% / 60% 60% 40% 40%; background: var(--foil2); }
+.ab-recipe .ab-goal { color: var(--text); font-weight: 900; font-size: 0.96rem; }
+.ab-recipe .ab-best { color: var(--foil); font-weight: 900; }
+.ab-recipe .ic { vertical-align: -0.24em; }
+.ab-recipe .ic-fam { width: 1.35em; height: 1.35em; vertical-align: -0.34em; }
+.ab-stars { position: absolute; left: 50%; top: 4%; width: 0; height: 0; z-index: 3; pointer-events: none; }
+.ab-stars svg { position: absolute; left: -90px; top: -150px; width: 180px; height: 180px; overflow: visible; }
+.ab-stars .ab-spark { fill: color-mix(in srgb, var(--brew) 60%, #fff); }
+.ab-stars.go .ab-spark { animation-duration: 1.1s; }
+/* Cast: the flame flares, the flask boils, the cork flies, stars pour out */
+.ab.casting .ab-flask .fl, .ab.casting .ab-flask .fl2 { animation: abFlare 0.25s ease-in-out infinite alternate; }
+@keyframes abFlare { from { transform: scale(1.5, 1.8); } to { transform: scale(1.3, 2.2); } }
+.ab.casting .ab-flask .ck { animation: abCork 0.7s cubic-bezier(.2, .7, .4, 1) 0.75s forwards; }
+@keyframes abCork { to { transform: translate(26px, -90px) rotate(200deg); opacity: 0; } }
+.ab.casting .ab-flask { animation: abShake 0.08s linear 0.3s 6; }
+@keyframes abShake { 50% { transform: translateX(1.5px); } }
+.ab.casting .ab-globe canvas { animation: abGlow 1.4s ease-in forwards; }
+@keyframes abGlow { to { opacity: 0.3; transform: scale(1.15); } }
+.ab-globe { transition: box-shadow 0.9s ease-in; }
+.ab.casting .ab-globe { box-shadow: inset 0 0 34px 8px color-mix(in srgb, var(--brew) 80%, transparent); }
+.ab-flash { position: fixed; inset: 0; pointer-events: none; z-index: 6; background: radial-gradient(circle at 30% 60%, #fff, var(--brew) 40%, transparent 80%); opacity: 0; }
+.ab.casting .ab-flash { animation: abFlash 0.5s ease-in 1.15s forwards; }
+@keyframes abFlash { to { opacity: 1; } }
+.ab-shelf .ab-pt, .ab-rack .ab-vl { font-family: inherit; }
+.ab-pt { border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.ab-pt:focus-visible, .ab-vl:focus-visible, .ab-die:focus-visible { outline: 3px solid var(--foil); outline-offset: 2px; }
+.ab-vl .ic { width: 1.2em; height: 1.2em; vertical-align: 0; }
+.ab-code-in {
+  position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 8px; z-index: 1;
+  background: transparent; color: transparent; caret-color: transparent; font-size: 16px; text-align: center; letter-spacing: 0.3em; text-transform: uppercase;
+  -webkit-text-fill-color: transparent; cursor: text;
+}
+.ab-code-in::selection { background: transparent; }
+.ab-code-in:focus { outline: none; }
+.ab-code-in:focus-visible { outline: 3px solid var(--foil); outline-offset: 3px; }
+.ab-globe canvas { display: block; width: 100%; height: 100%; }
+.ab-spark { fill: color-mix(in srgb, var(--foil) 45%, #fff); opacity: 0; transform-box: fill-box; transform-origin: center; }
+.ab-stars.go .ab-spark { animation: abSpark 1.1s cubic-bezier(.15, .7, .3, 1) var(--sd, 0ms) both; }
+@keyframes abSpark { 0% { opacity: 0; transform: translate(0, 0) scale(0.4); } 15% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1) rotate(90deg); } }
+#forgeScreen .btn-wide { margin-top: 4px; }
+@media (prefers-reduced-motion: reduce) {
+  .ab-flask .fl, .ab-flask .fl2, .ab-pt[aria-checked=true] .bb, .ab.typing .ab-lt.slot { animation: none; }
+}
+/* ==== end of the Star Forge ==== */
+
+/* The Themes screen: the everyday decks as tarot cards, the festivals on the
+   Wheel of the Year (js/ui.js renderThemes). */
+.themes { display: flex; flex-direction: column; gap: 14px; max-width: 520px; margin: 0 auto; padding-bottom: 12px; }
+.themes .theme-section { margin-top: 10px; }
+.themes .theme-section .ic { width: 1.05em; height: 1.05em; vertical-align: -0.16em; margin-right: 4px; }
+.themes .theme-section-sub { margin-top: -8px; text-wrap: balance; line-height: 1.35; }
+.th-specks { fill: #fff; opacity: 0.75; }
+.th-gl { font-family: var(--body); font-weight: 900; pointer-events: none; }
+.th-fx { opacity: 0; transform-box: fill-box; animation: thFall var(--dur) linear var(--d) infinite; }
+.th-fx-snow { fill: #fff; }
+.th-fx-leaves { fill: var(--fxc, #ffd56b); }
+.th-fx-fireflies { fill: #fff6a8; animation-name: thFly; }
+.th-fx-embers { fill: #ffb35c; animation-name: thRise; }
+@keyframes thFall { 0% { opacity: 0; transform: translate(0, calc(var(--fall) * -0.4)); } 15%, 80% { opacity: 0.9; } 100% { opacity: 0; transform: translate(6px, var(--fall)) rotate(120deg); } }
+@keyframes thFly { 0%, 100% { opacity: 0; transform: translate(0, 0); } 50% { opacity: 1; transform: translate(5px, -6px); } }
+@keyframes thRise { 0% { opacity: 0; transform: translate(0, 0); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(-4px, calc(var(--fall) * -0.8)); } }
+.tc-slot, .wh-hit { border: 0; background: none; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.tc-art * { stroke-linejoin: round; stroke-linecap: round; }
+.tc-art .F { fill: var(--foil); } .tc-art .F2 { fill: var(--foil2); } .tc-art .C { fill: var(--card2); } .tc-art .K { fill: var(--card); } .tc-art .N { fill: none; }
+.tc-art .sf { stroke: var(--foil); } .tc-art .sf2 { stroke: var(--foil2); }
+/* The switch (js/ui.js themeSwitch): the new theme grows over the old. */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+@media (prefers-reduced-motion: reduce) {
+  .th-fx, .wh-ring, .wh-hubspin, .wh-med.open .wh-halo { animation: none; }
+}
+.tc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 14px; align-items: start; }
+.tc-slot { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; min-width: 0; padding: 0; color: var(--text); }
+.tc-slot:focus-visible { outline: none; }
+.tc-slot:focus-visible .tc-card { outline: 3px solid var(--foil); outline-offset: 4px; }
+.tc-card { position: relative; display: block; width: 100%; aspect-ratio: 100 / 160; perspective: 700px; container-type: inline-size; border-radius: 7px; transition: translate 0.3s; margin-bottom: 4px; }
+.tc-inner { position: absolute; inset: 0; transform-style: preserve-3d; border-radius: 7px; box-shadow: 0 5px 0 var(--jet); }
+.tc-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; border-radius: 7px; overflow: hidden; }
+.tc-face > svg { display: block; width: 100%; height: 100%; }
+.tc-plate {
+  position: absolute; left: 10%; right: 10%; top: 76.6%; height: 18.6%; display: grid; place-items: center;
+  font-family: var(--serif); font-weight: 400; color: var(--foil); font-size: 9.6cqw; line-height: 1.02; text-wrap: balance; overflow: hidden;
+}
+/* In use: raised, a foil ring and a ribbon. */
+.tc-slot.using .tc-card { translate: 0 -5px; }
+.tc-slot.using .tc-inner { box-shadow: 0 0 0 2.5px var(--card), 0 0 0 5px var(--foil), 0 9px 0 var(--jet), 0 0 26px color-mix(in srgb, var(--foil) 50%, transparent); }
+.tc-use {
+  position: absolute; left: 50%; top: -9px; translate: -50% 0; z-index: 3; padding: 2px 10px 3px; border-radius: 4px; white-space: nowrap;
+  background: var(--foil); color: var(--jet); font-weight: 900; font-size: 0.72rem; letter-spacing: 0.04em; text-transform: uppercase;
+  box-shadow: 0 2px 0 var(--jet), inset 0 0 0 1.5px var(--jet);
+}
+.tc-use.stamp { animation: tcStamp 0.5s cubic-bezier(.3, 1.6, .5, 1) backwards; }
+@keyframes tcStamp { from { scale: 2.2; opacity: 0; } }
+.tc-cap { font-size: 0.8rem; line-height: 1.3; color: var(--muted); text-wrap: balance; }
+/* Moves: dealt; a spin when picked; a bob when it's already in use. */
+.themes.go .tc-card { animation: tcDeal 0.55s cubic-bezier(.2, .9, .3, 1.15) backwards; animation-delay: calc(var(--i) * 75ms); }
+.themes.go .tc-cap { animation: fade 0.5s backwards; animation-delay: calc(var(--i) * 75ms + 0.4s); }
+@keyframes tcDeal { from { opacity: 0; transform: translate(0, -60px) rotate(-10deg) scale(0.7); } }
+.tc-slot.pick .tc-inner { animation: tcSpin 0.6s cubic-bezier(.5, 0, .4, 1); }
+.tc-slot.pick .tc-card { translate: 0 -10px; }
+@keyframes tcSpin { 50% { transform: rotateY(180deg) scale(1.1); } 100% { transform: rotateY(360deg); } }
+.tc-slot.again .tc-card { animation: tcBob 0.45s ease; }
+@keyframes tcBob { 40% { translate: 0 -12px; } }
+.wh-ring circle { fill: none; stroke: var(--foil); stroke-width: 1.8; stroke-dasharray: 4 3; }
+.wh-ring { transform-box: fill-box; transform-origin: center; animation: whTurn 18s linear infinite; }
+@keyframes whTurn { to { rotate: 360deg; } }
+.wh-box { position: relative; width: min(100%, 360px); margin: 4px auto 0; aspect-ratio: 352 / 372; }
+.wh-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.wh-dial { transform-box: view-box; transform-origin: 170px 170px; }
+.wh-rimband { fill: none; stroke: var(--card2); }
+.wh-line { fill: none; stroke: var(--foil2); stroke-width: 1.2; }
+.wh-tick { stroke: var(--foil2); stroke-width: 1; }
+.wh-months text { fill: var(--muted); font: 900 8.5px var(--body); }
+.wh-track { fill: color-mix(in srgb, var(--card) 70%, transparent); stroke: color-mix(in srgb, var(--rule) 45%, transparent); stroke-width: 5; }
+.wh-arc { fill: none; stroke-width: 5; stroke-linecap: round; stroke: color-mix(in srgb, var(--muted) 45%, var(--card2)); }
+.wh-arc.earned { stroke: var(--foil2); }
+.wh-arc.open { stroke: var(--foil); filter: drop-shadow(0 0 4px var(--foil)); }
+.wh-spoke { stroke: var(--rule); stroke-width: 1.4; }
+.wh-ring0 { fill: none; stroke: var(--rule); stroke-width: 1; stroke-dasharray: 2 4; }
+.wh-lab { fill: var(--muted); font: 900 9.5px var(--body); letter-spacing: 0.02em; }
+.wh-lab.open { fill: var(--foil); }
+.wh-hubdisc { fill: var(--card); stroke: var(--foil); stroke-width: 2.2; }
+.wh-hubspokes { stroke: var(--foil2); stroke-width: 1.6; }
+.wh-hubstars { fill: var(--foil2); }
+.wh-hubspin { transform-box: view-box; transform-origin: 170px 170px; animation: whTurn 60s linear infinite; }
+.wh-boss { fill: var(--foil); stroke: var(--jet); stroke-width: 1.5; }
+.wh-index path { fill: var(--foil); stroke: var(--jet); stroke-width: 1.5; }
+.wh-today { fill: var(--foil); font: 400 13px var(--serif); }
+/* Medallions */
+.wh-med { transform-box: fill-box; transform-origin: center; transition: scale 0.3s; }
+.wh-rim { fill: none; stroke: var(--foil2); stroke-width: 2.2; }
+.wh-med.open .wh-rim, .wh-med.earned .wh-rim { stroke: var(--foil); }
+.wh-glint { fill: #fff; opacity: 0.3; }
+.wh-halo { opacity: 0; }
+.wh-med.open .wh-halo { opacity: 1; animation: whGlow 2.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes whGlow { 50% { opacity: 0.45; scale: 0.92; } }
+.wh-icon { --ic-body: var(--card2); --ic-line: var(--foil); --ic-acc: var(--seal); filter: drop-shadow(0 1px 0 var(--jet)); }
+.wh-icon.dim { --ic-body: color-mix(in srgb, var(--card2) 70%, #000); --ic-line: color-mix(in srgb, var(--foil) 45%, var(--card)); --ic-acc: color-mix(in srgb, var(--muted) 40%, var(--card)); filter: none; opacity: calc(0.55 + var(--warm, 0) * 0.4); }
+/* Smoked glass: its own sky, darkened; the nearer its return, the warmer the light in it. */
+.wh-smoke { fill: color-mix(in srgb, var(--tint) 28%, var(--jet)); stroke: none; }
+.wh-med.waiting .wh-glint { opacity: 0.16; }
+.wh-d { fill: var(--text); font: 400 13px var(--serif); }
+.wh-m { fill: var(--muted); font: 900 7.5px var(--body); text-transform: uppercase; letter-spacing: 0.08em; }
+.wh-kept { fill: var(--foil); stroke: var(--jet); stroke-width: 1; }
+.wh-med.sel .wh-rim { stroke: var(--text); stroke-width: 2.6; }
+.wh-hit { position: absolute; width: 17%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; padding: 0; }
+.wh-hit:focus-visible { outline: 3px solid var(--foil); outline-offset: 2px; }
+.wh-trail { fill: none; stroke: var(--foil); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 0 1; opacity: 0; filter: drop-shadow(0 0 3px var(--foil)); }
+.wh-trail.run { opacity: 1; animation: whTrail 1.2s cubic-bezier(.4, 0, .2, 1) forwards, whTrailOut 0.6s 2.6s forwards; }
+@keyframes whTrail { from { stroke-dasharray: 0 1; } to { stroke-dasharray: 1 0; } }
+@keyframes whTrailOut { to { opacity: 0; } }
+.wh-med.peek .wh-smoke { animation: whWarm 1.4s ease-in-out 0.9s 2; }
+@keyframes whWarm { 50% { fill: color-mix(in srgb, var(--tint) 55%, var(--foil) 20%); } }
+/* The reading, printed in the chosen festival's own deck. */
+.wh-readbox { min-height: 112px; margin-top: -6px; }
+.wh-read { text-align: center; color: var(--text); }
+.wh-read.new { animation: fade 0.45s; }
+.wh-rname { font: 400 1.5rem/1.1 var(--serif); color: var(--foil); text-shadow: 0 2px 0 var(--jet); }
+.wh-use { display: inline-block; vertical-align: 0.25em; padding: 1px 8px 2px; border-radius: 4px; font: 900 0.68rem var(--body); text-transform: uppercase; letter-spacing: 0.05em; background: var(--foil); color: var(--jet); text-shadow: none; }
+.wh-rtag { color: var(--muted); font-size: 0.85rem; margin-top: 2px; }
+.wh-st { margin-top: 8px; font-size: 0.92rem; text-wrap: balance; }
+.wh-st b { color: var(--foil); font-weight: 900; }
+.wh-st2 { margin-top: 2px; font-size: 0.85rem; color: var(--muted); text-wrap: balance; }
+.wh-st2 .ic { vertical-align: -0.24em; }
+/* Moves: the wheel turns to today; lenses and medallions light in turn. */
+.themes.go .wh-dial { animation: whSpin 1.8s cubic-bezier(.2, .7, .2, 1) backwards; }
+@keyframes whSpin { from { rotate: 140deg; } }
+.themes.go .wh-med { animation: whLight 0.5s ease-out backwards; animation-delay: calc(1.1s + var(--i) * 0.08s); }
+@keyframes whLight { from { opacity: 0.2; scale: 0.7; } }
+.themes.go .wh-med.open .wh-halo { animation: whBloom 1s ease-out 1.9s backwards, whGlow 2.6s ease-in-out 2.9s infinite; }
+@keyframes whBloom { from { opacity: 0; scale: 0.3; } 60% { opacity: 1; scale: 1.3; } }
+.themes.go .wh-index { animation: fade 0.6s 1.4s backwards; }
+.themes.go .wh-read { animation: fade 0.5s 2s backwards; }
+.wh-med.pick .wh-halo { opacity: 1; }
+/* ==== end of the Themes screen ==== */
+
 /* Toast */
 .toast {
   position: fixed; left: 50%; bottom: calc(24px + var(--safe-bottom)); transform: translateX(-50%); z-index: 40;
@@ -1643,9 +2181,6 @@ h1, h2, h3, p { margin: 0; }
 /* ---------- Larger screens ---------- */
 @media (min-width: 700px) {
   .screen { padding-top: calc(28px + var(--safe-top)); gap: 20px; }
-  .home-grid { gap: 14px; }
-  .tile { padding: 20px 8px; font-size: 0.95rem; }
-  .tile-icon { font-size: 2.1rem; }
   .sign-picker { grid-template-columns: repeat(6, 1fr); }
   .hud { padding: 12px 14px 8px; }
 }
@@ -2379,8 +2914,6 @@ button.tap-row.zoomable { transition: transform 0.12s, border-color 0.2s, scale 
 .fest-bless-left { margin-top: 4px; font-size: 0.78rem; font-weight: 800; color: var(--foil); }
 .theme-section { grid-column: 1 / -1; font-family: var(--serif); font-weight: 400; color: var(--foil); font-size: 1.3rem; text-align: center; margin-top: 14px; }
 .theme-section-sub { grid-column: 1 / -1; text-align: center; color: var(--muted); font-size: 0.85rem; margin-top: -6px; }
-.theme-card.locked { opacity: 0.55; }
-.theme-card.locked .theme-swatch { filter: grayscale(0.7) brightness(0.8); }
 
 /* ---------- Grimoire ---------- */
 /* A sigil is struck on a disc of its tier's metal, lit like an orb:
@@ -2586,24 +3119,15 @@ button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; tr
 .race-members { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .race-members li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; background: var(--card2); }
 
-/* Not open yet (js/storage.js OPENS): the Star Forge's tile says when. */
-/* Not open yet: red and dashed, with a badge saying when, so it reads as
-   "not for you yet" at a glance rather than as one more dim card. */
-.tile.locked, .race-sky.locked, .theme-card.locked {
+/* Not open yet: red and dashed, so it reads as "not for you yet" at a
+   glance rather than as one more dim card. */
+.race-sky.locked {
   --hue: var(--danger);
   opacity: 1;
   background: color-mix(in srgb, var(--danger) 13%, var(--card));
   border: 2px dashed color-mix(in srgb, var(--danger) 70%, var(--card));
 }
-.tile.locked > span:not(.lock-note), .theme-card.locked .theme-name { color: color-mix(in srgb, var(--text) 70%, var(--danger)); }
-.tile.locked .tile-icon, .theme-card.locked .theme-swatch { filter: grayscale(1) brightness(0.75); }
 .race-sky.locked .race-sky-title { color: color-mix(in srgb, var(--text) 70%, var(--danger)); }
-.lock-note {
-  display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; flex: none;
-  background: color-mix(in srgb, var(--danger) 68%, #000); color: #fff; font-size: 0.74rem; font-weight: 900; line-height: 1.3;
-  --ic-body: #fff; --ic-line: #fff; --ic-acc: #fff; --ic-ink: color-mix(in srgb, var(--danger) 68%, #000);
-}
-.theme-card .lock-note { align-self: center; max-width: 100%; border-radius: 10px; text-align: center; justify-content: center; }
 /* A price not yet within reach: red, saying how much more it needs. */
 .btn.btn-cant, .btn.btn-cant[disabled] {
   opacity: 1; background: color-mix(in srgb, var(--danger) 26%, var(--card)); color: #fff;
@@ -2619,13 +3143,7 @@ button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; tr
 .grimoire-strip { --hue: #a98bff; }
 .race-sky { --hue: #a98bff; }
 .race-together { --hue: #3fd6b8; }
-#mapButton { --hue: #5ec8ff; }
-#forgeButton { --hue: #ff9a4d; }
-#fortuneButton { --hue: #c58cff; }
-#shopButton { --hue: #7ee08a; }
-#themesButton { --hue: #ff8cc6; }
-#settingsButton { --hue: #a3a9bd; }
-.prog-card, .grimoire-strip, .tile, .race-sky {
+.prog-card, .grimoire-strip, .race-sky {
   background: linear-gradient(180deg, color-mix(in srgb, var(--hue, var(--foil)) 15%, var(--card)), var(--card) 75%);
   border-color: color-mix(in srgb, var(--hue, var(--foil)) 50%, var(--card));
 }
@@ -2633,13 +3151,7 @@ button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; tr
 .prog-card .prog-title, .race-sky-title, .gs-main > b, .race-together-title {
   color: color-mix(in srgb, var(--hue, var(--foil)) 78%, #fff);
 }
-.prog-title .ic, .race-sky-title .ic, .tile-icon .ic { --ic-line: color-mix(in srgb, var(--hue, var(--foil)) 80%, #fff); }
-.tile-icon {
-  width: 48px; height: 48px; display: grid; place-items: center; border-radius: 50%;
-  background: color-mix(in srgb, var(--hue, var(--foil)) 22%, var(--card));
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--hue, var(--foil)) 60%, transparent);
-}
-.shop-next { grid-column: 1 / -1; margin: 4px 0 0; text-align: center; color: var(--muted); font-size: 0.85rem; }
+.prog-title .ic, .race-sky-title .ic { --ic-line: color-mix(in srgb, var(--hue, var(--foil)) 80%, #fff); }
 
 /* Lessons (js/lessons.js): a little looping picture of the game at work. */
 .lesson-demo {
@@ -2679,7 +3191,6 @@ button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; tr
    above the other where they don't. */
 .lesson-modal .button-row .btn { white-space: nowrap; padding-left: 16px; padding-right: 16px; }
 .reward-chip.lesson-gift { margin-top: 14px; color: var(--foil); box-shadow: inset 0 0 0 2px var(--foil2); animation-delay: 0.45s; }
-.power.bump { animation: bump 0.5s; }
 
 .howto { display: flex; flex-direction: column; gap: 18px; text-align: left; }
 .howto-group h4 { font-family: var(--display); font-weight: 400; color: var(--foil); font-size: 1.25rem; margin-bottom: 8px; }
