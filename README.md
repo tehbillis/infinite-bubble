@@ -278,7 +278,7 @@ A bot playing like a typical player (`js/solver.js`) plays each new level six ti
 
 People turned out to need far fewer casts than the bot: in the first tuning data (to December 11, 2026), 98% of first attempts were won, with half the casts or more left over. So on campaign levels the bot's casts are scaled down to what people used: not at all in the first constellation, then down to half by level 60 (`castScale` in `Levels.campaign`). Star thresholds expect the casts people use, too. Star Forge levels aren't scaled yet.
 
-Calibration for the first 500 campaign levels is pre-computed in `js/calibration.js`, so phones don't need to run it. Later levels and Star Forge levels are calibrated when they're generated.
+Calibration for the first 1,500 campaign levels is pre-computed in `js/calibration.js`, so phones don't need to run it (`node tools/sim.js bake 1500 --jobs 7` remakes it in about four minutes on eight cores). Later levels and Star Forge levels are calibrated when they're generated.
 
 ```sh
 node tools/sim.js 1 100 3      # weaker and stronger bots play levels 1-100; shows win rates and stars
