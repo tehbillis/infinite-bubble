@@ -153,7 +153,7 @@ h1, h2, h3, p { margin: 0; }
 /* ---------- Cards, buttons, inputs ---------- */
 /* Every card: black stock, one dim foil rule, a hard shadow. */
 .panel, .festival-banner, .prog-card, .grimoire-strip, .tile, .shop-item, .theme-card,
-.sigil-card, .player-pick, .side-panel, .race-card, .race-sky, .race-group {
+.sigil-card, .player-pick, .side-panel, .race-sky, .race-group {
   background: var(--card);
   border: 2px solid var(--rule);
   border-radius: var(--radius);
@@ -1420,6 +1420,212 @@ h1, h2, h3, p { margin: 0; }
 @media (prefers-reduced-motion: reduce) { .lca *, .lca { animation: none !important; } }
 /* ==== end of the level card ==== */
 
+/* ---------- The Star Race, drawn: Pennant and Moons (js/ui.js) ---------- */
+/* The paint kit: every drawing is <svg class="rk">, coloured by the theme.
+   .f foil, .lq lacquer (the seal colour in card stock), .j black, .ln a foil
+   line, .lt starlight, .hl a white glint, .sh a cast shadow, .k a fine black cut. */
+.race, .race-card, .rp-rw {
+  --gold: var(--foil);
+  --silver: color-mix(in srgb, var(--text) 62%, var(--muted));
+  --bronze: color-mix(in srgb, var(--foil) 52%, #9a4416);
+  --light: color-mix(in srgb, var(--foil) 26%, #fff);
+}
+.rk { overflow: visible; display: block; }
+.rk * { transform-box: view-box; }
+.rk .f { fill: var(--foil); stroke: var(--jet); stroke-width: 0.6; stroke-linejoin: round; }
+.rk .lq { fill: color-mix(in srgb, var(--seal) 34%, var(--card2)); stroke: var(--jet); stroke-width: 0.8; stroke-linejoin: round; }
+.rk .j { fill: var(--jet); }
+.rk .ln { fill: none; stroke: var(--foil); stroke-width: 0.8; stroke-linecap: round; stroke-linejoin: round; }
+.rk .lt { fill: var(--light); }
+.rk .hl { fill: none; stroke: #fff; stroke-opacity: 0.45; stroke-width: 0.9; stroke-linecap: round; }
+.rk .sh { fill: #000; opacity: 0.35; }
+.rk .k { fill: none; stroke: var(--jet); stroke-width: 0.6; stroke-linecap: round; }
+.mt1 { --metal: var(--gold); } .mt2 { --metal: var(--silver); } .mt3 { --metal: var(--bronze); }
+.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Home: the pennant, hung from a gilded rod, the days left on a swinging tag. */
+.race-card.rp-pen { position: relative; display: block; width: 100%; height: 128px; padding: 0; background: none; border: 0; box-shadow: none; text-align: left; color: var(--text); }
+.rp-rod { position: absolute; left: 2px; right: 2px; top: 6px; height: 9px; border-radius: 5px; z-index: 2;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--foil) 45%, #fff), var(--foil) 45%, var(--foil2)); box-shadow: 0 0 0 1px var(--jet), 0 3px 0 color-mix(in srgb, var(--jet) 60%, transparent); }
+.rp-finial { position: absolute; top: -5px; width: 19px; height: 19px; }
+.rp-finial.l { left: -6px; } .rp-finial.r { right: -6px; }
+.rp-flag { position: absolute; left: 12px; right: 12px; top: 12px; bottom: 14px; transform-origin: 50% 0; }
+.rp-cloth { position: absolute; inset: 0; display: grid; grid-template-columns: 50px minmax(0, 1fr); align-items: center; gap: 10px;
+  padding: 8px 74px 26px 14px; transform-origin: 50% 0; animation: rpSway 6s ease-in-out infinite; isolation: isolate; }
+.rp-cloth-art { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
+.rp-cloth-art .sh { fill: var(--jet); }
+.rp-cloth-art .rp-rule { fill: none; stroke: var(--foil); stroke-width: 1.2; }
+.rp-cloth-art .rp-glow { fill: none; stroke: var(--seal); stroke-width: 3; opacity: 0; }
+.rp-pen.ready .rp-glow { animation: rpGlow 1.6s ease-in-out infinite alternate; }
+.rp-tassel { position: absolute; bottom: -14px; width: 11px; height: 20px; }
+.rp-tassel.l { left: -5px; } .rp-tassel.r { right: -5px; }
+.rp-badge { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 50% 35%, var(--card2), var(--jet));
+  border: 2px solid var(--foil); box-shadow: inset 0 0 0 2px var(--jet), inset 0 0 0 3px var(--foil2); }
+.rp-badge .ic { width: 28px; height: 28px; }
+.rp-badge.chest { background: none; border: 0; box-shadow: none; }
+.rp-badge .astral-chest { width: 56px; margin-top: -14px; }
+.rp-words { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.rp-title { font: 400 1.2rem/1.1 var(--serif); color: var(--foil); text-shadow: 0 2px 0 var(--jet); }
+.rp-line { font-size: 0.86rem; line-height: 1.25; font-weight: 800; color: var(--text); text-wrap: pretty; }
+.rp-string { position: absolute; right: 36px; top: 12px; width: 2px; height: 22px; background: var(--foil2); z-index: 3; transform-origin: 50% 0; animation: rpSwing 3.4s ease-in-out infinite; }
+.rp-tag { position: absolute; top: 20px; left: 50%; width: 58px; padding: 9px 2px 6px; transform: translateX(-50%) rotate(4deg); display: flex; flex-direction: column; align-items: center; line-height: 1;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--foil) 70%, #fff), var(--foil) 40%, var(--foil2)); color: var(--jet);
+  clip-path: polygon(22% 0, 78% 0, 100% 16%, 100% 100%, 0 100%, 0 16%); box-shadow: inset 0 0 0 1.5px var(--jet); }
+.rp-tag::before { content: ""; position: absolute; top: 4px; left: 50%; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--jet); }
+.rp-tag b { font: 900 1.45rem/1 var(--body); margin-top: 4px; }
+.rp-tag small { font-size: 0.64rem; font-weight: 900; }
+.rp-tag.join { padding: 14px 2px 12px; }
+.rp-tag.join b { font: 400 1.15rem/1 var(--display); }
+@keyframes rpSway { 0%, 100% { transform: skewX(0); } 50% { transform: skewX(-1.4deg); } }
+@keyframes rpSwing { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(4deg); } }
+@keyframes rpGlow { from { opacity: 0.15; } to { opacity: 0.95; } }
+
+/* The race screen */
+.race .race-ends { display: flex; justify-content: center; gap: 6px; align-items: baseline; padding: 2px 0;
+  background: linear-gradient(var(--foil2), var(--foil2)) no-repeat left 0 center / calc(50% - 104px) 1px, linear-gradient(var(--foil2), var(--foil2)) no-repeat right 0 center / calc(50% - 104px) 1px; }
+.race .race-ends b { color: var(--foil); }
+.race-sky.rp-sky { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 14px; align-items: center; }
+.rp-sky .race-sky-main { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
+.rp-sky .race-sky-best b { color: var(--text); }
+.rp-sky .btn { margin-top: 6px; }
+.rp-arch { position: relative; display: block; padding: 5px 5px 0; border-radius: 60px 60px 4px 4px / 46px 46px 4px 4px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--foil) 55%, #fff), var(--foil) 35%, var(--foil2)); box-shadow: 0 0 0 1.5px var(--jet), 0 4px 0 var(--jet); }
+.rp-glass { position: relative; display: block; overflow: hidden; height: 104px; border-radius: 55px 55px 0 0 / 42px 42px 0 0; box-shadow: inset 0 0 0 1.5px var(--jet); background: var(--sky0); }
+.rp-glass .sky-pic { position: absolute; left: -4px; right: -4px; width: calc(100% + 8px); top: 0; }
+.rp-arch::after { content: ""; position: absolute; left: -3px; right: -3px; bottom: -6px; height: 7px; border-radius: 2px; background: var(--foil); box-shadow: 0 0 0 1.5px var(--jet); }
+.rp-key { position: absolute; left: 50%; top: -7px; width: 20px; height: 16px; margin-left: -10px; }
+.rp-shoot { position: absolute; left: 10%; top: 18%; width: 40px; height: 1.5px; border-radius: 2px; background: linear-gradient(90deg, transparent, #fff); transform: rotate(18deg); opacity: 0; animation: rpShoot 5s ease-in 1.5s infinite; }
+@keyframes rpShoot { 0% { opacity: 0; translate: 0 0; } 4% { opacity: 1; } 12% { opacity: 0; translate: 70px 22px; } 100% { opacity: 0; translate: 70px 22px; } }
+.sky-pic { display: block; width: 100%; height: auto; }
+.sky-pic .o { stroke: color-mix(in srgb, var(--jet) 70%, transparent); stroke-width: 1.2; }
+.sky-pic .gl { fill: #fff; opacity: 0.55; }
+.sky-pic .st { fill: var(--card2); stroke: var(--foil2); stroke-width: 1.4; }
+.sky-pic .gd { fill: none; stroke: var(--foil); stroke-width: 3.4; }
+.sky-pic .vl { fill: var(--jet); opacity: 0.45; }
+
+/* The switches: who (pennants on a rod), and which board (one pill). */
+.rc-switch { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.rc-scope, .rc-by { display: flex; justify-content: center; }
+.rc-opt { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; font-weight: 800; white-space: nowrap; border: 0; font-family: inherit; cursor: pointer; }
+.rc-opt .ic { width: 1.15em; height: 1.15em; }
+.rc-scope { position: relative; gap: 22px; padding-top: 8px; }
+.rc-scope::before { content: ""; position: absolute; left: -14px; right: -14px; top: 0; height: 6px; border-radius: 3px; background: linear-gradient(180deg, color-mix(in srgb, var(--foil) 45%, #fff), var(--foil2)); box-shadow: 0 0 0 1px var(--jet); }
+.rc-scope .rc-opt { min-width: 118px; padding: 9px 12px 20px; font-size: 0.95rem; color: var(--foil); background: color-mix(in srgb, var(--seal) 20%, var(--card2));
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%); transform-origin: 50% 0; }
+.rc-scope .rc-opt[aria-checked="true"] { background: linear-gradient(180deg, color-mix(in srgb, var(--foil) 70%, #fff), var(--foil) 50%, var(--foil2)); color: var(--jet); padding-bottom: 26px; }
+.rc-scope .rc-opt[aria-checked="true"] .ic { --ic-body: var(--jet); --ic-line: var(--jet); --ic-acc: var(--seal); }
+.rc-by { gap: 0; flex-wrap: nowrap; width: 100%; border-radius: 999px; border: 1.5px solid var(--rule); background: var(--card); overflow: hidden; }
+.rc-by .rc-opt { flex: 1 1 0; gap: 5px; padding: 6px 4px; color: var(--muted); font-size: 0.84rem; background: none; }
+.rc-by .rc-opt + .rc-opt { border-left: 1px solid var(--rule); }
+.rc-by .rc-opt[aria-checked="true"] { color: var(--foil); background: color-mix(in srgb, var(--foil) 16%, var(--card)); box-shadow: inset 0 0 0 1.5px var(--foil); border-radius: 999px; }
+
+/* The moons: the top three, first in the middle. */
+.rp-board { display: flex; flex-direction: column; gap: 8px; }
+.rp-podium { list-style: none; margin: 0; padding: 14px 0 4px; display: grid; grid-template-columns: 1fr 1.15fr 1fr; align-items: end; gap: 4px; position: relative; }
+.rp-podium::before { content: ""; position: absolute; left: 4%; right: 4%; top: 60px; bottom: 54px; border-top: 1.5px dashed var(--rule); border-radius: 50% 50% 0 0 / 100% 100% 0 0; }
+.rp-podium:has(> li:only-child) { grid-template-columns: 1fr; }
+.rp-podium:has(> li:only-child)::before { display: none; }
+.rp-place { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; position: relative; }
+.rp-place.p1 { padding-bottom: 18px; } .rp-place.p2 { padding-bottom: 6px; }
+.rp-moon { position: relative; display: block; width: 58px; }
+.rp-place.p1 .rp-moon { width: 76px; } .rp-place.p3 .rp-moon { width: 54px; }
+.rp-moon svg { width: 100%; height: auto; }
+.rp-moon .cr { fill: color-mix(in srgb, var(--metal) 72%, var(--jet)); opacity: 0.55; }
+.rp-moon .crl { fill: none; stroke: color-mix(in srgb, var(--metal) 40%, #fff); stroke-width: 0.8; opacity: 0.7; }
+.rp-moon .halo { fill: none; stroke: var(--seal); stroke-width: 2.4; opacity: 0; }
+.rp-place.you .halo { opacity: 1; animation: rpHalo 1.8s ease-in-out infinite alternate; }
+@keyframes rpHalo { from { stroke-width: 1.6; opacity: 0.6; } to { stroke-width: 3; opacity: 1; } }
+.rp-glyph { --sg-o: color-mix(in srgb, var(--metal) 30%, var(--jet)); --sg-u: color-mix(in srgb, var(--metal) 50%, #fff); --sg-w: 2; --sg-uw: 3.2; }
+.rp-rank { position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%); font: 400 0.82rem/1 var(--display); color: var(--jet); background: var(--metal); padding: 2px 7px 3px; border-radius: 3px; box-shadow: 0 0 0 1.5px var(--jet); }
+.rp-crown { position: absolute; left: 50%; top: -15px; transform: translateX(-50%); z-index: 1; }
+.rp-crown .ic { width: 22px; height: 22px; }
+.rp-who { display: flex; align-items: center; justify-content: center; gap: 4px; max-width: 100%; margin-top: 8px; font-weight: 900; font-size: 0.92rem; }
+.rp-val { font-weight: 900; color: var(--metal); font-variant-numeric: tabular-nums; font-size: 0.9rem; white-space: nowrap; }
+.race.go .rp-place { animation: rpRise 0.7s cubic-bezier(.2, .9, .3, 1.3) backwards; }
+.race.go .rp-place.p3 { animation-delay: 0.1s; } .race.go .rp-place.p2 { animation-delay: 0.3s; } .race.go .rp-place.p1 { animation-delay: 0.5s; }
+@keyframes rpRise { from { opacity: 0; transform: translateY(46px) scale(0.6); } }
+.rp-board .race-row { background-image: linear-gradient(90deg, transparent, color-mix(in srgb, var(--foil) 8%, transparent)); }
+.rp-board .race-row.lit { background: color-mix(in srgb, var(--seal) 22%, var(--card2)); border-color: var(--seal); box-shadow: 0 0 14px color-mix(in srgb, var(--seal) 45%, transparent); }
+.rp-gap { text-align: center; color: var(--muted); line-height: 0.6; letter-spacing: 0.3em; font-weight: 900; }
+.rp-mine { display: flex; flex-direction: column; gap: 4px; }
+.rp-mine-label { font-size: 0.75rem; color: var(--muted); font-weight: 800; margin-left: 4px; }
+
+/* Together: a constellation of five stars whose line fills with light. */
+.race .race-together { gap: 4px; padding: 12px 12px 10px; background: radial-gradient(ellipse at 50% 70%, color-mix(in srgb, var(--sky1) 70%, transparent), transparent 70%), var(--jet); box-shadow: inset 0 0 0 1px var(--rule); }
+.race .race-together-title { color: var(--text); }
+.race-together-title .tg-freed { color: var(--foil); }
+.tg-next { font-size: 0.82rem; color: var(--text); text-align: center; }
+.race-together .race-together-count { font-size: 0.76rem; text-align: center; }
+.rp-strip { position: relative; aspect-ratio: 300 / 118; margin: 2px 0 4px; }
+.rp-strip > span:first-child { position: absolute; inset: 0; }
+.rp-strip > span:first-child svg { width: 100%; height: 100%; }
+.rp-path { fill: none; stroke: var(--rule); stroke-width: 1.4; stroke-dasharray: 2 3; }
+.rp-lit { fill: none; stroke: var(--light); stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: var(--lit) 1; }
+.rp-litg { stroke: var(--foil); stroke-width: 7; opacity: 0.25; }
+.rp-start { fill: var(--light); }
+.rp-st .rp-gl { fill: var(--foil); opacity: 0; }
+.rp-st .rp-sp { fill: var(--card2); stroke: var(--foil2); stroke-width: 1; }
+.rp-st.on .rp-sp { fill: var(--light); stroke: var(--foil); }
+.rp-st.on .rp-gl { opacity: 0.22; }
+.rp-st.grand .rp-sp { stroke-width: 1.4; stroke: var(--foil); }
+.race.go .rp-lit { animation: rpLit 1.4s cubic-bezier(.3, .6, .4, 1) 0.2s backwards; }
+.race.go .rp-st.on { animation: rpFlare 0.6s ease-out calc(var(--dl) + 0.2s) backwards; }
+@keyframes rpLit { from { stroke-dasharray: var(--lit0) 1; } }
+@keyframes rpFlare { 0% { transform: scale(1); } 40% { transform: scale(1.7); } 100% { transform: scale(1); } }
+.rp-at { position: absolute; width: 0; height: 0; }
+.rp-lb { position: absolute; left: 0; transform: translateX(-50%); white-space: nowrap; font-size: 0.7rem; font-weight: 900; color: var(--muted); display: inline-flex; align-items: center; gap: 1px; }
+.rp-lb.up { bottom: 11px; color: var(--text); }
+.rp-lb.up .ic { width: 1.25em; height: 1.25em; }
+.rp-lb.up.grand { bottom: 12px; } .rp-lb.up.grand .ic { width: 22px; height: 22px; }
+.rp-lb.dn { top: 10px; }
+.rp-at.on .rp-lb.dn { color: var(--foil); }
+.rp-at:last-child .rp-lb { transform: translateX(-80%); }
+.rp-mini { position: absolute; left: 0; top: 0; transform: translate(-50%, -95%); line-height: 0; }
+.rp-mini .astral-chest { width: 40px; }
+.rp-mini:not(.on) .astral-chest { opacity: 0.85; }
+
+/* Everyone */
+.rp-totals { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; text-align: center; font-size: 0.84rem; color: var(--muted); padding: 8px 6px;
+  border-top: 1px solid var(--foil2); border-bottom: 1px solid var(--foil2); }
+.rp-totals b { color: var(--foil); font-weight: 900; margin-right: 3px; }
+.rp-totals .ic { width: 1.1em; height: 1.1em; margin-right: 3px; }
+.race .race-everyone { padding: 14px; background: var(--card); border: 2px solid var(--rule); border-radius: var(--radius); box-shadow: var(--lift); }
+
+/* Joining: a comet laps a starry track. */
+.rp-jpic { position: relative; margin: -4px -6px 0; }
+.rp-jpic svg { width: 100%; height: auto; }
+.rp-field { fill: color-mix(in srgb, var(--sky1) 50%, transparent); stroke: var(--rule); stroke-width: 0.8; }
+.rp-inner { fill: color-mix(in srgb, var(--jet) 60%, transparent); stroke: var(--foil2); stroke-width: 0.6; stroke-dasharray: 2 3; }
+.rp-head { fill: var(--light); stroke: var(--foil); stroke-width: 1.2; }
+.rp-tail { fill: var(--foil); opacity: 0.75; }
+.rp-jtitle { position: absolute; left: 0; right: 0; top: 54%; transform: translateY(-50%); text-align: center; font: 400 1.5rem/1 var(--serif); color: var(--foil); text-shadow: 0 2px 0 var(--jet); }
+.rp-jtitle .ic { width: 1em; height: 1em; }
+.rp-jlede { text-align: center; }
+.race-join .race-join-list { list-style: none; padding: 0; gap: 8px; }
+.race-join-list li { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 10px; align-items: center; font-size: 0.95rem; line-height: 1.3; }
+.race-join-list .medal { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 50% 32%, var(--card2), var(--card) 85%); border: 1.5px solid var(--foil); box-shadow: inset 0 0 0 2px var(--card), inset 0 0 0 3px var(--foil2), 0 2px 0 var(--jet); }
+.race-join-list .medal .ic { width: 22px; height: 22px; }
+.race-join .race-join-go { width: 100%; }
+/* "Join with a code" on one line at 360px: two even buttons, a little less padding. */
+.race .race-group-new { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.race .race-group-new .btn { padding: 12px 8px; font-size: 0.98rem; white-space: nowrap; }
+
+/* The Together reward window: the light runs on from the last step paid, and the new stars flare. */
+.rp-rw .modal-body > div { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.rp-rw .rw-line { max-width: 30ch; }
+.rp-rw-strip { width: 100%; }
+.rp-rw .rp-strip { margin-bottom: 0; }
+.rp-rw .chest-burst { animation: none; line-height: 0; }
+.rp-rw-strip.playing .rp-lit { animation: rpLit 1.1s cubic-bezier(.3, .6, .4, 1) 0.35s backwards; }
+.rp-rw-strip.playing .rp-st.fresh { animation: rpFlare 0.7s ease-out calc(0.35s + var(--dl) * 0.6) backwards; }
+.rp-pop .reward-chip { animation: starPop 0.5s cubic-bezier(.2, .9, .3, 1.6) backwards; }
+.rp-pop .reward-chip:nth-child(2) { animation-delay: 0.1s; } .rp-pop .reward-chip:nth-child(3) { animation-delay: 0.2s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .rp-cloth, .rp-string, .rp-shoot, .rp-pen.ready .rp-glow, .rp-place.you .halo { animation: none; }
+}
+/* ==== end of the Star Race ==== */
+
 /* Toast */
 .toast {
   position: fixed; left: 50%; bottom: calc(24px + var(--safe-bottom)); transform: translateX(-50%); z-index: 40;
@@ -2327,14 +2533,6 @@ button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; tr
 .sigil-dots span.on { background: var(--foil); opacity: 1; transform: scale(1.35); }
 
 /* ---------- The Star Race (js/race.js): shown only while its server answers ---------- */
-.race-card { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; text-align: left; color: var(--text); }
-.race-card.ready { border-color: var(--seal); box-shadow: inset 0 0 0 2px var(--seal), var(--lift); }
-.race-card-icon { font-size: 1.7rem; flex: none; }
-.race-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.race-card-title { font-family: var(--serif); color: var(--foil); font-size: 1.1rem; }
-.race-card-line { font-size: 0.88rem; color: var(--muted); font-weight: 800; }
-.race-card-go { font-size: 1.6rem; line-height: 1; color: var(--foil); flex: none; }
-.race-card .btn { flex: none; pointer-events: none; }
 
 .race { display: flex; flex-direction: column; gap: 12px; padding-bottom: 24px; }
 .race-ends { text-align: center; color: var(--muted); font-size: 0.9rem; }
@@ -2344,8 +2542,6 @@ button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; tr
 .race-sky-line { font-size: 0.85rem; }
 .race-sky-best { font-size: 0.8rem; color: var(--muted); }
 .race-sky .btn { flex: none; }
-.race-tabs, .race-by { justify-content: center; }
-.race-by .chip { font-size: 0.85rem; padding: 7px 11px; }
 
 .race-groups, .race-everyone { display: flex; flex-direction: column; gap: 12px; }
 .race-group { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
@@ -2367,27 +2563,9 @@ button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; tr
 .race-value { font-weight: 900; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .race-together { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 6px; }
-.race-together.ready { box-shadow: inset 0 0 0 2px var(--seal); }
 .race-together-title { font-size: 0.88rem; font-weight: 900; display: flex; justify-content: space-between; gap: 8px; }
 .tg-freed { color: var(--foil); white-space: nowrap; }
-.tg-bar { position: relative; overflow: visible; }
-.tg-bar .quest-fill { border-radius: 1px; }
-.tg-tick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--card); }
-.tg-steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin-top: 2px; }
-.tg-step {
-  display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 2px; border-radius: 6px;
-  background: var(--card); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--muted) 30%, transparent);
-}
-.tg-what { font-weight: 900; font-size: 0.85rem; line-height: 1.3; white-space: nowrap; }
-.tg-at { font-size: 0.68rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-.tg-step.locked .tg-what { opacity: 0.55; }
-.tg-step.claimed { box-shadow: inset 0 0 0 1.5px var(--foil2); }
-.tg-step.claimed .tg-what { color: var(--foil); }
-.tg-step.ready { box-shadow: inset 0 0 0 2px var(--seal); animation: freshTier 1.6s ease-in-out infinite; }
-.tg-step.grand:not(.ready) { box-shadow: inset 0 0 0 1.5px var(--foil); }
-.tg-step.grand.locked .tg-what { opacity: 0.8; }
 .race-together-count { font-size: 0.8rem; color: var(--muted); }
-.race-together .btn { align-self: center; }
 .race-sums { font-size: 0.82rem; color: var(--muted); text-align: center; }
 .race-crowns { font-size: 0.82rem; color: var(--foil); text-align: center; }
 .race-you-line { text-align: center; font-weight: 900; color: var(--foil); }
@@ -2395,7 +2573,7 @@ button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; tr
 
 .race-join { display: flex; flex-direction: column; gap: 10px; text-align: left; }
 .race-join .panel-title { margin-bottom: 0; }
-.race-join-list { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; }
+.race-join-list { margin: 0; display: flex; flex-direction: column; }
 .race-join-who { display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 900; font-size: 1.1rem; }
 .race-join-who .avatar { --size: 40px; }
 .race-invite-name { font-family: var(--serif); color: var(--foil); font-size: 1.5rem; }
@@ -2438,7 +2616,6 @@ button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; tr
    into the theme's card stock and its title, so they tell apart at a glance. */
 .prog-card.streak { --hue: #ff8a3d; }
 .prog-card.chest { --hue: #ffc14d; }
-.race-card { --hue: #3fd6b8; }
 .grimoire-strip { --hue: #a98bff; }
 .race-sky { --hue: #a98bff; }
 .race-together { --hue: #3fd6b8; }
@@ -2448,15 +2625,15 @@ button.tap-row { width: 100%; font: inherit; color: inherit; cursor: pointer; tr
 #shopButton { --hue: #7ee08a; }
 #themesButton { --hue: #ff8cc6; }
 #settingsButton { --hue: #a3a9bd; }
-.prog-card, .race-card, .grimoire-strip, .tile, .race-sky {
+.prog-card, .grimoire-strip, .tile, .race-sky {
   background: linear-gradient(180deg, color-mix(in srgb, var(--hue, var(--foil)) 15%, var(--card)), var(--card) 75%);
   border-color: color-mix(in srgb, var(--hue, var(--foil)) 50%, var(--card));
 }
 .race-together { background: color-mix(in srgb, var(--hue) 12%, var(--card2)); }
-.prog-card .prog-title, .race-card-title, .race-sky-title, .gs-main > b, .race-together-title {
+.prog-card .prog-title, .race-sky-title, .gs-main > b, .race-together-title {
   color: color-mix(in srgb, var(--hue, var(--foil)) 78%, #fff);
 }
-.prog-title .ic, .race-card-icon .ic, .race-sky-title .ic, .tile-icon .ic { --ic-line: color-mix(in srgb, var(--hue, var(--foil)) 80%, #fff); }
+.prog-title .ic, .race-sky-title .ic, .tile-icon .ic { --ic-line: color-mix(in srgb, var(--hue, var(--foil)) 80%, #fff); }
 .tile-icon {
   width: 48px; height: 48px; display: grid; place-items: center; border-radius: 50%;
   background: color-mix(in srgb, var(--hue, var(--foil)) 22%, var(--card));

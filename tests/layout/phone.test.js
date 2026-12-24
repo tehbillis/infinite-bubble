@@ -114,7 +114,7 @@ async function playThrough(size) {
     await page.evaluate(() => openMap());
     await toScreen(page, 'mapScreen');
     await page.click('.node.current', { force: true });
-    await page.click('#modalActions .btn-primary');
+    await page.click('#modal .lca-go'); // Play, on the level's card
     await toScreen(page, 'gameScreen');
     await readLesson(page, 'level started from the Star Map');
     await assertOnScreen(page, 'level started from the Star Map');
@@ -162,7 +162,7 @@ test('a new powerup: its own window first, the level waits, and the gift flies t
 
     await readLesson(page, 'the Moon Bomb');
     await page.waitForFunction(() => document.getElementById('power-bomb')?.classList.contains('bump'));
-    await page.click('.intro-ok');
+    await page.click('.lca-go');
     await page.waitForFunction(() => App.game.phase === 'aim');
     assert.deepEqual(errors, [], 'script errors on the page');
   } finally {
@@ -224,7 +224,7 @@ test('a new player plays the tutorial first: five skies, each with its lessons a
     await page.click('#modalActions .btn-primary');
     await page.waitForFunction(() => App.current.mode === 'campaign', null, { timeout: 8000 });
     await page.waitForSelector('#introCard', { state: 'visible' });
-    const after = await page.evaluate(() => ({ n: App.current.n, practice: App.player.practice, livesKept: App.player.lives === CONFIG.MAX_LIVES, wins: App.player.stats.wins, tokens: Object.values(App.player.festivals).reduce((sum, f) => sum + f.tokens, 0), lesson: !document.getElementById('modal').hidden, targets: !!document.querySelector('#introCard .intro-stars') }));
+    const after = await page.evaluate(() => ({ n: App.current.n, practice: App.player.practice, livesKept: App.player.lives === CONFIG.MAX_LIVES, wins: App.player.stats.wins, tokens: Object.values(App.player.festivals).reduce((sum, f) => sum + f.tokens, 0), lesson: !document.getElementById('modal').hidden, targets: !!document.querySelector('#introCard .lca-seals') }));
     assert.deepEqual(after, { n: 1, practice: 5, livesKept: true, wins: 0, tokens: 0, lesson: false, targets: true }, 'level 1 next, with its card (star targets on it) and nothing else, and the tutorial kept nothing');
     assert.deepEqual(errors, [], 'script errors on the page');
   } finally {
@@ -691,7 +691,7 @@ test('the win screen: a sigil row opens the sigils to swipe through, a Moon Task
     await page.click('#modal .moon-row');
     assert.match(await page.textContent('#modalTitle'), /Moon Tasks/);
     const dust = await page.evaluate(() => App.player.stardust);
-    await page.click('#modalBody .quest.complete .btn-primary');
+    await page.click('#modalBody .mc-claim');
     assert.ok(await page.evaluate(d => App.player.stardust > d, dust), 'claiming pays its stardust');
     assert.match(await page.textContent('#modalTitle'), /Moon Tasks/, 'the window stays up after a claim');
     await page.click('#modalActions .btn-primary');

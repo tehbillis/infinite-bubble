@@ -3728,29 +3728,62 @@ async function refreshRace(p, force = false) {
   try { await Promise.all([Race.groups(p), Race.board(p)]); } catch { /* the boards keep their last copy */ }
 }
 
+// ---------- The Star Race, drawn: Pennant and Moons ----------
+// On home the race is a pennant hung from a gilded rod, the days left on a
+// swinging tag. On the race screen the Weekly Sky shows this week's level in
+// an arched window, the top three stand as gold, silver and bronze moons, and
+// Together is a constellation of five stars whose line fills with light, the
+// Astral Chest drawn small on its fourth. On the join page a comet laps a
+// starry track. Drawings are <svg class="rk">, coloured by the theme (css).
+
+// The pennant's parts.
+const RP_TASSEL = side => `<svg class="rk rp-tassel ${side}" viewBox="0 0 12 22" aria-hidden="true"><path class="ln" d="M6 0V5"/><circle class="f" cx="6" cy="6" r="2.6"/><path class="f" d="M3.4 8.4H8.6L10 20.5H2Z"/><path class="k" d="M4.6 10.5L4 19.5M6 10.5V19.8M7.4 10.5L8 19.5"/></svg>`;
+const RP_FINIAL = side => `<svg class="rk rp-finial ${side}" viewBox="0 0 18 18" aria-hidden="true"><circle class="f" cx="9" cy="9" r="5.4"/><path class="lt" style="opacity:.8" d="M6.6 6.8a3 3 0 0 1 2.4-1.5"/><path class="f" d="${Art.s4(9, 9, 8.8, 1.3)}"/><circle class="f" cx="9" cy="9" r="3.6"/></svg>`;
+const RP_CLOTH = '<svg class="rk rp-cloth-art" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">'
+  + '<defs><linearGradient id="rpFold@" x1="0" x2="1"><stop offset="0" stop-color="#000" stop-opacity=".25"/><stop offset=".18" stop-color="#000" stop-opacity="0"/><stop offset=".36" stop-color="#000" stop-opacity=".16"/><stop offset=".55" stop-color="#fff" stop-opacity=".05"/><stop offset=".74" stop-color="#000" stop-opacity=".14"/><stop offset="1" stop-color="#000" stop-opacity=".3"/></linearGradient></defs>'
+  + '<path class="sh" style="opacity:.6" transform="translate(0 4)" d="M0 0H100V100L50 82L0 100Z"/><path class="lq" vector-effect="non-scaling-stroke" d="M0 0H100V100L50 82L0 100Z"/>'
+  + '<path fill="url(#rpFold@)" d="M0 0H100V100L50 82L0 100Z"/>'
+  + '<path class="rp-rule" vector-effect="non-scaling-stroke" d="M3 8H97V89L50 73L3 89Z"/>'
+  + '<path class="rp-glow" vector-effect="non-scaling-stroke" d="M0 0H100V100L50 82L0 100Z"/></svg>';
+
+// The pennant: kind 'race' (days left on the tag), 'ready' (a Together
+// reward waiting: the chest on it, glowing), 'join' or 'moving'.
+function racePennant(card, kind, title, line) {
+  const n = Race.daysLeft();
+  const tag = kind === 'join' ? el('span', { class: 'rp-tag join' }, el('b', { text: 'Join' }))
+    : kind === 'moving' ? el('span', { class: 'rp-tag' }, el('b', { text: '…' }))
+    : el('span', { class: 'rp-tag' }, n === 0 ? [el('b', { text: 'Last' }), el('small', { text: 'day' })] : [el('b', { text: String(n + 1) }), el('small', { text: 'days left' })]);
+  const badge = kind === 'ready' ? el('span', { class: 'rp-badge chest' }, AstralChest.node('ready'))
+    : el('span', { class: 'rp-badge', html: Icons.svg('flag') });
+  card.className = `race-card rp-pen ${kind}`;
+  card.setAttribute('aria-label', `${title}, ${kind === 'join' ? 'join' : Race.endsText()}. ${line}`);
+  card.replaceChildren(
+    el('span', { class: 'rp-rod', 'aria-hidden': 'true', html: RP_FINIAL('l') + RP_FINIAL('r') }),
+    el('span', { class: 'rp-flag', 'aria-hidden': 'true' }, el('span', { class: 'rp-cloth', html: Art.uniq(RP_CLOTH) + RP_TASSEL('l') + RP_TASSEL('r') }, [
+      badge,
+      el('span', { class: 'rp-words' }, [el('span', { class: 'rp-title', text: title }), el('span', { class: 'rp-line', plain: line })]),
+    ])),
+    el('span', { class: 'rp-string', 'aria-hidden': 'true' }, tag),
+  );
+}
+
 // The home screen's card: who's ahead, or an invitation to join.
 function renderRaceCard() {
   const card = $('raceCard');
   const p = App.player;
   if (!p || !Race.available()) { card.hidden = true; return; }
   card.hidden = false;
-  const title = text => el('span', { class: 'race-card-title', text });
   if (!Race.joined(p)) {
     const moving = Race.moving(p);
     if (moving) raceMove(p);
     const line = moving ? 'Bringing your race place across…' : p.race?.moved ? 'Your race place moved to another device.' : 'Race your friends, and everyone, each week.';
-    card.replaceChildren(
-      el('span', { class: 'race-card-icon', 'aria-hidden': 'true', text: '🏁' }),
-      el('span', { class: 'race-card-main' }, [title('Star Race'), el('span', { class: 'race-card-line', text: line })]),
-      moving ? el('span', { class: 'race-card-go', 'aria-hidden': 'true', text: '›' }) : el('span', { class: 'btn btn-small btn-primary', text: 'Join' }),
-    );
+    racePennant(card, moving ? 'moving' : 'join', 'Star Race', line);
     return;
   }
   const r = Race.ensure(p);
   const groups = Race.cached(p, 'groups') || [];
   const board = Race.cached(p, 'board');
   const chest = Race.chestReady(p, groups);
-  card.classList.toggle('ready', chest);
   let line = `★ ${r.stars} this week`;
   const g = groups.find(x => x.members.length > 1);
   const s = g && Race.standing(g);
@@ -3759,12 +3792,8 @@ function renderRaceCard() {
       ? (s.next && s.next.stars === s.me.stars ? `Tied for 1st in ${g.name}` : `You lead ${g.name} · ★ ${s.me.stars}`)
       : `${ordinal(s.place)} in ${g.name} · ${s.gap} ★ behind ${s.ahead.name}`;
   } else if (board && board.stars.you.rank) line += ` · #${board.stars.you.rank} of everyone`;
-  if (chest) line = 'Together: a reward is waiting for you!';
-  card.replaceChildren(
-    el('span', { class: 'race-card-icon', 'aria-hidden': 'true', text: '🏁' }),
-    el('span', { class: 'race-card-main' }, [title(`Star Race · ${Race.endsText()}`), el('span', { class: 'race-card-line', plain: line })]),
-    el('span', { class: 'race-card-go', 'aria-hidden': 'true', text: '›' }),
-  );
+  if (chest) line = 'A Together reward is waiting!';
+  racePennant(card, chest ? 'ready' : 'race', 'Star Race', line);
   if (!Race.fresh(p, 'groups')) refreshRace(p).then(() => { if (App.screen === 'homeScreen' && App.player === p) renderRaceCard(); });
 }
 
@@ -3772,6 +3801,7 @@ function openRace() {
   if (!Race.available()) return;
   Sound.click();
   showScreen('raceScreen');
+  App.race.enter = true;
   renderRace();
   refreshRace(App.player, true).then(() => { if (App.screen === 'raceScreen') renderRace(); });
 }
@@ -3801,6 +3831,9 @@ function renderRace() {
   const week = Race.ensure(p).week;
   $('raceWeek').textContent = `Week ${Race.weekNumber(week)}`;
   const box = $('race');
+  // The entrance (the moons rise, the line lights) plays when the screen opens.
+  box.classList.toggle('go', !!App.race.enter && !U.reducedMotion());
+  App.race.enter = false;
   if (Race.moving(p)) {
     raceMove(p);
     box.replaceChildren(el('div', { class: 'panel race-join' }, [
@@ -3810,39 +3843,94 @@ function renderRace() {
     return;
   }
   if (!Race.joined(p)) { box.replaceChildren(raceJoinPanel(p)); return; }
-  const choice = (label, on, pick) => el('button', {
-    type: 'button', role: 'radio', class: 'chip', 'aria-checked': String(on),
+  const choice = (cls, label, on, pick) => el('button', {
+    type: 'button', role: 'radio', class: `rc-opt ${cls}`, 'aria-checked': String(on),
     onclick: () => { Sound.click(); pick(); renderRace(); },
   }, label);
+  const n = Race.daysLeft();
   box.replaceChildren(
-    el('p', { class: 'race-ends', text: `This week’s race ${Race.endsText()}.` }),
+    el('p', { class: 'race-ends' }, [el('span', { text: 'This week’s race' }), ' ', el('b', { text: n === 0 ? 'ends tonight' : n === 1 ? 'ends tomorrow' : `${n + 1} days left` })]),
     raceSkyPanel(p, week),
-    el('div', { class: 'chip-row race-tabs', role: 'radiogroup', 'aria-label': 'Who' }, [
-      choice('👥 My groups', App.race.tab === 'groups', () => { App.race.tab = 'groups'; }),
-      choice('🌌 Everyone', App.race.tab === 'everyone', () => { App.race.tab = 'everyone'; }),
+    el('div', { class: 'rc-switch' }, [
+      el('div', { class: 'rc-scope', role: 'radiogroup', 'aria-label': 'Who' }, [
+        choice('', '👥 My groups', App.race.tab === 'groups', () => { App.race.tab = 'groups'; }),
+        choice('', '🌌 Everyone', App.race.tab === 'everyone', () => { App.race.tab = 'everyone'; }),
+      ]),
+      el('div', { class: 'rc-by', role: 'radiogroup', 'aria-label': 'Board' },
+        Object.entries(RACE_BOARDS).map(([id, label]) => choice('', label, App.race.by === id, () => { App.race.by = id; }))),
     ]),
-    el('div', { class: 'chip-row race-by', role: 'radiogroup', 'aria-label': 'Board' },
-      Object.entries(RACE_BOARDS).map(([id, label]) => choice(label, App.race.by === id, () => { App.race.by = id; }))),
     App.race.tab === 'groups' ? raceGroups(p) : raceEveryone(p),
     el('button', { type: 'button', class: 'btn btn-small btn-ghost race-leave', onclick: () => leaveRaceModal(p) }, 'Leave the Star Race'),
   );
+  // A Together reward waiting opens by itself: no Claim button.
+  const groups = Race.cached(p, 'groups') || [];
+  const best = Race.togetherPending(p, groups).length ? Race.togetherBest(groups) : null;
+  if (best && !App.race.claiming && !modalOpen()) {
+    App.race.claiming = true;
+    setTimeout(() => {
+      App.race.claiming = false;
+      if (App.screen === 'raceScreen' && App.player === p && !modalOpen()) claimTogether(p, best.g);
+    }, 500);
+  }
 }
 
+// The Weekly Sky: this week's level in an arched window, and its button.
 function raceSkyPanel(p, week) {
   const opts = Race.skyOpts(week);
   const best = Race.ensure(p).sky;
-  return el('div', { class: 'race-sky' }, [
+  const glass = el('span', { class: 'rp-glass' });
+  const draw = lvl => { glass.innerHTML = raceSkyPic(lvl, getTheme(p.theme)) + '<i class="rp-shoot"></i>'; };
+  const c = App.race.skyPic;
+  if (c && c.week === week) draw(c.level);
+  else {
+    const params = Levels.forge(opts);
+    const quick = Levels.generate(params, { calibrate: false });
+    App.race.skyPic = { week, level: quick };
+    draw(quick);
+    if (quick.estimated) Calibration.later(params, lvl => { App.race.skyPic = { week, level: lvl }; if (glass.isConnected) draw(lvl); });
+  }
+  return el('div', { class: 'race-sky rp-sky' }, [
+    el('span', { class: 'rp-arch', 'aria-hidden': 'true' }, [glass, el('span', { html: `<svg class="rk rp-key" viewBox="0 0 20 16"><path class="f" d="M3 1H17L14.6 15H5.4Z"/><path class="j" d="${Art.s4(10, 7.6, 4.4, 1)}"/></svg>` })]),
     el('div', { class: 'race-sky-main' }, [
       el('p', { class: 'race-sky-title', text: '🌌 The Weekly Sky' }),
       el('p', { class: 'race-sky-line', text: `${DIFFICULTIES[opts.difficulty].label} · ${opts.code} · the same level for everyone` }),
-      el('p', { class: 'race-sky-best', text: best ? `Your best this week: ${U.fmtNum(best)}` : 'Best score by Sunday wins.' }),
+      el('p', { class: 'race-sky-best' }, best ? ['Your best this week: ', el('b', { text: U.fmtNum(best) })] : 'Best score by Sunday wins.'),
+      el('button', { type: 'button', class: 'btn btn-primary btn-small', onclick: () => { Sound.click(); startForge(opts); } }, 'Play ▶'),
     ]),
-    el('button', { type: 'button', class: 'btn btn-primary btn-small', onclick: () => { Sound.click(); startForge(opts); } }, 'Play ▶'),
   ]);
 }
 
-function raceRow(e, by) {
-  return el('li', { class: `race-row${e.you ? ' you' : ''}` }, [
+// A level's sky, small, as SVG: eight rows of orbs in the theme's colours
+// (the bottom eight of a tall sky, where it starts).
+function raceSkyPic(lvl, theme) {
+  const { r2, s4, s5 } = Art;
+  const b = lvl.board, rows = b.rows.length, R = GRID.R;
+  const start = lvl.layout === 'reveal' ? Math.max(0, rows - 8) : 0;
+  let orbs = '', marks = '';
+  for (const [r, c, o] of b.cells()) {
+    if (r < start || r >= start + 8) continue;
+    const x = r2(b.x(r, c)), y = r2(R + (r - start) * GRID.RH);
+    if (o.kind === 'stone') {
+      orbs += `<path class="st" d="M${x - 13} ${y + 16}L${x - 14} ${y - 4}L${x - 9} ${y - 15}H${x + 9}L${x + 14} ${y - 4}L${x + 13} ${y + 16}Z"/>`;
+      marks += `<path class="lt" style="fill:var(--foil2)" d="${s4(x, y + 1, 7, 1.6)}"/>`;
+      continue;
+    }
+    if (o.kind === 'spirit') {
+      orbs += `<circle class="o" cx="${x}" cy="${y}" r="18.6" style="fill:${theme.spirit.fill}"/>`;
+      marks += `<svg x="${x - 15}" y="${y - 15}" width="30" height="30" viewBox="0 0 24 24">${Familiars.svg(theme.spirit.icon)}</svg>`;
+      continue;
+    }
+    const fill = o.kind === 'star' ? '#ffe9a8' : o.kind === 'mirror' ? '#d6e2f5' : o.kind === 'shade' ? '#4a1d8f' : o.kind === 'cauldron' ? '#2a2633'
+      : theme.orbs[o.color]?.fill || '#888';
+    orbs += `<circle class="o" cx="${x}" cy="${y}" r="18.6" style="fill:${fill}"/><ellipse class="gl" cx="${x - 6}" cy="${y - 7}" rx="5.5" ry="3.4"/>`;
+    if (o.kind === 'star') marks += `<circle class="gd" cx="${x}" cy="${y}" r="15.4"/><path style="fill:var(--foil);stroke:var(--jet);stroke-width:1" d="${s5(x, y + 0.6, 8.4, 3.6)}"/>`;
+    if (o.veil) marks += `<circle class="vl" cx="${x}" cy="${y}" r="18.6"/>`;
+  }
+  return Art.uniq(`<svg class="sky-pic" viewBox="0 0 ${GRID.W} 284" aria-hidden="true"><defs>${Art.sky('rpSky', 0, 284)}</defs><rect width="${GRID.W}" height="284" fill="url(#rpSky@)"/>${orbs}${marks}</svg>`);
+}
+
+function raceRow(e, by, cls = '') {
+  return el('li', { class: `race-row${e.you ? ' you' : ''}${cls ? ` ${cls}` : ''}` }, [
     el('span', { class: 'race-rank', text: String(e.rank) }),
     avatarEl(e.sign, 'race-avatar'),
     el('span', { class: 'race-name' }, [
@@ -3851,6 +3939,37 @@ function raceRow(e, by) {
       e.you ? el('span', { class: 'race-you', text: 'you' }) : null,
     ]),
     el('span', { class: 'race-value', text: raceValue(e.value, by) }),
+  ]);
+}
+
+// The top three as gold, silver and bronze moons, first in the middle; the
+// rest in rows below, and your own place, lit, when you aren't among them.
+const RP_ROMAN = ['', 'I', 'II', 'III'];
+function racePodium(rows, by, you = null) {
+  const moon = e => {
+    const craters = [[22, 24, 5.4], [41, 21, 3.4], [44, 40, 6.2], [20, 44, 3.6], [32, 52, 2.6]]
+      .map(([x, y, r]) => `<circle class="cr" cx="${x}" cy="${y}" r="${r}"/><path class="crl" d="M${Art.r2(x - r * 0.7)} ${Art.r2(y + r * 0.7)}A${r} ${r} 0 0 0 ${Art.r2(x + r * 0.7)} ${Art.r2(y + r * 0.7)}"/>`).join('');
+    const art = Art.uniq('<svg class="rk" viewBox="0 0 64 64" aria-hidden="true"><defs><radialGradient id="rpm@" cx=".36" cy=".32" r=".75"><stop offset="0" style="stop-color:color-mix(in srgb, var(--metal) 38%, #fff)"/><stop offset=".55" style="stop-color:var(--metal)"/><stop offset="1" style="stop-color:color-mix(in srgb, var(--metal) 45%, var(--jet))"/></radialGradient></defs>'
+      + '<circle class="halo" cx="32" cy="32" r="31.5"/>'
+      + `<circle cx="32" cy="32" r="27" fill="url(#rpm@)" style="stroke:var(--jet);stroke-width:1.2"/>${craters}`
+      + '<path class="hl" style="stroke-width:1.6;stroke-opacity:.6" d="M14 26A19 19 0 0 1 26 13.6"/>'
+      + `<g transform="translate(19 19) scale(1.0833)" class="sg rp-glyph">${Art.glyph(e.sign).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</g></svg>`);
+    return el('li', { class: `rp-place p${e.rank} mt${e.rank}${e.you ? ' you' : ''}` }, [
+      el('span', { class: 'rp-moon' }, [
+        e.crown ? el('span', { class: 'rp-crown', title: e.crown, html: Icons.svg('crown') }) : null,
+        el('span', { html: art }),
+        el('span', { class: 'rp-rank', text: RP_ROMAN[e.rank] }),
+      ]),
+      el('span', { class: 'rp-who' }, [el('span', { class: 'cut', plain: e.name }), e.you ? el('span', { class: 'race-you', text: 'you' }) : null]),
+      el('span', { class: 'rp-val', text: raceValue(e.value, by) }),
+    ]);
+  };
+  const top = rows.slice(0, 3), rest = rows.slice(3);
+  return el('div', { class: 'rp-board' }, [
+    el('ol', { class: 'rp-podium', 'aria-label': 'Top three' }, [top[1], top[0], top[2]].filter(Boolean).map(moon)),
+    rest.length ? el('ol', { class: 'race-board', start: '4' }, rest.map(e => raceRow(e, by))) : null,
+    you ? el('p', { class: 'rp-gap', 'aria-hidden': 'true', text: '· · ·' }) : null,
+    you ? el('div', { class: 'rp-mine' }, [el('p', { class: 'rp-mine-label', text: 'Your place' }), el('ol', { class: 'race-board' }, raceRow(you, by, 'lit'))]) : null,
   ]);
 }
 
@@ -3871,7 +3990,7 @@ function raceGroupCard(p, g) {
   const by = App.race.by;
   const crowns = Race.crowns(g.members);
   const crownOf = m => [crowns.stars === m ? 'Most stars last week' : null, crowns.sky === m ? 'Best Weekly Sky last week' : null].filter(Boolean).join(' · ');
-  const rows = Race.ranked(g.members, by).map((m, i) => raceRow({ rank: i + 1, name: m.name, sign: m.sign, value: m[by], you: m.you, crown: crownOf(m) }, by));
+  const rows = Race.ranked(g.members, by).map((m, i) => ({ rank: i + 1, name: m.name, sign: m.sign, value: m[by], you: m.you, crown: crownOf(m) }));
   const sum = k => g.members.reduce((s, m) => s + m[k], 0);
   const last = [
     crowns.stars ? `${crowns.stars.name}, most stars (${crowns.stars.lastStars})` : null,
@@ -3882,7 +4001,7 @@ function raceGroupCard(p, g) {
       el('h3', { class: 'race-group-name', plain: g.name }),
       el('span', { class: 'race-group-meta', text: `${plural(g.members.length, 'racer', 'racers')}${g.owner ? ' · yours' : ''}` }),
     ]),
-    el('ol', { class: 'race-board' }, rows),
+    racePodium(rows, by),
     raceTogether(p, g),
     el('p', { class: 'race-sums', text: `This week together: ★ ${U.fmtNum(sum('stars'))} · ${plural(sum('wins'), 'win', 'wins')}` }),
     last.length ? el('p', { class: 'race-crowns', text: `👑 Last week: ${last.join(' · ')}` }) : null,
@@ -3895,38 +4014,85 @@ function raceGroupCard(p, g) {
   ]);
 }
 
+// Measuring a drawn line, for the stars along it.
+let rpMeter = null;
+function racePathAt(d) {
+  if (!rpMeter) {
+    rpMeter = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    rpMeter.setAttribute('style', 'position:absolute;width:0;height:0;overflow:hidden');
+    rpMeter.setAttribute('aria-hidden', 'true');
+    rpMeter.innerHTML = '<path/>';
+    document.body.append(rpMeter);
+  }
+  rpMeter.firstChild.setAttribute('d', d);
+  return rpMeter.firstChild;
+}
+// A smooth line through points, and how far along it each point is (0-1).
+function raceCourse(pts) {
+  const r2 = Art.r2;
+  let d = `M${pts[0][0]} ${pts[0][1]}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    d += `C${r2(p1[0] + (p2[0] - p0[0]) / 6)} ${r2(p1[1] + (p2[1] - p0[1]) / 6)} ${r2(p2[0] - (p3[0] - p1[0]) / 6)} ${r2(p2[1] - (p3[1] - p1[1]) / 6)} ${p2[0]} ${p2[1]}`;
+  }
+  const segs = d.split('C');
+  const L = pts.map((_, i) => (i ? racePathAt(segs.slice(0, i + 1).join('C')).getTotalLength() : 0));
+  const total = L[L.length - 1] || 1;
+  return { d, at: L.map(x => x / total) };
+}
+// How much of the line is lit for n freed: the steps sit at points 1-5, the start at 0.
+function raceLitAt(t, at, n) {
+  const marks = [0, ...t.steps.map(s => s.at)];
+  let i = 0;
+  while (i < marks.length - 2 && n >= marks[i + 1]) i++;
+  const k = U.clamp((n - marks[i]) / (marks[i + 1] - marks[i]), 0, 1);
+  return at[i] + (at[i + 1] - at[i]) * k;
+}
+
+// The Together ladder as a constellation: five stars along a line from the
+// start, each at its share of the grand goal; the line lit as far as the
+// group has freed. mini: the chest step drawn as the Astral Chest (on the
+// race screen); fresh: steps just paid (they flare in the reward window);
+// from: lit this far before (the light runs on from there).
+function togetherStrip(t, { mini = true, fresh = [], from = null } = {}) {
+  const W = 300, H = 118, r2 = Art.r2, s5 = Art.s5;
+  const pts = [[10, 98], ...t.steps.map((s, i) => [r2(14 + Math.min(1, s.at / t.goal) * 270), [92, 70, 84, 56, 40][i]])];
+  const { d, at } = raceCourse(pts);
+  const lit = t.done ? 1 : raceLitAt(t, at, t.freed);
+  const lit0 = from == null ? 0 : raceLitAt(t, at, from);
+  const reached = t.steps.map(s => s.at <= t.freed);
+  const stars = t.steps.map((s, i) => {
+    if (s.chest && !s.grand && mini) return '';
+    const [x, y] = pts[i + 1], r = s.grand ? 8.5 : 6;
+    return `<g class="rp-st${reached[i] ? ' on' : ''}${s.grand ? ' grand' : ''}${fresh.includes(i) ? ' fresh' : ''}" style="transform-origin:${x}px ${y}px;--dl:${r2(at[i + 1] * 1.4)}s">`
+      + `<circle class="rp-gl" cx="${x}" cy="${y}" r="${r * 2.2}"/><path class="rp-sp" d="${s5(x, y, r, r * 0.45)}"/></g>`;
+  }).join('');
+  const labels = t.steps.map((s, i) => {
+    const [x, y] = pts[i + 1];
+    const up = s.grand ? el('span', { class: 'rp-lb up grand', html: Icons.svg('crown') })
+      : s.chest ? (mini ? null : el('span', { class: 'rp-lb up', html: Icons.svg('chest') }))
+      : el('span', { class: 'rp-lb up', html: Icons.svg(s.powerups ? 'potion' : 'dust') }, `${s.powerups ? '+' : ''}${s.stardust}`);
+    const chest = s.chest && !s.grand && mini ? el('span', { class: `rp-mini${reached[i] ? ' on' : ''}` }, AstralChest.node(reached[i] ? 'open' : '')) : null;
+    return el('span', { class: `rp-at${reached[i] ? ' on' : ''}`, style: { left: `${r2((x / W) * 100)}%`, top: `${r2((y / H) * 100)}%` } }, [chest, up, el('span', { class: 'rp-lb dn', text: U.fmtNum(s.at) })]);
+  });
+  return el('div', { class: 'rp-strip', style: { '--lit': r2(lit), '--lit0': r2(lit0) } }, [
+    el('span', { html: `<svg class="rk" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path class="rp-path" d="${d}"/><path class="rp-lit rp-litg" pathLength="1" d="${d}"/><path class="rp-lit" pathLength="1" d="${d}"/><circle class="rp-start" cx="10" cy="98" r="2.4"/>${stars}</svg>` }),
+    ...labels,
+  ]);
+}
+
 // The Together race: the group's familiars on a ladder of rewards up to a
-// grand goal, and a step at a time past it. Rewards are claimed once a week,
-// from whichever of your groups has gone furthest.
+// grand goal, and a step at a time past it. Rewards are paid once a week,
+// from whichever of your groups has gone furthest (renderRace opens them).
 function raceTogether(p, g) {
   const t = Race.together(g);
-  const best = Race.togetherBest(Race.cached(p, 'groups') || [g]);
-  const pending = best && best.g === g ? Race.togetherPending(p) : [];
-  const claimed = Race.togetherClaimed(p);
-  const chip = (step, k) => {
-    const state = k < t.reached ? (k < claimed ? 'claimed' : 'ready') : 'locked';
-    const what = step.grand ? '👑' : step.chest ? Icons.mark('chest') : step.powerups ? '🧪' : `${step.stardust}✨`;
-    return el('span', { class: `tg-step ${state}${step.grand ? ' grand' : ''}`, title: togetherText(step) }, [
-      el('span', { class: 'tg-what', text: state === 'claimed' ? `✓` : what }),
-      el('span', { class: 'tg-at', text: U.fmtNum(step.at) }),
-    ]);
-  };
-  // Up to the grand goal the bar is the whole ladder; past it, the next step.
-  const prev = t.reached ? Race.togetherStep(t.goal, t.reached - 1).at : 0;
-  const fill = t.done ? (t.freed - prev) / (t.next.at - prev) : t.freed / t.goal;
-  const bar = el('div', { class: 'quest-bar tg-bar' }, [
-    el('div', { class: 'quest-fill', style: { width: `${Math.min(1, fill) * 100}%` } }),
-    ...(t.done ? [] : t.steps.slice(0, -1).map(st => el('span', { class: 'tg-tick', style: { left: `${(st.at / t.goal) * 100}%` } }))),
-  ]);
   const nextLine = t.done
     ? `Grand goal reached! Next: ${togetherText(t.next)} at ${U.fmtNum(t.next.at)}`
     : `Next: ${togetherText(t.next)} at ${U.fmtNum(t.next.at)}`;
-  return el('div', { class: `race-together${pending.length ? ' ready' : ''}${t.done ? ' done' : ''}` }, [
-    el('p', { class: 'race-together-title' }, [el('span', { text: '🐾 Together this week' }), el('span', { class: 'tg-freed', text: `${U.fmtNum(t.freed)} freed` })]),
-    bar,
-    t.done ? null : el('div', { class: 'tg-steps' }, t.steps.map(chip)),
-    el('p', { class: 'race-together-count', text: nextLine }),
-    pending.length ? el('button', { type: 'button', class: 'btn btn-small btn-primary', onclick: () => claimTogether(p, g) }, pending.length === 1 ? '🎁 Claim your reward' : `🎁 Claim ${pending.length} rewards`) : null,
+  return el('div', { class: `race-together${t.done ? ' done' : ''}` }, [
+    el('p', { class: 'race-together-title' }, [el('span', { text: '🐾 Together this week' }), el('b', { class: 'tg-freed', text: `${U.fmtNum(t.freed)} freed` })]),
+    togetherStrip(t),
+    el('p', { class: 'tg-next', text: nextLine }),
     el('p', { class: 'race-together-count', text: t.done
       ? `Each step past the goal pays ${RACE.TOGETHER_ENCORE.stardust} ✨, and each is a little longer than the last.`
       : `The grand goal grows with the group: ${U.fmtNum(t.goal)} familiars for ${Math.max(2, g.members.length)} of you.` }),
@@ -3958,31 +4124,41 @@ function togetherReward(steps) {
   return r;
 }
 
-// The Together rewards, claimed: paid at once and shown in a window. When
-// they hold an Astral Chest, it opens there by itself and the rewards rise
-// out of it.
+// The Together rewards, paid at once (renderRace opens them: no Claim) and
+// shown in a window: the constellation's light runs on from the last step
+// paid and the new stars flare; when the steps hold an Astral Chest it opens
+// there by itself and the rewards rise out of it.
 function claimTogether(p, g) {
+  const before = Race.togetherClaimed(p);
   const steps = Race.claimTogether(p);
   if (!steps.length) return;
   const reward = togetherReward(steps);
   const grand = steps.some(s => s.grand);
   grant(p, reward, 'together_chest');
   updateResources();
-  const art = steps.some(s => s.chest) ? AstralChest.node('ready') : null;
+  const t = Race.together(g);
+  const still = U.reducedMotion();
+  const fresh = steps.map((_, i) => before + i).filter(k => k < t.steps.length);
+  const from = before ? Race.togetherStep(t.goal, before - 1).at : 0;
+  const strip = el('div', { class: `rp-rw-strip${still ? '' : ' playing'}` }, togetherStrip(t, { mini: false, fresh, from }));
+  const art = steps.some(s => s.chest) ? AstralChest.node(still ? 'open' : 'ready') : null;
   const loot = rewardChips(reward);
-  if (art) loot.classList.add('loot-wait'); else chestSound(grand);
-  const freed = U.fmtNum(Race.together(g).freed);
+  if (!still) loot.classList.add('loot-wait');
+  const freed = U.fmtNum(t.freed);
   openModal({
-    title: grand ? '👑 The grand reward!' : '🎁 Together rewards!',
+    title: grand ? '👑 The grand reward!' : 'Together rewards!',
+    cls: 'rp-rw',
     body: el('div', {}, [
-      art ? el('div', { class: 'chest-burst' }, art) : el('p', { class: 'chest-burst', 'aria-hidden': 'true', text: grand ? '👑' : '🎁' }),
-      el('p', { plain: grand ? `${g.name} freed ${freed} familiars between you and reached the grand goal. For everyone in it:` : `${g.name} has freed ${freed} familiars between you this week. Your share:` }),
+      fresh.length ? strip : null,
+      art ? el('div', { class: 'chest-burst' }, art) : null,
+      el('p', { class: 'rw-line', plain: grand ? `${g.name} freed ${freed} familiars between you and reached the grand goal. For everyone in it:` : `${g.name} has freed ${freed} familiars between you this week. Your share:` }),
       loot,
     ]),
     actions: [{ label: 'Wonderful ✦', primary: true }],
   });
-  // Once the window is up: the chest opens.
-  if (art) setTimeout(() => AstralChest.open(art, { onLid: () => chestSound(grand) }).then(() => lootRise(art, loot)), 400);
+  if (still) chestSound(grand);
+  else if (art) setTimeout(() => { if (art.isConnected) AstralChest.open(art, { onLid: () => chestSound(grand) }).then(() => lootRise(art, loot)); }, fresh.length ? 1500 : 400);
+  else setTimeout(() => { chestSound(grand); loot.classList.remove('loot-wait'); loot.classList.add('rp-pop'); }, fresh.length ? 1300 : 300);
   if (App.screen === 'raceScreen') renderRace();
 }
 
@@ -3993,18 +4169,20 @@ function raceEveryone(p) {
   const board = b[by];
   const t = b.totals;
   const r = Race.ensure(p);
-  const stat = (value, label) => el('div', { class: 'stat' }, [el('b', { text: value }), el('span', { text: label })]);
+  const inTop = board.top.some(e => e.you);
+  const mine = r.global !== false && board.you.rank && !inTop
+    ? { rank: board.you.rank, name: Race.cleanName(p.name), sign: p.sign, value: board.you.value, you: true } : null;
   const you = r.global === false ? 'You race in your groups only.'
-    : board.you.rank ? `You’re #${board.you.rank} · ${raceValue(board.you.value, by)}`
+    : board.you.rank ? null
     : by === 'stars' ? 'Win new stars this week to get on the board.' : by === 'sky' ? 'Play the Weekly Sky to get on the board.' : '';
   return el('div', { class: 'race-everyone' }, [
-    el('div', { class: 'stat-grid' }, [
-      stat(U.fmtNum(t.racers), 'racing this week'),
-      stat(`★ ${U.fmtNum(t.stars)}`, 'stars won'),
-      stat(`🐾 ${U.fmtNum(t.freed)}`, 'familiars freed'),
+    el('p', { class: 'rp-totals' }, [
+      el('span', {}, [el('b', { text: U.fmtNum(t.racers) }), ' racing this week']),
+      el('span', {}, [el('b', { text: `★ ${U.fmtNum(t.stars)}` }), ' stars won']),
+      el('span', { html: Icons.svg('paw') }, [el('b', { text: U.fmtNum(t.freed) }), ' familiars freed']),
     ]),
     you ? el('p', { class: 'race-you-line', text: you }) : null,
-    board.top.length ? el('ol', { class: 'race-board' }, board.top.map(e => raceRow(e, by)))
+    board.top.length ? racePodium(board.top, by, mine)
     : el('p', { class: 'panel-hint center', text: 'Nobody on this board yet this week.' }),
     el('label', { class: 'toggle race-global' }, [
       el('span', { text: 'Show me on the global board' }),
@@ -4017,6 +4195,24 @@ function raceEveryone(p) {
         },
       }),
     ]),
+  ]);
+}
+
+// The join page's picture: a comet lapping a starry track (still with reduced motion).
+function raceJoinPic() {
+  const { s4 } = Art;
+  const track = 'M30 96A120 36 0 1 0 270 96A120 36 0 1 0 30 96Z';
+  const path = racePathAt(track), L = path.getTotalLength();
+  const dots = Array.from({ length: 40 }, (_, i) => { const q = path.getPointAtLength((i / 40) * L); return `<path class="${i % 4 ? 'lt' : 'f'}" style="${i % 4 ? 'opacity:.6' : ''}" d="${s4(Art.r2(q.x), Art.r2(q.y), i % 4 ? 1.3 : 2.4)}"/>`; }).join('');
+  const still = U.reducedMotion();
+  const comet = '<g class="rp-comet"><path class="rp-tail" d="M-40 0L-4 -3.4A3.6 3.6 0 0 1 -4 3.4Z"/><circle class="rp-head" cx="0" cy="0" r="5.2"/><circle cx="-1.4" cy="-1.6" r="1.6" fill="#fff" opacity=".8"/>'
+    + (still ? '' : `<animateMotion dur="5.5s" repeatCount="indefinite" rotate="auto" path="${track}"/>`) + '</g>';
+  const sky = Array.from({ length: 14 }, (_, i) => { const x = 12 + ((i * 97) % 276), y = 40 + ((i * 53) % 22); return `<path class="lt" style="opacity:.5" d="${s4(x, y, i % 3 ? 1.2 : 2)}"/>`; }).join('');
+  return el('div', { class: 'rp-jpic' }, [
+    el('span', { html: `<svg class="rk" viewBox="0 34 300 116" aria-hidden="true">${sky}<ellipse class="rp-field" cx="150" cy="96" rx="134" ry="44"/><ellipse class="rp-inner" cx="150" cy="96" rx="104" ry="24"/>${dots}`
+      + '<g><path class="ln" style="stroke-width:1.4" d="M268 114V70"/><path class="lq" d="M268 71H290L284 77.5L290 84H268Z"/><path class="lt" d="M276.4 74.6l.7 1.6 1.6.7-1.6.7-.7 1.6-.7-1.6-1.6-.7 1.6-.7z"/></g>'
+      + `<g ${still ? 'transform="translate(150 132) rotate(180)"' : ''}>${comet}</g></svg>` }),
+    el('p', { class: 'rp-jtitle', text: '🏁 The Star Race' }),
   ]);
 }
 
@@ -4041,17 +4237,18 @@ function raceJoinPanel(p) {
       } catch (e) {
         toast(raceError(e));
       }
-      if (App.screen === 'raceScreen') renderRace();
+      if (App.screen === 'raceScreen') { App.race.enter = true; renderRace(); }
       go.disabled = false;
     },
   }, pending ? `Join the race and ${pending.name}` : 'Join the Star Race');
+  const row = (icon, text) => el('li', {}, [el('span', { class: 'medal', html: Icons.svg(icon) }), el('span', { text })]);
   return el('div', { class: 'panel race-join' }, [
-    el('p', { class: 'panel-title', text: '🏁 The Star Race' }),
-    el('p', { text: 'Each week, race your friends in groups, and everyone who plays:' }),
+    raceJoinPic(),
+    el('p', { class: 'rp-jlede', text: 'Each week, race your friends in groups, and everyone who plays:' }),
     el('ul', { class: 'race-join-list' }, [
-      el('li', { text: '★ New Star Map stars this week' }),
-      el('li', { text: '🌌 The Weekly Sky: one level for everyone, best score wins' }),
-      el('li', { text: '🗺️ How far along the Star Map you are' }),
+      row('star', 'New Star Map stars this week'),
+      row('stars', 'The Weekly Sky: one level for everyone, best score wins'),
+      row('map', 'How far along the Star Map you are'),
     ]),
     p.race?.moved ? el('p', { class: 'panel-hint', text: 'Your race place moved to another device with an export. Joining here makes you a new racer, with a place of your own.' }) : null,
     el('div', { class: 'race-join-who' }, [avatarEl(p.sign), el('span', { plain: Race.cleanName(p.name) })]),

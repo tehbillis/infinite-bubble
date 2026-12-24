@@ -126,7 +126,10 @@ test('a race server that answers: the card shows, a player joins and sees their 
     const seen = await page.evaluate(() => ({
       joined: Race.joined(App.player),
       group: document.querySelector('.race-group-name').textContent,
-      rows: [...document.querySelectorAll('.race-group .race-row')].map(r => r.querySelector('.race-name').textContent),
+      // The top three stand as moons (second, first, third), the rest in rows: read in rank order.
+      rows: [...document.querySelectorAll('.race-group :is(.rp-place, .race-row)')]
+        .map(r => ({ rank: r.matches('.rp-place') ? +r.className.match(/\bp(\d)/)[1] : +r.querySelector('.race-rank').textContent, name: r.querySelector('.rp-who, .race-name').textContent }))
+        .sort((x, y) => x.rank - y.rank).map(r => r.name),
     }));
     assert.deepEqual(seen, { joined: true, group: 'Hollow Oak', rows: ['Rowan', 'Testeryou'] }); // ranked by stars; 'you' marks the player
     assert.ok(server.calls.includes('join') && server.calls.includes('card'), `calls: ${server.calls}`);
