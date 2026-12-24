@@ -112,6 +112,24 @@ function report() {
     console.log('\nfurthest from target (3+ first tries):');
     for (const o of off) console.log(`  level ${String(o.n).padEnd(5)} ${pct(o.won, 1).padStart(4)} won of ${o.tries}, target ${pct(o.target, 1)}`);
   }
+  // The bot against people, at levels as they are now (the same casts allowed):
+  // people's casts (a powerup counts as one) over the bot's median game scaled
+  // to people (level.people). Near 1 means the bot and PEOPLE in js/levels.js
+  // are right; a band or kind of sky far from 1 needs PEOPLE refitted. A loss,
+  // or a win that bought a continue, needed more than was allowed.
+  const now = new Map();
+  const level = n => { if (!now.has(n)) now.set(n, Levels.generate(Levels.campaign(n))); return now.get(n); };
+  const same = firsts.filter(r => Number(r.casts_allowed) === level(Number(r.level)).shots).map(r => {
+    const l = level(Number(r.level));
+    const need = r.ended === 'won' && Number(r.continues) === 0 ? Number(r.casts_used) + Number(r.powerups) : Infinity;
+    const kind = l.boss ? 'Full Moon' : l.layout === 'reveal' ? 'tall sky' : l.objective === 'rescue' ? 'familiars' : l.descendEvery ? 'veil' : 'plain';
+    return { n: Number(r.level), ratio: need / (l.botUsed * (l.people || 1)), won: r.ended === 'won', pass: l.pass, kind };
+  });
+  console.log(`\nthe bot against people: ${same.length} first tries at levels as they are now (people / bot x people's rate; 1 = right)`);
+  if (!same.length) return;
+  const line = (label, g) => g.length && console.log(`  ${label.padEnd(12)} ${String(g.length).padStart(4)} tries  ratio ${median(g.map(o => o.ratio)).toFixed(2)}  won ${pct(g.filter(o => o.won).length, g.length).padStart(4)} target ${pct(g.reduce((t, o) => t + o.pass, 0) / g.length, 1)}`);
+  for (const [a, b] of BANDS) line(`levels ${a}-${b > 99999 ? '' : b}`, same.filter(o => o.n >= a && o.n <= b));
+  for (const k of ['plain', 'familiars', 'tall sky', 'veil', 'Full Moon']) line(k, same.filter(o => o.n > 10 && o.kind === k));
 }
 
 const cmd = { setup, pull, report }[args[0]];

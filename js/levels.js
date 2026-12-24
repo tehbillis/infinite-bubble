@@ -19,6 +19,43 @@ const SIGNS = [
 ];
 const signGlyph = sign => sign.glyph + '︎';
 
+// How many casts people need, against the calibration bot, fitted to the
+// tuning data to 2026-12-24 (1,060 first tries at levels as they are now,
+// 38 players; past level 100, four strong players). The bot ranks levels about
+// as well as one player predicts another (their casts correlate 0.52 against
+// 0.54 between two players), but it needs ever more casts than people as the
+// sky fills with colours and special orbs: about 1.4x people's at levels
+// 1-30, 3x from level 100. Its one-move lookahead misses what people plan for
+// (one orb holding up the whole sky), most of all on familiar levels, tall
+// skies and Full Moons.
+const PEOPLE = {
+  // People's median casts as a share of the bot's median game, by level
+  // (plain skies). The full step to the targets is 0.36 at level 120 and
+  // 0.34 from 150; this is half of it (in casts, from where v24 was), as
+  // in December: past level 100 the data comes from a few strong players.
+  points: [[11, 0.72], [50, 0.63], [120, 0.52], [150, 0.49]],
+  share(n) {
+    const p = this.points;
+    if (n <= p[0][0]) return p[0][1];
+    for (let i = 1; i < p.length; i++) if (n <= p[i][0]) return U.lerp(p[i - 1][1], p[i][1], (n - p[i - 1][0]) / (p[i][0] - p[i - 1][0]));
+    return p[p.length - 1][1];
+  },
+  // The bot over-counts some skies more than plain ones (median people/bot
+  // casts from level 100, relative to plain skies at 0.34).
+  kind: { clear: 1, rescue: 0.75, reveal: 0.62, descend: 0.83, boss: 0.65 },
+  // How far above people's median casts a level's casts must be for a share
+  // `pass` of first tries to be won: the spread of people's casts around
+  // their median, pooled over every level (a target of 25% sits at 0.63 of
+  // the median, 90% at 2.35 of it).
+  spreads: [[0.25, 0.63], [0.4, 0.86], [0.5, 1], [0.65, 1.26], [0.8, 1.6], [0.9, 2.35]],
+  spread(pass) {
+    const p = this.spreads;
+    if (pass <= p[0][0]) return p[0][1];
+    for (let i = 1; i < p.length; i++) if (pass <= p[i][0]) return Math.exp(U.lerp(Math.log(p[i - 1][1]), Math.log(p[i][1]), (pass - p[i - 1][0]) / (p[i][0] - p[i - 1][0])));
+    return p[p.length - 1][1];
+  },
+};
+
 const DIFFICULTIES = {
   gentle: { id: 'gentle', label: 'Gentle', icon: '🌙', heat: 0.08, pass: 0.85, blurb: 'A calm night sky. Few colours, generous casts.' },
   mystic: { id: 'mystic', label: 'Mystic', icon: '✦', heat: 0.38, pass: 0.6, blurb: 'More colours, tombstones and one special orb.' },
@@ -140,16 +177,12 @@ const Levels = {
     const pass = n < 10 ? 0.95
       : boss ? U.lerp(0.5, 0.25, settle)
       : U.lerp(U.lerp(0.9, 0.65, settle), U.lerp(0.75, 0.4, settle), (pos - 1) / 8);
-    // People need far fewer casts than the bot. In the tuning data to
-    // 2026-12-11 (800 first tries, 24 players) 96% of first tries were won
-    // outright, and players used about half their casts on levels 1-20 and
-    // a third from level 60, where the bot plays special orbs badly. So the
-    // bot's casts are scaled down: not at all in the first constellation,
-    // which was on target (92% won against 92%), then to half by level 60.
-    // That stops short of the cut the data points to (about 0.45 from level
-    // 50): past level 50 the data comes from a few strong players, and with
-    // casts to spare nobody used their powerups.
-    const castScale = n <= CONSTELLATION ? 1 : U.lerp(0.9, 0.5, U.clamp((n - 11) / 49, 0, 1));
+    // People need far fewer casts than the bot (PEOPLE, from the tuning
+    // data). The first constellation was on target and keeps the bot's own
+    // casts; after it, a level's casts come from people's share of the bot's
+    // median game, for its place in the campaign and its kind of sky.
+    const kind = boss ? 'boss' : layout === 'reveal' ? 'reveal' : objective === 'rescue' ? 'rescue' : descend ? 'descend' : 'clear';
+    const people = n <= CONSTELLATION ? null : Math.round(PEOPLE.share(n) * PEOPLE.kind[kind] * 100) / 100;
     // Special orbs: a new kind is in every level of the constellation it
     // arrives with. Its first level has it alone, not even tombstones (its
     // lesson shows there); the other nine may have one older kind with it.
@@ -168,7 +201,7 @@ const Levels = {
     const signLabel = cycle > 1 ? `${sign.name} ${U.roman(cycle)}` : sign.name;
     return {
       seed: U.hash('campaign-' + n),
-      heat, layout, objective, descend, boss, pass, castScale,
+      heat, layout, objective, descend, boss, pass, people,
       stones: n >= INTRO.stones && !first, obstacles,
       pattern: boss && layout === 'static' ? U.pick(rng, BOSS_PATTERNS) : null,
       title: boss ? `Full Moon in ${sign.name}` : `${signLabel} · ${pos}`,
@@ -425,7 +458,7 @@ const Levels = {
   // Let a "typical player" bot play the level, then set the casts allowed and
   // the star thresholds from its result. Keeps difficulty consistent across
   // every random layout instead of guessing from the orb count.
-  key(level) { return `${level.seed}|${level.layout}|${level.objective}|${level.descend ? 1 : 0}|${level.count}${level.pass ? '|p' + Math.round(level.pass * 100) : ''}${level.castScale && level.castScale !== 1 ? '|c' + Math.round(level.castScale * 100) : ''}${level.obstacles && Object.keys(level.obstacles).length ? '|' + Object.entries(level.obstacles).map(([k, v]) => k + v).join('') : ''}`; },
+  key(level) { return `${level.seed}|${level.layout}|${level.objective}|${level.descend ? 1 : 0}|${level.count}${level.pass ? '|p' + Math.round(level.pass * 100) : ''}${level.people ? '|h' + Math.round(level.people * 100) : ''}${level.obstacles && Object.keys(level.obstacles).length ? '|' + Object.entries(level.obstacles).map(([k, v]) => k + v).join('') : ''}`; },
 
   // Quick guess used for previews before the bot has played the level.
   estimate(level, h) {
@@ -437,13 +470,15 @@ const Levels = {
   },
 
   // Casts are set to hit the level's target pass rate (level.pass): a
-  // typical-player bot plays it RUNS times with no cast limit, and the casts
-  // allowed are where that share of its games would have been won. Bots rank
-  // levels well but don't predict people exactly: on campaign levels the
-  // casts are then scaled (level.castScale) to what people really used in
-  // the tuning data, and the targets stay the dial. A level is re-rolled
-  // if a strong player can't win it at all, or can win it in a cast or two.
-  // Stars come from the typical player's median game.
+  // typical-player bot plays it RUNS times with no cast limit. Bots rank
+  // levels well but don't predict people's casts, so on campaign levels
+  // after the first constellation (level.people) the casts are its median
+  // game scaled to people's (PEOPLE), times the spread of people's casts for
+  // the target. Elsewhere (the first constellation, Star Forge, the Weekly
+  // Sky) they're where that share of the bot's own games would have been
+  // won. A level is re-rolled if a strong player can't win it at all, or
+  // can win it in a cast or two. Stars come from the median game, at
+  // people's casts.
   calibrate(level, h) {
     const key = this.key(level);
     const hit = this.calibrated.get(key);
@@ -495,10 +530,11 @@ const Levels = {
     const lo = level.layout === 'reveal' ? 8 : level.objective === 'rescue' ? 7 : 5;
     const bound = (v, scale = 1) => U.clamp(v * scale, Math.max(3, (level.count * scale) / lo), cap);
     used = bound(used);
-    // People need fewer casts than the bot (castScale, from the tuning data):
+    // People need fewer casts than the bot (PEOPLE, from the tuning data):
     // the casts allowed and their safety net are scaled to people, and so are
     // the casts the star scores expect to be used.
-    const scale = level.castScale || 1;
+    const scale = level.people || 1;
+    if (level.people) budget = used * PEOPLE.spread(level.pass ?? 0.6);
     level.shots = Math.min(99, Math.max(8, Math.ceil(bound(budget, scale))));
     level.botUsed = Math.round(used);
     const expected = used * scale;

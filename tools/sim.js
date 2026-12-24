@@ -2,7 +2,9 @@
 'use strict';
 // Balance simulator: bots play generated levels with the real board logic.
 // Levels self-calibrate with a skill-0.6 bot (see Levels.calibrate); this
-// checks how weaker ("casual") and stronger ("good") bots fare against that.
+// checks how weaker ("casual") and stronger ("good") bots fare against that,
+// counting their casts at people's rate. Real players are checked against
+// the levels with `node tools/tuning.js report`.
 //   node tools/sim.js [fromLevel=1] [toLevel=60] [runs=3]
 //   node tools/sim.js forge [runs=3]
 
@@ -14,8 +16,15 @@ const args = process.argv.slice(2);
 // Baking runs the bot on every level. With the old table loaded, Levels would
 // answer from it instead, and stale numbers would be copied forward unchanged.
 const { Levels, DIFFICULTIES, Solver } = load(args[0] === 'bake' ? LOGIC.filter(f => f !== 'calibration.js') : LOGIC);
+// The bots need far more casts than people on campaign levels (PEOPLE in
+// js/levels.js), so they play with no cast limit and their casts are counted
+// at people's rate (level.people): a game is won if people would have needed
+// no more casts than the level allows. The typical bot (0.6) is the one the
+// rate was fitted to; casual and good bots read as weaker and stronger people.
 const play = (level, skill, seed) => {
-  const r = Solver.play(level, { skill, seed, angles: 40, maxShots: level.shots });
+  const r = Solver.play(level, { skill, seed, angles: 40, maxShots: level.count * 2 + 10 });
+  r.used = Math.max(1, Math.round(r.used * (level.people || 1)));
+  r.won = r.won && r.used <= level.shots;
   if (r.won) r.score += (level.shots - r.used) * 100 + (r.left || 0) * 10;
   return r;
 };
