@@ -29,6 +29,10 @@ const PASS_DAYS = 7; // how long a race pass can be claimed
 const LIMITS = ['stars' => 3000, 'wins' => 5000, 'freed' => 200000, 'sky' => 50000000, 'level' => 100000, 'total' => 300000];
 // Tuning data taken in one call, of each kind (js/tuning.js sends less).
 const TUNE_BATCH = ['attempts' => 50, 'counts' => 200, 'errors' => 20, 'snapshots' => 10];
+// The tuning data's views that route tuning_read hands out (schema.sql), and
+// the most rows of one in a reply (ask again with offset for the rest).
+const TUNING_VIEWS = ['play_log', 'level_summary', 'forge_summary', 'stardust_sources', 'stardust_by_day', 'feature_use', 'player_summary', 'error_summary'];
+const TUNING_PAGE = 5000;
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -183,6 +187,27 @@ function route(PDO $db, string $salt, string $r, array $in): void {
       $g = owned($db, $in['group'] ?? 0, (int) $me['id']);
       $db->prepare('DELETE FROM race_groups WHERE id = ?')->execute([$g['id']]);
       reply(['groups' => groups($db, (int) $me['id'], week($in['week'] ?? ''))]);
+
+    case 'tuning_read': // the tuning data's views, read-only, for whoever holds the read key (tools/tuning.js)
+      limit($db, $salt, 'tuning_read', 120, 3600);
+      tuning_reader($in);
+      $view = (string) ($in['view'] ?? '');
+      if (!in_array($view, TUNING_VIEWS, true)) fail(400, 'bad_view');
+      $offset = min(10000000, max(0, (int) ($in['offset'] ?? 0)));
+      $where = '';
+      $args = [];
+      $since = (string) ($in['since'] ?? '');
+      if ($view === 'play_log' && $since !== '') {
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $since)) fail(400, 'bad_since');
+        $where = ' WHERE played_at >= ?';
+        $args[] = $since;
+      }
+      // A fixed order, so asking again with offset picks up where the last page ended.
+      $order = $view === 'play_log' ? ' ORDER BY played_at, player, mode, level, code, ended, seconds, score, casts_used' : '';
+      $st = $db->prepare('SELECT * FROM ' . $view . $where . $order . ' LIMIT ' . TUNING_PAGE . ' OFFSET ' . $offset);
+      $st->execute($args);
+      $rows = $st->fetchAll();
+      reply(['view' => $view, 'rows' => $rows, 'more' => count($rows) === TUNING_PAGE]);
 
     case 'tune': // tuning data, anonymous: see "Tuning data" in schema.sql
       limit($db, $salt, 'tune', 120, 3600);
@@ -621,6 +646,17 @@ function shift_week(string $week, int $by): string {
 }
 
 // ---------- Plumbing ----------
+
+// Reading the tuning data takes the read key, whose SHA-256 hash is the
+// tuning_read_hash setting (tools/tuning.js setup makes one). With no hash
+// set, nobody can read it this way.
+function tuning_reader(array $in): void {
+  global $config;
+  $want = strtolower((string) ($config['tuning_read_hash'] ?? ''));
+  if (!preg_match('/^[0-9a-f]{64}$/', $want)) fail(403, 'tuning_read_off');
+  $key = (string) ($in['key'] ?? '');
+  if (strlen($key) < 32 || !hash_equals($want, hash('sha256', $key))) fail(403, 'bad_key');
+}
 
 function load_config(): ?array {
   $dir = __DIR__;

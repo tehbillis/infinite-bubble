@@ -255,6 +255,12 @@ In phpMyAdmin, these views read it, listed with the tables:
 
 Click a column to sort; **Export** saves any of them as CSV. Players show as their race name, or as `#` and the start of their random id. Deleting a row in `players` deletes everything from that player. After an update, import `server/schema.sql` again: it adds what's new and keeps every row.
 
+**Reading it from a computer:** `node tools/tuning.js` fetches the same views without phpMyAdmin, read-only, for whoever holds the read key.
+1. `node tools/tuning.js setup` makes a key, keeps it in `~/.config/infinite-bubble/tuning.json` (never in the repository), and prints a `'tuning_read_hash' => '…'` line.
+2. Add that line to `ib-race-config.php` on the server. With no such line, the data can only be read in phpMyAdmin.
+3. `node tools/tuning.js pull` saves every view as JSON in `tuning-data/`, which git ignores because it holds race names. `--since YYYY-MM-DD` limits the play log.
+4. `node tools/tuning.js report` compares first tries at campaign levels with each level's target pass rate, in bands of levels, and lists the levels furthest off. `--from v13` counts only that release and later.
+
 **Releases:** bump `CACHE` in `sw.js` and `TUNING.VERSION` in `js/tuning.js` together (a test checks they match), so the data says which release it came from.
 
 To hide an unsuitable name, set `hidden` to 1 on that row of `racers` in phpMyAdmin. The racer stays in their groups but leaves the global boards.

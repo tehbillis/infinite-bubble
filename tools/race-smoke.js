@@ -161,6 +161,9 @@ async function call(route, body = {}, who = null, headers = {}) {
     });
     check(odd.data.saved?.attempts === 1 && odd.data.saved?.counts === 0 && odd.data.saved?.errors === 0, 'odd records (too old, unknown kinds, empty) are skipped and the rest kept');
     check((await call('tune', { attempts: Array.from({ length: 51 }, (_, i) => attempt(`SmokeBig${String(i).padStart(2, '0')}`)) })).data.error === 'bad_tuning', 'too many records at once are refused');
+    // Reading the tuning data back takes the read key (tools/tuning.js): a made-up one is never let in.
+    const reader = await call('tuning_read', { key: 'f'.repeat(64), view: 'play_log' });
+    check(reader.data.ok !== true && ['tuning_read_off', 'bad_key'].includes(reader.data.error), `reading the tuning data takes the read key (${reader.data.error})`);
     check((await call('card', { week, stars: 9, anon }, a)).data.ok, 'a racer\'s card links their tuning data to their name');
 
     check((await call('group_delete', { week, group: g.id }, a)).data.groups?.length === 0, 'the owner deletes the group');
