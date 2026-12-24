@@ -1885,25 +1885,36 @@ function winModal(result, done = []) {
   Store.noteFullMoon(p);
   const sigilRow = sigilWinRow(noteSigils());
 
-  let art = null;
+  // The chart: the level's own constellation (the player's sign in the Star Forge).
+  const sign = cur.mode === 'campaign' ? Levels.campaign(cur.n).sign : findSign(p.sign);
+  const where = cur.mode === 'campaign' ? `level ${cur.n}` : Race.isSky(cur.opts) ? 'Weekly Sky' : 'Star Forge';
+  const chart = el('div', { class: 'vc-chart' }, [el('p', { class: 'vc-sign' }, [sign.name, el('span', { text: ` · ${where}` })])]);
+  chart.insertAdjacentHTML('beforeend', Art.uniq(winSky(sign.id)));
+  const sky = chart.querySelector('.c-sky');
+  let complete = null;
   if (App.constellationWin) {
-    const sign = App.constellationWin;
+    complete = el('p', { class: 'vc-best v-wait', text: `✦ ${App.constellationWin.name} constellation complete! ✦` });
     App.constellationWin = null;
-    art = el('div', { class: 'win-constellation' }, [constellationSvg(sign.id, 'draw-in'), el('p', { text: `${sign.name} constellation complete!` })]);
   }
-  const stars = el('div', { class: 'stars-row' }, [0, 1, 2].map(() => el('span', { class: 'big-star', text: '★' })));
-  const score = el('p', { class: 'result-score', text: '0' });
-  const lines = el('div', { class: 'stat-grid' }, [
-    statCard('popped', result.popped),
-    statCard('dropped', result.dropped),
-    result.freed ? statCard('freed', result.freed, { after: ` ${famMark(theme)}` }) : null,
-    result.bestCombo >= 2 ? statCard('best combo', `×${result.bestCombo}`) : null,
-    result.skillShots ? statCard('skill shots', result.skillShots, { before: '🎯 ' }) : null,
+  // The score on a gold plate across the chart's foot, where the freed familiars perch.
+  const score = el('span', { class: 'v-n', text: '0' });
+  const nFam = Math.min(result.freed || 0, 6);
+  const fams = Array.from({ length: nFam }, (_, k) => el('span', { class: 'vc-fam v-wait', style: { '--sx': `${(k - nFam / 2 + 0.5) * -14}px`, '--d': `${-k * 0.45}s` }, html: Icons.svg(theme.spirit.icon) }));
+  const plate = el('div', { class: 'vc-plate' }, [score, nFam ? el('span', { class: 'vc-perch', 'aria-hidden': 'true' }, fams) : null]);
+  const best = newBest ? el('p', { class: 'vc-best v-wait', text: '✦ New best! ✦' }) : null;
+  // The stats are pictures that move while their numbers count (see playWin's cards).
+  const reveal = node => { node.turn = () => { node.classList.remove('v-wait'); return 0; }; return node; };
+  const stats = el('div', { class: 'vc-stats' }, [
+    winStat('popped', result.popped, theme),
+    winStat('dropped', result.dropped, theme),
+    result.freed ? winStat('freed', result.freed, theme) : null,
   ]);
-  const chips = rewardChips(reward);
+  const feats = [result.bestCombo >= 2 ? `best combo ×${result.bestCombo}` : null, result.skillShots ? `🎯 ${result.skillShots} skill ${result.skillShots === 1 ? 'shot' : 'shots'}` : null].filter(Boolean);
+  const featLine = feats.length ? reveal(el('p', { class: 'vc-feats v-wait', text: feats.join(' · ') })) : null;
+  // Every reward is a line in one ledger, waiting as a faint blank until it is written in.
   const chest = cur.mode === 'campaign' ? winChestRow(p, chestBefore) : null;
   const ahead = cur.mode === 'campaign' && cur.n + 1 >= p.unlocked ? teaser(cur.n + 1) : null; // not on replays
-  const streak = p.winStreak >= 1 && Store.opens(p, 'meter') ? el('p', { class: 'win-streak' }, [flamesEl(Store.streakTier(p)), ` Lucky Streak ×${p.winStreak}`]) : null;
+  const streak = p.winStreak >= 1 && Store.opens(p, 'meter') ? winStreakRow(p) : null;
   const actions = cur.mode === 'campaign'
     ? [
       { label: 'Replay', onClick: replayCurrent },
@@ -1923,31 +1934,38 @@ function winModal(result, done = []) {
   const moonRow = moonWinRow(p, done);
   if (moonRow) moonRow.shown = () => Sound.chime(4);
   // Rows with a bar to fill come first, then the ones to tap and claim.
-  const after = [
-    ...chips.children, streak, festRow, chest, sigilRow, moonRow,
-    ahead ? el('p', { class: 'teaser', text: ahead }) : null,
-    skyBest ? el('p', { class: 'teaser', text: '🌌 Your best Weekly Sky this week!' }) : null,
+  const rows = [...ledgerRows(reward, cur), streak, festRow, chest, sigilRow, moonRow].filter(Boolean);
+  const notes = [
+    ahead ? el('p', { class: 'vc-tease', text: ahead }) : null,
+    skyBest ? el('p', { class: 'vc-tease', text: '🌌 Your best Weekly Sky this week!' }) : null,
   ].filter(Boolean);
-  const box = el('div', {}, [
-    art, stars, score, newBest ? el('p', { class: 'new-best', text: '✦ New best! ✦' }) : null, lines,
-    el('p', { class: 'muted', style: { marginTop: '10px' }, text: 'Rewards' }), chips, ...after.slice(chips.children.length),
+  const box = el('div', { class: 'victory' }, [
+    chart, plate, complete, best, stats, featLine,
+    el('div', { class: 'vc-ledger' }, [el('p', { class: 'vc-lt', text: 'Rewards' }), ...rows]),
+    ...notes,
   ]);
   openModal({ title: headline, body: box, actions, dismissable: false });
   const onward = $('modalActions').querySelector('.btn-later'); // lit once the rewards are all in
-  settle(box.querySelector('.new-best'));
-  // Animate stars and count the score up (all at once, on a tap: see playWin).
-  const light = (s, i) => {
-    if (s.classList.contains('lit')) return;
-    settle(s);
-    s.classList.add('lit');
+  // The stars light in turn, each with a line of light drawn to it, and the score counts up.
+  const light = (i, fast) => {
+    const pk = sky.querySelector(`.c-pick[data-n="${i}"]`);
+    if (!pk || pk.classList.contains('on')) return;
+    pk.classList.add('on');
+    lightWinStar(sky, i, fast);
     Sound.star(i);
     Haptics.buzz(20);
+    if (i === 2) setTimeout(() => chart.classList.add('all'), fast ? 0 : 400);
   };
-  const starTimers = [...stars.children].slice(0, result.stars).map((s, i) => setTimeout(() => light(s, i), 350 + i * 380));
+  const starTimers = Array.from({ length: result.stars }, (_, i) => setTimeout(() => light(i, false), 350 + i * 380));
+  const landed = result.stars ? 350 + (result.stars - 1) * 380 + 550 : 0;
+  const famTimers = fams.map((f, k) => setTimeout(() => f.classList.remove('v-wait'), Math.max(900, landed) + 200 + k * 300));
   let t0 = performance.now();
   const allNow = () => {
     starTimers.forEach(clearTimeout);
-    [...stars.children].slice(0, result.stars).forEach(light);
+    famTimers.forEach(clearTimeout);
+    for (let i = 0; i < result.stars; i++) light(i, true);
+    fams.forEach(f => f.classList.remove('v-wait'));
+    box.querySelectorAll('.v-pic.live').forEach(n => n.classList.remove('live'));
     t0 = -Infinity;
   };
   const count = now => {
@@ -1957,39 +1975,174 @@ function winModal(result, done = []) {
     else score.textContent = U.fmtNum(result.score); // done, or covered by a window: show the total
   };
   requestAnimationFrame(count);
-  // Then the stats and the rewards, once the stars have landed and the score is in.
-  const landed = result.stars ? 350 + (result.stars - 1) * 380 + 550 : 0;
   // Once everything is in, the way on lights up and the screen scrolls down to it.
   const onwardNow = () => {
     ripen(onward);
     const sc = $('modalScroll');
     sc.scrollTo({ top: sc.scrollHeight, behavior: U.reducedMotion() ? 'auto' : 'smooth' });
   };
-  playWin(box, Math.max(900, landed) + 150, [...lines.children], after, allNow, onwardNow);
+  // Then, once the stars have landed and the score is in: what the win
+  // finished, the stats one by one, the ledger line by line.
+  const cards = [complete, best].filter(Boolean).map(reveal);
+  playWin(box, Math.max(900, landed) + 150, [...cards, ...stats.children, featLine].filter(Boolean), [...rows, ...notes], allNow, onwardNow);
   Sky.excitement = 2;
 }
 
-// A stat on the win screen, dealt face down (see playWin). A number counts up
-// from 0 once it is turned over, a bigger one taking longer; anything else is
-// just revealed. before/after: text either side of the number.
-function statCard(label, value, { before = '', after = '' } = {}) {
-  const counts = typeof value === 'number';
-  const shown = el('span', { text: counts ? '0' : value });
-  const card = el('div', { class: 'stat-card' }, [
-    el('div', { class: 'stat' }, [el('b', {}, [before, shown, after]), el('span', { text: label })]),
-    el('span', { class: 'tarot-face tarot-back', 'aria-hidden': 'true', text: '✦' }),
-  ]);
-  const ms = counts ? Math.min(1300, 350 + 120 * Math.log2(value + 1)) : 0;
-  // Turn it over; how long until it shows its number. hurry(): a tap asked for it all now.
-  card.turn = hurry => {
-    settle(card);
-    card.classList.add('flipped');
-    if (!counts) return WIN_PACE.flip;
-    if (hurry()) { countUp(shown, value, 0); return 0; }
-    setTimeout(() => countUp(shown, value, hurry() ? 0 : ms), WIN_PACE.flip);
-    return WIN_PACE.flip + ms;
+// ---------- The win screen's chart and ledger ----------
+// The level's constellation, its three stars the ends and the middle of its
+// longest line, read left to right; the legs are the lines that join them.
+const winPlans = new Map();
+function winPlan(signId) {
+  if (winPlans.has(signId)) return winPlans.get(signId);
+  const c = CONSTELLATIONS[signId];
+  const adj = c.stars.map(() => []);
+  c.lines.forEach(([a, b]) => { adj[a].push(b); adj[b].push(a); });
+  let best = [];
+  const walk = (path, seen) => {
+    if (path.length > best.length) best = path.slice();
+    for (const n of adj[path[path.length - 1]]) if (!seen.has(n)) { seen.add(n); path.push(n); walk(path, seen); path.pop(); seen.delete(n); }
   };
-  return card;
+  c.stars.forEach((_, i) => walk([i], new Set([i])));
+  if (c.stars[best[0]][0] > c.stars[best[best.length - 1]][0]) best.reverse();
+  const m = Math.floor((best.length - 1) / 2);
+  const plan = { stars: c.stars, lines: c.lines, picks: [best[0], best[m], best[best.length - 1]], legs: [best.slice(0, m + 1), best.slice(m)] };
+  winPlans.set(signId, plan);
+  return plan;
+}
+
+// The chart in a W x H box: faint lines and stars, the legs of light (drawn
+// in by their dash offset) and the three star sockets that light.
+function winSky(signId, { W = 220, H = 100, pad = 13, star = 8 } = {}) {
+  const { r2, s4, s5 } = Art;
+  const p = winPlan(signId);
+  const xs = p.stars.map(s => s[0]), ys = p.stars.map(s => s[1]);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const k = Math.min((W - pad * 2) / (x1 - x0 || 1), (H - pad * 2) / (y1 - y0 || 1));
+  const ox = (W - (x1 - x0) * k) / 2, oy = (H - (y1 - y0) * k) / 2;
+  const at = i => [r2(ox + (p.stars[i][0] - x0) * k), r2(oy + (p.stars[i][1] - y0) * k)];
+  const line = (a, b, cls, extra = '') => { const [ax, ay] = at(a), [bx, by] = at(b); return `<line class="${cls}" x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}"${extra}/>`; };
+  const faint = p.lines.map(([a, b]) => line(a, b, 'c-line')).join('');
+  const legs = p.legs.map((leg, L) => leg.slice(1).map((b, j) => line(leg[j], b, 'c-leg', ` data-leg="${L}" pathLength="1" style="--i:${j};--n:${leg.length - 1}"`)).join('')).join('');
+  const dots = p.stars.map((_, i) => (p.picks.includes(i) ? '' : `<circle class="c-dot" cx="${at(i)[0]}" cy="${at(i)[1]}" r="${i % 3 ? 1.1 : 1.5}" style="--d:${-i * 0.7}s"/>`)).join('');
+  const picks = p.picks.map((i, n) => {
+    const [x, y] = at(i);
+    const sparks = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([dx, dy], j) => `<path class="c-spark" style="--dx:${dx * star * 1.6}px;--dy:${dy * star * 1.6}px;--sd:${j * 40}ms" d="${s4(0, 0, star * 0.3)}"/>`).join('');
+    return `<g class="c-pick" data-n="${n}" transform="translate(${x} ${y})"><circle class="c-glow" r="${star * 2.2}" fill="url(#cGlow@)"/>`
+      + `<circle class="c-socket" r="${r2(star * 0.75)}"/><circle class="c-dim" r="${r2(star * 0.24)}"/><path class="c-star" d="${s5(0, 0, star, star * 0.42)}"/>${sparks}</g>`;
+  }).join('');
+  return `<svg class="c-sky" viewBox="0 0 ${W} ${H}" aria-hidden="true"><defs><radialGradient id="cGlow@"><stop offset="0" stop-color="var(--c-light, #fff)" stop-opacity=".9"/><stop offset=".35" stop-color="var(--foil)" stop-opacity=".45"/><stop offset="1" stop-color="var(--foil)" stop-opacity="0"/></radialGradient></defs>`
+    + `<g class="c-lines">${faint}</g><g class="c-legs">${legs}</g>${dots}${picks}</svg>`;
+}
+
+// Star n lights: the leg into it draws first (after the first), then the star lights where it arrives.
+function lightWinStar(svg, n, fast) {
+  const pk = svg.querySelector(`.c-pick[data-n="${n}"]`);
+  if (!pk || pk.classList.contains('lit')) return;
+  const legs = svg.querySelectorAll(`.c-leg[data-leg="${n - 1}"]`);
+  legs.forEach(l => l.classList.add('on'));
+  const lit = () => { pk.classList.add('lit'); setTimeout(() => pk.classList.add('settled'), 1000); };
+  if (fast || U.reducedMotion() || !legs.length) lit();
+  else setTimeout(lit, 330);
+}
+
+// The pictures for the stats: an orb bursting, an orb falling, a familiar
+// freed from its orb. .live while its number counts: the picture moves.
+function winPic(kind, theme) {
+  const { r2, pol, s4 } = Art;
+  const orb = fill => `<i class="v-orb" style="--fill:${fill}"></i>`;
+  if (kind === 'popped') {
+    const shards = Array.from({ length: 8 }, (_, i) => {
+      const a = i * 45 + 20, [x, y] = pol(0, 0, 1, a);
+      return `<path class="sd" style="--x:${r2(x * 15)}px;--y:${r2(y * 15)}px;--r:${a}deg" d="M-2.2 1.4L0 -2.6L2.2 1.4Z"/>`;
+    }).join('');
+    const sparks = [[-13, -9, 3], [12, -12, 2.4], [14, 8, 2.8], [-11, 12, 2.2]].map(([x, y, r]) => `<path class="sp" d="${s4(x, y, r)}"/>`).join('');
+    return `<span class="v-pic v-pop" aria-hidden="true">${orb(theme.orbs[0].fill)}<svg viewBox="-20 -20 40 40"><g style="fill:${theme.orbs[0].fill}">${shards}</g>${sparks}</svg></span>`;
+  }
+  if (kind === 'dropped') return `<span class="v-pic v-drop" aria-hidden="true"><svg viewBox="-20 -20 40 40"><path class="tr" d="M-5 -19V-9M0 -20V-7M5 -19V-9"/><path class="th" d="M0 -20V-14"/></svg>${orb(theme.orbs[3].fill)}</span>`;
+  return `<span class="v-pic v-free" aria-hidden="true"><svg viewBox="-20 -20 40 40"><path class="gl" d="M-12 6A12 12 0 0 0 -2.5 17.6L-1 13L-4 10L-1.5 6Z"/><path class="gl" d="M12 6A12 12 0 0 1 2.5 17.6L1 13L4 10L1.5 6Z"/></svg>${Icons.svg(theme.spirit.icon)}</span>`;
+}
+
+// A stat: its picture, its number (counting up in its turn) and its name.
+function winStat(kind, value, theme) {
+  const n = el('b', { text: '0' });
+  const node = el('div', { class: 'vc-stat v-wait', html: winPic(kind, theme) });
+  node.append(n, el('span', { text: kind }));
+  const pic = node.firstElementChild;
+  node.turn = hurry => {
+    node.classList.remove('v-wait');
+    if (hurry()) { countUp(n, value, 0); return 0; }
+    const ms = Math.min(1300, 350 + 120 * Math.log2(value + 1));
+    pic.classList.add('live');
+    setTimeout(() => pic.classList.remove('live'), ms + 300);
+    countUp(n, value, ms);
+    return ms;
+  };
+  return node;
+}
+
+// A wax seal, stamped: an uneven disc of the seal colour with a rim, an icon pressed into it.
+function waxSeal(icon) {
+  const { r2, pol } = Art;
+  const pts = Array.from({ length: 22 }, (_, i) => pol(24, 24, 21.6 + Math.sin(i * 2.7) * 1.1 + (i % 3 === 0 ? 0.9 : 0), (i * 360) / 22));
+  const mid = (a, b) => `${r2((a[0] + b[0]) / 2)} ${r2((a[1] + b[1]) / 2)}`;
+  const d = pts.map((q0, i) => {
+    const q = pts[(i + 1) % pts.length], q2 = pts[(i + 2) % pts.length];
+    return `${i ? '' : `M${mid(q0, q)}`}Q${q[0]} ${q[1]} ${mid(q, q2)}`;
+  }).join('') + 'Z';
+  return `<svg class="v-seal" viewBox="0 0 48 48" aria-hidden="true"><path class="v-seal-shadow" d="${d}" transform="translate(.6 1.8)"/><path class="sw" d="${d}"/><circle class="sr" cx="24" cy="24" r="15.6"/><circle class="si" cx="24" cy="24" r="13.6"/>`
+    + `<g class="se"><g transform="translate(13 13) scale(.9167)">${Art.uniq(Icons.SET[icon])}</g></g><path class="sh" d="M12.6 15.4A14 14 0 0 1 21 10.4"/></svg>`;
+}
+
+// A line of the ledger: a medallion (markup), a title (text with its emoji
+// drawn), a line under it, and its amount (a node) at the end.
+function ledgerRow(medal, title, sub, end, cls = '') {
+  return el('div', { class: `chest-row ledger-row${cls ? ` ${cls}` : ''}` }, [
+    el('span', { class: 'vc-md', html: medal }),
+    el('div', { class: 'chest-main' }, [el('p', { class: 'chest-title', text: title }), sub ? el('p', { class: 'ledger-sub', text: sub }) : null]),
+    end,
+  ]);
+}
+const ledgerMedal = text => `<span class="v-medal">${Icons.html(text)}</span>`;
+// An amount that counts up in its row's turn: '+28 ✨', '×2'.
+function ledgerAmount(row, value, { pre = '+', dust = true } = {}) {
+  const n = el('span', { class: 'v-n', plain: '0' });
+  const end = el('span', { class: 'vc-amt' }, [pre, n, dust ? el('span', { text: ' ✨' }) : null]);
+  row.append(end);
+  row.play = fast => { countUp(n, value, fast ? 0 : 320); return fast ? 0 : 320; };
+  return row;
+}
+
+// The win's own rewards as ledger lines: stardust, the day's first win, the
+// sky's bonuses, a theme, a level's gift of powerups.
+function ledgerRows(r, cur) {
+  const out = [];
+  if (r.stardust) out.push(ledgerAmount(ledgerRow(ledgerMedal('✨'), 'Stardust', null), r.stardust));
+  if (r.firstWin) {
+    const row = ledgerAmount(ledgerRow(waxSeal('sunrise'), 'First win today', null, null, 'is-first'), r.firstWin);
+    row.shown = () => setTimeout(() => row.classList.add('settled'), 700); // stamped once (see settle)
+    out.push(row);
+  }
+  for (const b of r.bonuses || []) out.push(ledgerAmount(ledgerRow(ledgerMedal(b.icon), b.label, null), b.stardust));
+  if (r.theme) out.push(ledgerRow(ledgerMedal('🎨'), `${THEMES[r.theme].name} theme`, 'Yours to keep', null));
+  const gift = cur.mode === 'campaign' ? (cur.n % 10 === 0 ? 'The Full Moon’s gift' : `A gift for level ${cur.n}`) : null;
+  for (const [id, n] of Object.entries(r.powerups || {})) {
+    if (!n) continue;
+    const medal = `<span class="v-medal"><span class="power-chip v-pw">${Icons.html(POWERUPS[id].icon)}</span></span>`;
+    out.push(ledgerAmount(ledgerRow(medal, POWERUPS[id].name, gift), n, { pre: '×', dust: false }));
+  }
+  return out;
+}
+
+// The Lucky Streak's line: its candelabrum, small, lighting the candle this win lit.
+function winStreakRow(p) {
+  const tier = Store.streakTier(p), was = Math.min(3, p.winStreak - 1);
+  const art = LuckyStreak.node(was);
+  const row = ledgerRow(`<span class="v-medal">${Icons.svg('streak')}</span>`, `Lucky Streak ×${p.winStreak}`, STREAK_TEXT[tier], el('span', { class: 'ls-mini' }, art), 'streak-row');
+  row.play = fast => {
+    if (tier > was) { if (fast) LuckyStreak.set(art, tier); else LuckyStreak.ignite(art, tier); }
+    return fast ? 0 : 500;
+  };
+  return row;
 }
 
 // A window opened over another takes its nodes off the page, and putting them
@@ -2091,7 +2244,7 @@ function winChestRow(p, before) {
   const count = el('span', { class: 'chest-count', text: `${Math.min(before, chest.goal)}/${chest.goal} ★` });
   const art = AstralChest.node();
   const stage = el('span', { class: 'chest-stage' }, art);
-  const row = el('div', { class: 'chest-row' }, [
+  const row = el('div', { class: 'chest-row astral-row' }, [
     stage,
     el('div', { class: 'chest-main' }, [el('p', { class: 'chest-title', text: 'Astral Chest' }), el('div', { class: 'quest-bar' }, fill)]),
     count,

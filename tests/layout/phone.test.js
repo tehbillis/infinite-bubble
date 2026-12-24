@@ -415,7 +415,7 @@ test('the back button goes back inside the game: a window closes, a screen goes 
 
     // A window that must be answered stays: the win screen.
     await page.evaluate(() => onLevelEnd({ won: true, score: 900, stars: 2, stardust: 10, popped: 20, dropped: 4, maxDrop: 4, freed: 0, bestCombo: 0 }));
-    await page.waitForSelector('#modal .stat-card');
+    await page.waitForSelector('#modal .vc-stat');
     await back();
     assert.equal(await page.textContent('#modalTitle'), 'Victory!', 'back leaves the win screen up');
     assert.equal(await kept(), true);
@@ -610,14 +610,14 @@ test('the win screen: a sigil row opens the sigils to swipe through, a Moon Task
     await page.waitForSelector('#modal .sigil-row', { state: 'visible' });
     assert.equal(await page.textContent('#modalTitle'), 'Victory!');
     assert.ok(await page.isVisible('#modal .moon-row'), 'the finished Moon Task shows on the win screen');
-    // It plays out in turn: the stats are dealt face down and the rewards wait to zoom in, until a tap shows the rest at once.
+    // It plays out in turn: the stats wait hidden and the ledger's lines wait to be written in, until a tap shows the rest at once.
     const played = () => page.evaluate(() => ({
-      down: document.querySelectorAll('#modal .stat-card:not(.flipped)').length,
+      down: document.querySelectorAll('#modal .vc-stat.v-wait').length,
       waiting: document.querySelectorAll('#modal .zoom-wait').length,
-      stats: [...document.querySelectorAll('#modal .stat b')].map(b => b.textContent.trim()),
+      stats: [...document.querySelectorAll('#modal .vc-stat b')].map(b => b.textContent.trim()),
     }));
     const dealt = await played();
-    assert.ok(dealt.down >= 3 && dealt.waiting >= 4, `stats face down and rewards waiting at first: ${JSON.stringify(dealt)}`);
+    assert.ok(dealt.down >= 3 && dealt.waiting >= 4, `stats hidden and rewards waiting at first: ${JSON.stringify(dealt)}`);
     // The way on looks like the other buttons while the rewards come in (it has the focus all along).
     const onward = () => page.evaluate(() => {
       const b = [...document.querySelectorAll('#modalActions button')].find(x => /Level 26/.test(x.textContent));
@@ -626,13 +626,13 @@ test('the win screen: a sigil row opens the sigils to swipe through, a Moon Task
     const early = await onward();
     assert.ok(/btn-ghost/.test(early.cls) && !/btn-primary/.test(early.cls), `Level 26 is plain while the rewards come in: ${early.cls}`);
     assert.equal(early.focused, true, 'and has the focus, for Enter');
-    await page.click('#modal .result-score');
-    await page.waitForTimeout(700); // the cards finish turning over
+    await page.click('#modal .vc-plate');
+    await page.waitForTimeout(700); // the last lines finish writing in
     const shown = await played();
-    assert.deepEqual({ down: shown.down, waiting: shown.waiting }, { down: 0, waiting: 0 }, 'a tap turns every stat over and brings in every reward');
-    assert.equal(await page.$$eval('#modal .big-star.lit', s => s.length), 3, 'and lights every star won');
+    assert.deepEqual({ down: shown.down, waiting: shown.waiting }, { down: 0, waiting: 0 }, 'a tap shows every stat and writes in every reward');
+    assert.equal(await page.$$eval('#modal .c-pick.lit', s => s.length), 3, 'and lights every star won');
     assert.deepEqual(shown.stats.slice(0, 2), ['26', '61'], 'the stats show their numbers in full');
-    const sizes = await page.$eval('#modal .stat', s => [s.querySelector('b span'), s.querySelector(':scope > span')].map(n => parseFloat(getComputedStyle(n).fontSize)));
+    const sizes = await page.$eval('#modal .vc-stat', s => [s.querySelector('b'), s.querySelector(':scope > span')].map(n => parseFloat(getComputedStyle(n).fontSize)));
     assert.ok(sizes[0] > sizes[1] * 1.3, `a stat's number stands bigger than its label: ${sizes}`);
     assert.deepEqual(await page.$$eval('#modalActions button', bs => bs.map(b => b.textContent.trim())), ['Replay', 'Level 26 ▶', 'Home'], 'a campaign win can be replayed');
     const lit = await onward();
@@ -679,12 +679,12 @@ test('the win screen: a sigil row opens the sigils to swipe through, a Moon Task
     // Close: the win screen again, its score counted up in full, its stars and stats as they were: nothing plays again.
     await page.click('#modalActions .btn-primary');
     assert.equal(await page.textContent('#modalTitle'), 'Victory!');
-    const replaying = await page.evaluate(() => [...document.querySelectorAll('#modal .big-star, #modal .stat-card')].filter(n => n.getAnimations().length).map(n => n.className));
-    assert.deepEqual(replaying, [], 'back on the win screen, no star or stat card plays its entrance again');
+    const replaying = await page.evaluate(() => [...document.querySelectorAll('#modal .c-pick *, #modal .vc-stat, #modal .v-pic *, #modal .is-first .v-seal')].filter(n => n.getAnimations().length).map(n => n.getAttribute('class')));
+    assert.deepEqual(replaying, [], 'back on the win screen, no star, stat or seal plays its entrance again');
     assert.deepEqual((await played()).stats.slice(0, 2), ['26', '61'], 'the stats still show their numbers');
     assert.equal((await waiting()).sigil, false, 'all claimed: the sigil row is a plain one now');
     assert.equal(await page.textContent('#modal .sigil-row > :last-child'), 'Claimed ✓');
-    assert.equal(await page.textContent('#modal .result-score'), '8,893');
+    assert.equal(await page.textContent('#modal .vc-plate .v-n'), '8,893');
     assert.ok(await page.isVisible('#modalActions >> text=Level 26'), 'the win screen keeps its buttons');
 
     // The Moon Tasks: claim one there, then back to the win screen.
@@ -732,18 +732,19 @@ test('home: the Lucky Streak and the Astral Chest side by side, and a full chest
   try {
     // Below level 21 the streak card shows too, and says nothing of a meter not yet met.
     await chestPlayer(page, { unlocked: 10, have: 7, streak: 4 });
-    // The chest's drawing is measured whole: its parts inside (its light, which
-    // is meant to spill as it opens, and gradients with no box) are left out.
+    // The drawings (the chest, the candelabrum) are measured whole: their parts
+    // inside (light meant to spill as the chest opens, gradients and parts
+    // drawn only on the win screen, with no box) are left out.
     const row = () => page.evaluate(() => [...document.querySelectorAll('#progressRow > *')].map(c => {
       const box = c.getBoundingClientRect();
-      const spill = [...c.querySelectorAll('*')].filter(n => !n.parentElement.closest('.ac-art'))
+      const spill = [...c.querySelectorAll('*')].filter(n => !n.parentElement.closest('.ac-art, .ls-art'))
         .filter(n => n.getBoundingClientRect().right > box.right + 0.5 || n.getBoundingClientRect().left < box.left - 0.5);
       return { cls: c.className, width: Math.round(box.width), spill: spill.length };
     }));
     const cards = await row();
     assert.deepEqual(cards.map(c => c.cls.split(' ').slice(1, 2)[0]), ['streak', 'chest'], 'the streak on the left, the chest on the right');
     assert.ok(cards.every(c => c.width < 170 && !c.spill), `two half cards, nothing spilling out: ${JSON.stringify(cards)}`);
-    const says = await page.textContent('#progressRow .streak .prog-sub');
+    const says = await page.textContent('#progressRow .streak'); // its count is on the seal (and said for screen readers)
     assert.ok(/4 wins/.test(says) && !/Meter|Charge/.test(says), `the streak counts, with no meter: ${says}`);
     assert.equal(await page.textContent('#progressRow .chest .prog-sub'), '7/15 ★');
 
@@ -781,7 +782,7 @@ test('the win screen: a chest the stars fill opens by itself in its turn, at onc
     // Left before the chest's turn: nothing is paid yet, and home opens it.
     await chestPlayer(page, { unlocked: 25, have: 13 });
     await win(25);
-    await page.waitForSelector('#modal .chest-row');
+    await page.waitForSelector('#modal .astral-row');
     await page.click('#modalActions >> text=Home');
     await toScreen(page, 'homeScreen');
     assert.equal(await page.evaluate(() => App.player.chestsOpened), 0, 'nothing paid on the way out');
@@ -791,22 +792,22 @@ test('the win screen: a chest the stars fill opens by itself in its turn, at onc
     // A tap for everything now: the chest is open, its rewards out, and no button to claim them.
     await page.evaluate(() => { const p = App.player; p.chestBase = Store.totalStars(p) - 13; Store.save(); });
     await win(26);
-    await page.waitForSelector('#modal .chest-row');
-    await page.click('#modal .result-score');
-    await page.waitForSelector('#modal .chest-row.opened .chest-prize .reward-chip', { state: 'visible' });
+    await page.waitForSelector('#modal .astral-row');
+    await page.click('#modal .vc-plate');
+    await page.waitForSelector('#modal .astral-row.opened .chest-prize .reward-chip', { state: 'visible' });
     const shown = await page.evaluate(() => ({
       opened: App.player.chestsOpened,
-      chest: document.querySelector('#modal .chest-row .astral-chest').className,
+      chest: document.querySelector('#modal .astral-row .astral-chest').className,
       title: document.querySelector('#modal .chest-prize .chest-title').textContent,
-      buttons: document.querySelectorAll('#modal .chest-row button').length,
+      buttons: document.querySelectorAll('#modal .astral-row button').length,
     }));
     assert.deepEqual(shown, { opened: 2, chest: 'astral-chest open', title: 'Astral Chest opened!', buttons: 0 });
 
     // In its turn: the bar fills, the chest wakes, then opens by itself, paid as it starts.
     await page.evaluate(() => { const p = App.player; p.chestBase = Store.totalStars(p) - 13; Store.save(); });
     await win(27);
-    await page.waitForSelector('#modal .chest-row.ready', { timeout: 15000 });
-    await page.waitForSelector('#modal .chest-row .astral-chest.opening', { timeout: 3000 });
+    await page.waitForSelector('#modal .astral-row.ready', { timeout: 15000 });
+    await page.waitForSelector('#modal .astral-row .astral-chest.opening', { timeout: 3000 });
     assert.equal(await page.evaluate(() => App.player.chestsOpened), 3, 'paid as it starts to open');
     await page.waitForSelector('#modal .chest-prize:not(.loot-wait) .reward-chip', { timeout: 4000 });
     assert.equal(await page.textContent('#modal .chest-prize .chest-title'), 'Grand Astral Chest opened!', 'every third is a grand one');
