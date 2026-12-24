@@ -517,7 +517,12 @@ function forgeHome(s, scroll, lit, pressed) {
   for (let i = 0; i < 3; i++) s.flame(24 + i * 12, 138, 0.42, true, i);
   Icons.paint(g, 'chest', 191, 131, 36, { colors: Icons.colors(ui) });
   panel(s, 12, 154, 236, 44, '#6fb6ff'); bars(s, 22, 163, [70, 150, 150, 150]);
-  panel(s, 12, 204, 236, 24, '#a98bff'); bars(s, 22, 212, [90, 130]);
+  // The Grimoire: a little scroll between two lacquer rollers, its seal hanging at the left.
+  g.fillStyle = '#f1e6cc'; g.fillRect(18, 206, 224, 20);
+  [12, 242].forEach(x => { g.fillStyle = ui.seal; rrect(g, x, 203, 6, 26, 2); g.fill(); g.fillStyle = ui.foil; g.fillRect(x - 1, 202, 8, 2.4); g.fillRect(x - 1, 227.6, 8, 2.4); });
+  g.strokeStyle = ui.seal; g.lineWidth = 1; g.beginPath(); g.moveTo(31, 203); g.lineTo(33, 210); g.moveTo(39, 203); g.lineTo(37, 210); g.stroke();
+  g.beginPath(); g.arc(35, 216, 7, 0, Math.PI * 2); g.fillStyle = '#b6bdc9'; g.fill(); g.strokeStyle = 'rgba(0,0,0,0.45)'; g.stroke();
+  g.fillStyle = 'rgba(59,42,28,0.55)'; g.fillRect(50, 211, 80, 3); g.fillRect(50, 218, 120, 2.4);
   // The Curio Shelf (js/menu.js): two lacquer shelves, a name plate for each
   // thing, and the things standing on them.
   const lacquer = (x, y, w, h) => { g.fillStyle = ui.card2; g.fillRect(x, y, w, h); g.save(); g.globalAlpha = 0.45; g.fillStyle = ui.seal; g.fillRect(x, y, w, h); g.restore(); g.fillStyle = ui.foil; g.fillRect(x, y + 1.6, w, 0.7); };

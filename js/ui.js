@@ -879,16 +879,67 @@ function shelfButton(id, open) {
   });
 }
 
-// ---------- Grimoire ----------
-// A sigil: its glyph on a disc of its tier's metal (0 = not yet inscribed).
-function sigilEl(glyph, tier, size = '56px') {
-  return el('span', { class: `sigil t${tier}`, style: { '--size': size }, 'aria-hidden': 'true', plain: `${glyph}\uFE0E` });
+// ---------- Grimoire: the Sealed Charter ----------
+// The Grimoire is a charter on vellum, and each sigil's tier the seal hung
+// from it on silk cords, as on old royal charters: a lead bulla (round and
+// plain), a silver seal (scalloped), a gold bulla (rayed: the Golden Bull)
+// and the Stone, an eight-pointed red star. Shape, metal and glyph tell the
+// tiers apart. A claim is a seal pressed: a brass matrix comes down on the
+// red wax. The metals' gradients are in index.html (#sealM1…#sealM4).
+const sealGlyph = ch => `${ch}︎`;
+// A seal: the sigil's glyph struck in the middle, the tier's at its foot.
+// tier 0: the empty place for one. cords: hung on its silk cords (64 x 78).
+function sealSvg(glyph, tier, { cords = true, cls = '' } = {}) {
+  const { pol, r2 } = Art, cx = 32, cy = cords ? 42 : 32, R = 27;
+  const ring = (f, n) => Array.from({ length: n }, (_, i) => { const a = i * (360 / n); return `${i ? 'L' : 'M'}${pol(cx, cy, f(a * Math.PI / 180), a).map(r2).join(' ')}`; }).join('') + 'Z';
+  const shape = [
+    null,
+    ring(t => R * (1 + 0.025 * Math.sin(5 * t) + 0.018 * Math.cos(3 * t + 1)), 60),
+    ring(t => R * (0.93 + 0.07 * Math.abs(Math.cos(7 * t))), 112),
+    Array.from({ length: 48 }, (_, i) => `${i ? 'L' : 'M'}${pol(cx, cy, i % 2 ? R * 0.86 : R * 1.02, i * 7.5).map(r2).join(' ')}`).join('') + 'Z',
+    Array.from({ length: 16 }, (_, i) => `${i ? 'L' : 'M'}${pol(cx, cy, i % 2 ? R * 0.74 : R * 1.04, i * 22.5).map(r2).join(' ')}`).join('') + 'Z',
+  ][tier];
+  const cordsHtml = cords ? '<path class="cd" d="M24 -6C25 4 27 10 29 18M40 -6C39 4 37 10 35 18"/><path class="cdt" d="M24 -6C25 4 27 10 29 18M40 -6C39 4 37 10 35 18"/>' : '';
+  const gl = escHtml(sealGlyph(glyph));
+  let face;
+  if (!tier) face = `<circle class="e0" cx="${cx}" cy="${cy}" r="${R - 2}"/><text class="g0" x="${cx}" y="${cy + 1}">${gl}</text>`;
+  else {
+    const inner = tier === 4
+      ? `<path class="ft" d="${Array.from({ length: 8 }, (_, i) => `M${cx} ${cy}L${pol(cx, cy, R * 1.04, i * 45).map(r2).join(' ')}`).join('')}"/><circle class="ed" cx="${cx}" cy="${cy}" r="13.5"/>`
+      : `<circle class="rg" cx="${cx}" cy="${cy}" r="${R - 7}"/><circle class="rgl" cx="${cx}" cy="${cy + 0.8}" r="${R - 7}"/>`
+        + (tier === 1 ? `<circle class="pt" cx="${cx - 12}" cy="${cy - 11}" r="1"/><circle class="pt" cx="${cx + 13}" cy="${cy + 8}" r="0.9"/><circle class="pt" cx="${cx + 9}" cy="${cy - 14}" r="0.7"/>` : '');
+    face = `<path class="sh" d="${shape}" transform="translate(1.2 2.4)"/><path class="ed" d="${shape}"/>${inner}`
+      + (tier === 4 ? '' : `<path class="hl" d="M${cx - 18} ${cy - 6}A19 19 0 0 1 ${cx - 6} ${cy - 18}"/>`)
+      + `<text class="g" x="${cx}" y="${cy + 0.5}">${gl}</text><text class="m" x="${cx}" y="${cy + (tier === 4 ? 21.5 : 23.4)}">${escHtml(sealGlyph(SIGIL_TIERS[tier - 1].glyph))}</text>`;
+  }
+  return `<svg class="ch-seal t${tier} ${cls}" viewBox="${cords ? '0 -6 64 78' : '0 0 64 64'}" aria-hidden="true"><circle class="glow" cx="${cx}" cy="${cy}" r="34" fill="url(#sealGlow)"/><g class="bd">${cordsHtml}${face}</g></svg>`;
 }
+// A sigil's seal as an element (size: its width; hung on cords, it's a little taller).
+const sigilEl = (glyph, tier, size = '56px', cords = false) => el('span', { class: `ch-sigil${cords ? ' corded' : ''}`, style: { '--size': size }, 'aria-hidden': 'true', html: sealSvg(glyph, tier, { cords }) });
+// The ink rule: a bar written in ink on the vellum, k from 0 to 1.
+const inkRule = k => `<span class="ch-ink" style="--k:${Math.round(U.clamp(k, 0, 1) * 100)}%"><i></i></span>`;
+// Sparks bursting from the middle of their box (with .just or .tap on a parent).
+function sealSparks(n = 10, r = 46, cls = '') {
+  return `<span class="ch-sparks ${cls}" aria-hidden="true">${Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * 360 + (i % 2 ? 14 : -8), d = r * (i % 3 === 0 ? 1 : i % 3 === 1 ? 0.72 : 0.86);
+    const [x, y] = Art.pol(0, 0, d, a);
+    return `<i style="--x:${x}px;--y:${y}px;--d:${(i % 4) * 0.05}s;--s:${i % 3 === 0 ? 10 : 7}px"></i>`;
+  }).join('')}</span>`;
+}
+// The brass matrix that presses a seal.
+const SEAL_MATRIX = '<svg class="ch-mx" viewBox="0 0 50 66" aria-hidden="true"><path class="hd" d="M19 2h12q3 0 3 3v22q0 3 3 5l2 2H11l2-2q3-2 3-5V5q0-3 3-3Z"/><path class="br" d="M8 34h34l2 6v14H6V40Z"/><path class="br" d="M5 54h40v6H5Z"/></svg>';
+const SEAL_PRESS = 460;
 
 const tierName = t => SIGIL_TIERS[t - 1].short || SIGIL_TIERS[t - 1].name;
 
 // The highest new tier of each sigil, for showing.
 const topTiers = list => [...new Map(list.map(x => [x.sigil.id, x])).values()];
+
+// How far a sigil is from its last tier to its next (0-1), as every bar of it shows.
+function sigilK(pr) {
+  if (pr.goal === null) return 1;
+  return U.clamp((pr.value - pr.from) / (pr.goal - pr.from), 0, 1);
+}
 
 // Inscribe sigil tiers newly reached and pay their stardust. Returns them.
 // A new tier's stardust waits to be claimed on its sigil's page (claimSigil).
@@ -916,15 +967,15 @@ function sigilToast(list) {
   Sound.praise();
 }
 
-// A tier's stardust, claimed on its sigil's page: its button becomes the tier's tick.
-function claimSigil(s, tier, button, onClaim) {
+// A tier's stardust, claimed on its sigil's page. It is paid at once; the
+// press (the matrix coming down on the wax) is only to see.
+function claimSigil(s, tier, onClaim) {
   const p = App.player, dust = Grimoire.claim(p, s.id, tier);
-  if (!dust) return;
+  if (!dust) return 0;
   grant(p, { stardust: dust }, 'grimoire');
   Sound.powerup();
-  toast(`✨ +${dust} stardust`);
-  button.replaceWith(el('span', { class: 'st-state', text: '✓' }));
   onClaim?.();
+  return dust;
 }
 const renderHomeIfShown = () => { if (App.screen === 'homeScreen') renderGrimoireStrip(); };
 
@@ -938,31 +989,35 @@ function whenHomeFree(p, fn, delay = 800, tries = 20) {
   }, delay);
 }
 
-// Win screen: sigils inscribed by this level. Its stardust is paid already;
-// the row waits (see .claim) until the player has looked at the sigils.
+// Win screen: sigils inscribed by this level, a line of the ledger: the
+// newest seal falls in on its cords, and a line for each sigil is stamped in
+// under the title. Its stardust waits (see .claim) until it is claimed on the
+// sigils' pages.
 function sigilWinRow(list) {
   if (!list.length) return null;
-  const top = topTiers(list);
-  Sound.praise();
-  // Like the Moon Task row: it glows with what there is to claim until it is all claimed.
-  const end = el('span');
+  const top = topTiers(list), last = top[top.length - 1];
+  const end = el('span', { class: 'ch-end' });
   const show = () => {
     const n = Grimoire.owed(App.player, list);
     row.classList.toggle('claim', n > 0);
-    end.className = n ? 'claim-pill' : 'chest-count';
+    end.className = `ch-end ${n ? 'claim-pill' : 'chest-count'}`;
     Icons.setText(end, n ? `Claim ${n} ✨` : 'Claimed ✓');
   };
   const row = el('button', {
-    type: 'button', class: 'chest-row tap-row sigil-row',
+    type: 'button', class: 'chest-row tap-row sigil-row ch ch-row',
     onclick: () => { Sound.click(); openSigils(list, show); },
   }, [
-    el('span', { class: 'sigil-row-icons halo' }, top.slice(0, 3).map(x => sigilEl(x.sigil.glyph, x.tier, '34px'))),
-    el('span', { class: 'chest-main' }, [
-      el('span', { class: 'chest-title', text: top.length === 1 ? 'Sigil inscribed!' : `${top.length} sigils inscribed!` }),
-      el('span', { class: 'sigil-row-sub', text: top.map(x => `${x.sigil.name}: ${tierName(x.tier)}`).join(' · ') }),
-    ]),
+    el('span', { class: 'vc-md', html: sealSvg(last.sigil.glyph, last.tier) }),
+    el('span', { class: 'chest-main' }, el('span', { class: 'chest-title', text: top.length === 1 ? 'Sigil inscribed!' : `${top.length} sigils inscribed!` })),
+    el('span', { class: 'ch-lines', html: top.map((x, i) => `<span class="ch-rl" style="--i:${i}">${sealSvg(x.sigil.glyph, x.tier, { cords: false })}<span><b>${escHtml(x.sigil.name)}</b>: ${escHtml(tierName(x.tier))}</span></span>`).join('') }),
     end,
   ]);
+  row.shown = () => {
+    Sound.praise();
+    if (U.reducedMotion()) return;
+    replayClass(row, 'arrive');
+    setTimeout(() => row.classList.remove('arrive'), 2600);
+  };
   show();
   return row;
 }
@@ -974,8 +1029,8 @@ function grimoireAwakens(list) {
     title: 'The Grimoire awakens',
     body: el('div', {}, [
       el('p', { class: 'fest-icon', 'aria-hidden': 'true', text: '📖' }),
-      el('p', { text: `A book of sigils, written by what you do. Each one is transmuted as you go: lead, then silver, then gold, and at last the Philosopher’s Stone. Your deeds are already in it:` }),
-      el('div', { class: 'sigil-awaken' }, top.map(x => sigilEl(x.sigil.glyph, x.tier, '44px'))),
+      el('p', { text: `A charter of sigils, written by what you do. Each is sealed as you go: in lead, then silver, then gold, and at last with the Philosopher’s Stone. Your deeds are already on it:` }),
+      el('div', { class: 'sigil-awaken ch' }, top.map(x => sigilEl(x.sigil.glyph, x.tier, '48px', true))),
       el('p', { class: 'muted', text: `${list.length} ${list.length === 1 ? 'sigil' : 'sigils'} inscribed` }),
       rewardChips({ stardust: Grimoire.reward(list) }),
     ]),
@@ -984,97 +1039,108 @@ function grimoireAwakens(list) {
   Sound.praise();
 }
 
-// Home: the sigil nearest its next tier; or, while stardust waits to be
-// claimed, the sigil that earned it, glowing like a win screen row with
-// something waiting (.claim), and a tap opens its page to claim it.
+// Home: a little scroll unrolled between two lacquer rollers above the
+// shelf, its seal hanging at the left: the sigil nearest its next tier, with
+// the count, the name, how far, and the ink rule; while stardust waits, the
+// seal of the sigil that earned it glows and the line is a foil pill to
+// claim it; with every sigil the Stone, the Work is done.
 function renderGrimoireStrip() {
   const p = App.player;
   const c = Grimoire.count(p), near = Grimoire.nearest(p);
   const owing = topTiers(Grimoire.owing(p)), strip = $('grimoireStrip');
-  strip.classList.toggle('claim', owing.length > 0);
+  let seal, name, line, label, state;
   if (owing.length) {
-    const top = owing[owing.length - 1];
-    strip.replaceChildren(
-      el('span', { class: 'halo' }, sigilEl(top.sigil.glyph, top.tier, '42px')),
-      el('span', { class: 'gs-main' }, [
-        el('b', { text: 'Grimoire' }),
-        el('span', { text: owing.length === 1 ? `${top.sigil.name}: ${tierName(top.tier)} inscribed!` : `${owing.length} sigils inscribed!` }),
-      ]),
-      el('span', { class: 'claim-pill gs-claim' }, [el('span', { class: 'gs-claim-word', text: 'Claim' }), el('span', { class: 'gs-claim-n', text: `${Grimoire.owed(p)} ✨` })]),
-    );
-    return;
+    const top = owing[owing.length - 1], dust = Grimoire.owed(p);
+    state = 'claim';
+    seal = sealSvg(top.sigil.glyph, top.tier);
+    name = owing.length === 1 ? `${top.sigil.name}: ${tierName(top.tier)}` : `${owing.length} sigils inscribed`;
+    line = `<span class="ch-pill">${Icons.html(`Claim ${dust} ✨`)}</span>`;
+    label = `Grimoire: ${owing.length === 1 ? `${top.sigil.name}: ${tierName(top.tier)} inscribed!` : `${owing.length} sigils inscribed!`} Claim ${dust} stardust`;
+  } else if (near) {
+    state = 'near';
+    const pr = near.pr, l = `${U.fmtNum(pr.value)}/${U.fmtNum(pr.goal)} to ${tierName(pr.tier + 1)}`;
+    seal = sealSvg(near.s.glyph, pr.tier);
+    name = near.s.name;
+    line = `<span class="ch-ln">${escHtml(l)}</span>${inkRule(near.k)}`;
+    label = `Grimoire: ${near.s.name}, ${l}; ${c.earned} of ${c.total} inscribed`;
+  } else {
+    state = 'done';
+    seal = sealSvg('✶', 4);
+    name = 'The Great Work is done';
+    line = '<span class="ch-ln">Every seal is the Stone</span>';
+    label = 'Grimoire: every sigil is the Stone. The Great Work is done.';
   }
-  strip.replaceChildren(
-    near ? sigilEl(near.s.glyph, near.pr.tier, '42px') : el('span', { class: 'gs-book', 'aria-hidden': 'true', text: '📖' }),
-    el('span', { class: 'gs-main' }, [
-      el('b', { text: 'Grimoire' }),
-      el('span', { text: near ? `${near.s.name}: ${U.fmtNum(near.pr.value)}/${U.fmtNum(near.pr.goal)} to ${tierName(near.pr.tier + 1)}` : 'Every sigil is the Stone. The Great Work is done.' }),
-      near ? el('span', { class: 'quest-bar' }, el('span', { class: 'quest-fill', style: { width: `${Math.round(near.k * 100)}%` } })) : null,
-    ]),
-    el('span', { class: 'gs-count', text: `${c.earned}/${c.total}` }),
-  );
+  strip.className = `grimoire-strip ch ch-home s-${state}`;
+  strip.setAttribute('aria-label', label);
+  strip.innerHTML = `<span class="ch-scroll" aria-hidden="true"><span class="ch-roll l"></span><span class="ch-roll r"></span><span class="ch-sheet">${seal}${sealSparks(8, 34, 'go')}`
+    + `<span class="ch-txt"><span class="ch-k">Grimoire <b>${c.earned}/${c.total}</b></span><span class="ch-nm">${escHtml(name)}</span>${line}</span></span></span>`;
 }
 
 function openGrimoire() {
   Tuning.use(App.player, 'grimoire');
   noteSigils();
-  renderGrimoire();
+  renderGrimoire(true);
   showScreen('grimoireScreen');
 }
 
-function renderGrimoire() {
+// The Grimoire screen: three charters, one for each group, with the seals
+// hung across them (rows of four, or three for five, so none sits alone).
+function renderGrimoire(intro = false) {
   const p = App.player;
   const c = Grimoire.count(p);
   $('grimoireCount').textContent = `${c.earned}/${c.total}`;
-  const card = s => {
+  let i = 0;
+  const cell = s => {
     const pr = Grimoire.progress(p, s), owed = Grimoire.owed(p, s.id);
-    return el('button', { type: 'button', class: `sigil-card${owed ? ' claim' : ''}`, 'aria-label': `${s.name}: ${pr.tier ? tierName(pr.tier) : 'not yet inscribed'}${owed ? `, ${owed} stardust to claim` : ''}`, onclick: () => { Sound.click(); sigilModal(s, [s], { onChange: renderGrimoire }); } }, [
-      el('span', { class: owed ? 'halo' : '' }, sigilEl(s.glyph, pr.tier)),
-      el('span', { class: 'sc-name', text: s.name }),
-      owed ? el('span', { class: 'claim-pill', text: `Claim ${owed} ✨` })
-      : pr.goal === null
-        ? el('span', { class: 'sc-done', text: 'The Stone ✦' })
-        : el('span', { class: 'quest-bar' }, el('span', { class: 'quest-fill', style: { width: `${Math.min(100, ((pr.value - pr.from) / (pr.goal - pr.from)) * 100)}%` } })),
-    ]);
+    const b = el('button', {
+      type: 'button', class: `ch-cell t${pr.tier}${owed ? ' owes' : ''}${pr.goal === null ? ' top' : ''}`, style: { '--i': i++ % 7 },
+      'aria-label': `${s.name}: ${pr.tier ? tierName(pr.tier) : 'not yet inscribed'}${owed ? `, ${owed} stardust to claim` : ''}`,
+      onclick: () => { Sound.click(); sigilModal(s, [s], { onChange: () => renderGrimoire() }); },
+      html: `${sealSvg(s.glyph, pr.tier)}<span class="nm">${escHtml(s.name)}</span>${inkRule(sigilK(pr))}${owed ? `<span class="ch-tagd">${Icons.html(`${owed} ✨`)}</span>` : ''}`,
+    });
+    return b;
   };
-  $('grimoire').replaceChildren(
-    el('p', { class: 'panel-hint center', text: 'Each sigil is transmuted through the alchemists’ Great Work as you play: from lead to silver to gold, and at last the Philosopher’s Stone.' }),
-    el('div', { class: 'tier-legend' }, SIGIL_TIERS.map((t, i) => el('span', { class: 'tl-item' }, [sigilEl(t.glyph, i + 1, '30px'), el('span', { text: t.short || t.name })]))),
-    ...SIGIL_GROUPS.flatMap(g => [
-      el('h3', { class: 'grimoire-section', text: g.name }),
-      el('p', { class: 'grimoire-sub', text: g.sub }),
-      el('div', { class: 'sigil-grid' }, SIGILS.filter(s => s.group === g.id).map(card)),
-    ]),
+  const box = $('grimoire');
+  box.className = `grimoire ch${intro && !U.reducedMotion() ? ' intro' : ''}`;
+  box.replaceChildren(
+    el('p', { class: 'ch-intro', text: 'Each sigil is sealed in lead, then silver, then gold, and at last with the Philosopher’s Stone.' }),
+    el('div', { class: 'ch-legend', html: SIGIL_TIERS.map((t, n) => `<span>${sealSvg(t.glyph, n + 1, { cords: false })}${escHtml(tierName(n + 1))}</span>`).join('') }),
+    ...SIGIL_GROUPS.map(g => {
+      const list = SIGILS.filter(s => s.group === g.id);
+      return el('section', { class: 'ch-doc' }, [
+        el('h3', { text: g.name }),
+        el('p', { class: 'sub', text: g.sub }),
+        el('div', { class: 'ch-grid', style: { '--c': list.length === 5 || list.length === 3 ? 3 : 4 } }, list.map(cell)),
+      ]);
+    }),
   );
+  if (intro) setTimeout(() => box.classList.remove('intro'), 1600);
 }
 
-// A sigil's page: its lore and the four tiers of the Work. A tier reached is
-// in its metal with a tick, or a button to claim its stardust until it is
-// claimed; the next shows how far along it is; the rest are grey and locked.
-// fresh: tiers just reached ("id:tier"), which glow. onClaim: after a claim.
-function sigilDetail(s, fresh = new Set(), onClaim) {
+// A sigil's page, its own charter: its seal swinging at the top, where it is
+// in the Work, its lore, and the four tiers. A tier reached has its seal and
+// a tick, or a disc of red wax to claim its stardust; the next shows how far
+// along it is, in ink; the rest are faint. fresh: tiers just reached
+// ("id:tier"), marked New. just: a tier claimed this moment, pressed.
+function sigilDetail(s, fresh = new Set(), just = null) {
   const pr = Grimoire.progress(App.player, s);
-  return el('div', { class: 'sigil-detail' }, [
-    sigilEl(s.glyph, pr.tier, '88px'),
-    el('p', { class: 'sigil-lore', text: s.lore }),
-    el('p', { class: 'muted', text: pr.tier ? `${SIGIL_TIERS[pr.tier - 1].name} · ${SIGIL_TIERS[pr.tier - 1].stage}` : 'Not yet inscribed' }),
-    el('div', { class: 'sigil-tiers' }, SIGIL_TIERS.map((t, i) => {
-      const state = i < pr.tier ? 'done' : i === pr.tier ? 'next' : 'locked';
-      const isNew = state === 'done' && fresh.has(`${s.id}:${i + 1}`);
-      return el('div', { class: `sigil-tier ${state}${isNew ? ' fresh' : ''}` }, [
-        sigilEl(s.glyph, i + 1, '30px'),
-        el('span', { class: 'st-text' }, [
-          el('b', {}, [t.short || t.name, isNew ? el('span', { class: 'st-new', text: 'New!' }) : null]),
-          el('span', { text: s.text(s.goals[i]) }),
-          state === 'next' ? el('span', { class: 'quest-bar' }, el('span', { class: 'quest-fill', style: { width: `${Math.min(1, pr.value / s.goals[i]) * 100}%` } })) : null,
-        ]),
-        state === 'done' && Grimoire.owes(App.player, s.id, i + 1)
-          ? el('button', { type: 'button', class: 'btn btn-small btn-primary st-claim', onclick: e => claimSigil(s, i + 1, e.currentTarget, onClaim) }, `Claim ${t.reward}✨`)
-          : el('span', { class: 'st-state', text: state === 'done' ? '✓' : state === 'next' ? `${U.fmtNum(pr.value)}/${U.fmtNum(s.goals[i])}` : '🔒' }),
-      ]);
-    })),
-    s.best ? el('p', { class: 'muted', text: `Your best: ${U.fmtNum(pr.value)}` }) : null,
-  ]);
+  const jt = just && just.startsWith(`${s.id}:`) ? Number(just.split(':')[1]) : 0;
+  const rows = SIGIL_TIERS.map((t, i) => {
+    const n = i + 1, state = i < pr.tier ? 'done' : i === pr.tier ? 'next' : 'locked';
+    const isNew = state === 'done' && fresh.has(`${s.id}:${n}`), owes = state === 'done' && Grimoire.owes(App.player, s.id, n);
+    const end = owes
+      ? `<button type="button" class="ch-wax st-claim" data-tier="${n}"><small>Claim</small><span>${Icons.html(`${t.reward} ✨`)}</span></button>${SEAL_MATRIX}`
+      : `<span class="st">${state === 'done' ? '✓' : state === 'next' ? `${U.fmtNum(pr.value)}/${U.fmtNum(s.goals[i])}` : Icons.svg('lock')}</span>${jt === n ? SEAL_MATRIX : ''}`;
+    return `<div class="ch-t ${state}${isNew ? ' fresh' : ''}${jt === n ? ' just' : ''}" data-n="${n}">${sealSvg(t.glyph, state === 'done' ? n : 0, { cords: false })}`
+      + `<span><b>${escHtml(tierName(n))}${isNew ? '<span class="ch-new">New!</span>' : ''}</b><span class="tx">${escHtml(s.text(s.goals[i]))}</span>${state === 'next' ? inkRule(sigilK(pr)) : ''}</span>${end}</div>`;
+  }).join('');
+  return el('div', {
+    class: `ch-p${jt ? ' just' : ''}`,
+    html: `<div class="ch-big${jt ? ' burst' : ''}">${sealSvg(s.glyph, pr.tier)}${jt ? `${sealSparks(12, 64)}<span class="ch-plus" aria-hidden="true">${Icons.html(`+${SIGIL_TIERS[jt - 1].reward} ✨`)}</span>` : ''}</div>`
+      + `<p class="ch-stage">${escHtml(pr.tier ? `${SIGIL_TIERS[pr.tier - 1].name} · ${SIGIL_TIERS[pr.tier - 1].stage}` : 'Not yet inscribed')}</p>`
+      + `<p class="ch-lore">${escHtml(s.lore)}</p><div class="ch-ts">${rows}</div>`
+      + (s.best ? `<p class="ch-lore ch-best">Your best: ${U.fmtNum(pr.value)}</p>` : ''),
+  });
 }
 
 // One sigil's page, or several to swipe through (left and right, the arrows,
@@ -1082,7 +1148,7 @@ function sigilDetail(s, fresh = new Set(), onClaim) {
 // counts them ("Sigil 1 of 2"), the page nudges sideways as it opens and the
 // next arrow pulses until it is used, so the rest aren't missed.
 function sigilModal(s, list = [s], { over = false, fresh, onChange } = {}) {
-  let i = Math.max(0, list.indexOf(s));
+  let i = Math.max(0, list.indexOf(s)), just = null;
   const many = list.length > 1;
   const page = el('div', { class: 'sigil-page' });
   const dots = many ? el('div', { class: 'sigil-dots', 'aria-hidden': 'true' }, list.map(() => el('span'))) : null;
@@ -1099,7 +1165,8 @@ function sigilModal(s, list = [s], { over = false, fresh, onChange } = {}) {
   const show = d => {
     Icons.setText($('modalTitle'), list[i].name);
     if (many) Icons.setText($('modalKicker'), `Sigil ${i + 1} of ${list.length}`);
-    page.replaceChildren(sigilDetail(list[i], fresh, onChange));
+    page.replaceChildren(sigilDetail(list[i], fresh, just));
+    $('modal').firstElementChild.classList.toggle('has-claim', !!page.querySelector('.ch-wax'));
     page.classList.remove('from-left', 'from-right');
     if (d) { void page.offsetWidth; page.classList.add(d > 0 ? 'from-right' : 'from-left'); }
     if (!many) return;
@@ -1107,6 +1174,20 @@ function sigilModal(s, list = [s], { over = false, fresh, onChange } = {}) {
     prev.disabled = i === 0;
     next.disabled = i === list.length - 1;
   };
+  // A claim: paid at once; the matrix comes down on the wax, then the page
+  // shows the tier's seal pressed, its sparks and the stardust rising.
+  page.addEventListener('click', e => {
+    const b = e.target.closest('.ch-wax');
+    if (!b || b.disabled) return;
+    const sig = list[i], tier = Number(b.dataset.tier);
+    if (!claimSigil(sig, tier, onChange)) return;
+    b.disabled = true;
+    b.classList.remove('st-claim');
+    const press = () => { if (list[i] !== sig || !page.isConnected) return; just = `${sig.id}:${tier}`; show(0); just = null; };
+    if (U.reducedMotion()) { press(); return; }
+    b.closest('.ch-t').classList.add('claiming');
+    setTimeout(press, SEAL_PRESS);
+  });
   // A swipe: mostly sideways, and far enough to mean it.
   let start = null;
   const swipe = many ? {
@@ -1125,6 +1206,7 @@ function sigilModal(s, list = [s], { over = false, fresh, onChange } = {}) {
     kicker: many ? `Sigil ${i + 1} of ${list.length}` : undefined,
     body: el('div', {}, [carousel, dots]),
     actions: [{ label: 'Close', primary: true }],
+    cls: 'ch ch-modal',
     over,
   });
   show(0);
