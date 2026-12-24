@@ -107,7 +107,7 @@ test('a race server that does not answer keeps the race hidden, and the game pla
   try {
     assert.equal(await page.evaluate(() => Race.state), 'offline');
     assert.equal(await raceCardShown(page), false);
-    await page.click('.btn-play', { force: true });
+    await page.click('#playButton', { force: true });
     await page.waitForFunction(() => App.screen === 'gameScreen');
     assert.deepEqual(errors, []);
   } finally { await context.close(); }

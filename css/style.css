@@ -103,7 +103,7 @@ h1, h2, h3, p { margin: 0; }
 .ic.off .star { display: none; }
 .ic.off .rb { stroke: var(--rule) !important; }
 /* On a foil button the icon is printed in black. */
-.btn-primary .ic, .btn-play .ic, .update-banner .ic, .hud-tokens.blessed .ic { --ic-body: var(--jet); --ic-line: var(--jet); --ic-acc: var(--seal); --ic-ink: var(--foil); }
+.btn-primary .ic, .update-banner .ic, .hud-tokens.blessed .ic { --ic-body: var(--jet); --ic-line: var(--jet); --ic-acc: var(--seal); --ic-ink: var(--foil); }
 
 /* A bubble in CSS, lit like the game's: no ring, and light catching the far
    edge in the bubble's own colour. The logo, avatars, Star Map levels and
@@ -153,7 +153,7 @@ h1, h2, h3, p { margin: 0; }
 /* ---------- Cards, buttons, inputs ---------- */
 /* Every card: black stock, one dim foil rule, a hard shadow. */
 .panel, .festival-banner, .prog-card, .quests, .grimoire-strip, .tile, .shop-item, .theme-card,
-.sigil-card, .chapter-head, .player-pick, .side-panel, .race-card, .race-sky, .race-group {
+.sigil-card, .player-pick, .side-panel, .race-card, .race-sky, .race-group {
   background: var(--card);
   border: 2px solid var(--rule);
   border-radius: var(--radius);
@@ -192,13 +192,13 @@ h1, h2, h3, p { margin: 0; }
 }
 .btn:active { transform: scale(0.95); }
 /* Foil buttons: a black inner rule inside the edge, like a stamped plate. */
-.btn-primary, .btn-play {
+.btn-primary {
   background: var(--foil);
   color: var(--jet);
   border: 2.5px solid var(--jet);
   box-shadow: inset 0 0 0 4px var(--foil), inset 0 0 0 5.5px var(--jet), 0 5px 0 var(--jet);
 }
-.btn-primary:active, .btn-play:active { transform: translateY(4px); box-shadow: inset 0 0 0 4px var(--foil), inset 0 0 0 5.5px var(--jet), 0 1px 0 var(--jet); }
+.btn-primary:active { transform: translateY(4px); box-shadow: inset 0 0 0 4px var(--foil), inset 0 0 0 5.5px var(--jet), 0 1px 0 var(--jet); }
 .btn-ghost { background: var(--card); color: var(--foil); border: 2.5px solid var(--foil); box-shadow: 0 5px 0 var(--jet); }
 .btn-ghost:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--jet); }
 /* The win screen's way on (ripen() in js/ui.js): plain while the rewards come
@@ -300,9 +300,148 @@ h1, h2, h3, p { margin: 0; }
 .horo-facts { display: flex; gap: 8px; flex-wrap: nowrap; overflow: hidden; margin-top: 10px; }
 .horo-facts span { font-size: 0.75rem; padding: 4px 10px; border-radius: 6px; background: var(--card2); color: var(--text); white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
 
-.btn-play { flex-direction: column; gap: 0; padding: 18px; width: 100%; position: relative; }
-.play-label { font-family: var(--display); font-weight: 400; font-size: 2rem; line-height: 1.1; letter-spacing: 0.04em; }
-.play-sub { font-size: 0.95rem; font-weight: 900; opacity: 0.85; }
+/* ---------- The Play button (renderPlayButton in js/ui.js) ----------
+   A gilded arched window onto the chapter's constellation (svg.pb-art), with
+   "Play" and the level on a foil plate across its sill (.pb-plate) and, until
+   the day's first win, a wax seal on its corner (.pb-seal). .starting once
+   tapped: it plays its way in over PLAY_START, then the level opens. */
+.play-btn {
+  --pb-start: 900ms;
+  position: relative; display: block; width: 100%; margin: 0; padding: 0; border: 0; background: none;
+  color: var(--text); font: inherit; text-align: center; cursor: pointer;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  /* The paint kit: every colour comes from the theme (plus white and black). */
+  --pbFoil: var(--foil);
+  --pbFoilD: var(--foil2);
+  --pbFoilL: color-mix(in srgb, var(--foil) 45%, #fff);
+  --pbNight: color-mix(in srgb, var(--card) 55%, #000);
+  --pbLight: color-mix(in srgb, var(--foil) 26%, #fff);
+  --pbLine: var(--jet);
+  --pbBody: color-mix(in srgb, var(--seal) 34%, var(--card2));
+  --pbBodyL: color-mix(in srgb, var(--seal) 52%, var(--card2));
+  --pbBodyD: color-mix(in srgb, var(--seal) 22%, var(--jet));
+}
+.play-btn:focus-visible { outline: 3px solid var(--foil); outline-offset: 4px; border-radius: 10px; }
+.pb-stage { position: relative; display: block; width: min(100%, var(--pb-max, 440px)); margin: 0 auto; container-type: inline-size; }
+.pb-art { display: block; width: 100%; height: auto; overflow: visible; }
+.pb-art * { transform-box: view-box; }
+.pb-art .m { fill: var(--pbFoil); stroke: var(--pbLine); stroke-width: 0.6; stroke-linejoin: round; }
+.pb-art .md { fill: var(--pbFoilD); }
+.pb-art .ml { fill: var(--pbFoilL); }
+.pb-art .n { fill: var(--pbNight); }
+.pb-art .j { fill: var(--pbLine); }
+.pb-art .w { fill: var(--pbBody); stroke: var(--pbLine); stroke-width: 0.8; stroke-linejoin: round; }
+.pb-art .wl { fill: var(--pbBodyL); }
+.pb-art .wd { fill: var(--pbBodyD); }
+.pb-art .g { fill: var(--seal); stroke: var(--pbLine); stroke-width: 0.5; }
+.pb-art .lt { fill: var(--pbLight); }
+.pb-art .ln { fill: none; stroke: var(--pbFoil); stroke-width: 0.8; stroke-linecap: round; stroke-linejoin: round; }
+.pb-art .lnd { fill: none; stroke: var(--pbFoilD); stroke-width: 0.6; stroke-linecap: round; stroke-linejoin: round; }
+.pb-art .k { fill: none; stroke: var(--pbLine); stroke-width: 0.6; stroke-linecap: round; stroke-linejoin: round; }
+.pb-art .hl { fill: none; stroke: #fff; stroke-opacity: 0.4; stroke-width: 0.8; stroke-linecap: round; }
+.pb-art .sh { fill: #000; opacity: 0.35; }
+.pb-art .dim { fill: var(--text); opacity: 0.4; }
+.pb-art .glyph { font-family: "Segoe UI Symbol", "Noto Sans Symbols", "Noto Sans Symbols 2", "DejaVu Sans", serif; text-anchor: middle; dominant-baseline: central; }
+.pb-art .fell { font-family: var(--display); text-anchor: middle; dominant-baseline: central; }
+
+/* Text set over the drawing at a place in it (left/top in % of the stage). */
+.pb-at { position: absolute; left: var(--x, 50%); top: var(--y, 50%); transform: translate(-50%, -50%); white-space: nowrap; line-height: 1; pointer-events: none; }
+.pb-label { font-family: var(--display); font-weight: 400; letter-spacing: 0.04em; line-height: 1; }
+.pb-sub { font-weight: 900; line-height: 1.15; }
+/* A foil plate, as the game's foil buttons are: a black inner rule inside the edge. */
+.pb-plate {
+  display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 16px 7px; border-radius: 6px;
+  background: var(--foil); color: var(--jet); border: 2px solid var(--jet);
+  box-shadow: inset 0 0 0 3px var(--foil), inset 0 0 0 4.5px var(--jet), 0 4px 0 var(--jet);
+  transition: transform 0.12s, box-shadow 0.12s;
+}
+.pb-plate .pb-label { font-size: clamp(1.55rem, 8cqw, 2.1rem); }
+.pb-plate .pb-sub { font-size: clamp(0.8rem, 3.9cqw, 0.98rem); opacity: 0.9; }
+.pb-plate .ic { --ic-body: var(--jet); --ic-line: var(--jet); --ic-acc: var(--seal); --ic-ink: var(--foil); }
+.play-btn:is(:active, .is-down) .pb-plate { transform: translate(-50%, calc(-50% + 3px)); box-shadow: inset 0 0 0 3px var(--foil), inset 0 0 0 4.5px var(--jet), 0 1px 0 var(--jet); }
+
+/* ---------- The first-win seal ----------
+   Wax in the theme's seal colour, pressed onto a corner (each option sets
+   where: top/right/bottom/left and --seal-turn). It stamps down when home
+   opens, and a sheen crosses it now and then. */
+.pb-seal {
+  position: absolute; z-index: 3; width: var(--seal-size, 74px); aspect-ratio: 1; pointer-events: none;
+  transform: rotate(var(--seal-turn, -12deg)); animation: pbStamp 0.55s cubic-bezier(.3, .7, .4, 1.2) 0.25s backwards;
+  --wax: var(--seal);
+  --waxD: color-mix(in srgb, var(--seal) 58%, #000);
+  --waxP: color-mix(in srgb, var(--seal) 86%, #000);
+  --waxL: color-mix(in srgb, var(--seal) 62%, #fff);
+}
+.pb-wax { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.pb-wax * { transform-box: view-box; }
+.pb-wax .wxs { fill: #000; opacity: 0.45; }
+.pb-wax .wx { fill: var(--wax); stroke: var(--waxD); stroke-width: 0.8; }
+.pb-wax .wxp { fill: var(--waxP); }
+.pb-wax .wxr { fill: none; stroke: var(--waxD); stroke-width: 1.8; stroke-linecap: round; }
+.pb-wax .wxl { fill: none; stroke: var(--waxL); stroke-width: 1.1; stroke-linecap: round; opacity: 0.8; }
+.pb-wax .wxe { fill: var(--waxD); }
+.pb-wax .wxk { fill: none; stroke: var(--waxD); stroke-width: 1.2; stroke-linecap: round; }
+.pb-wax .sheen { fill: #fff; opacity: 0.22; animation: pbSheen 5.5s ease-in-out 1.2s infinite; }
+.pb-seal-t {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding-top: 9%;
+  color: color-mix(in srgb, var(--text) 40%, #fff); text-shadow: 0 1px 0 var(--waxD), 0 -1px 0 color-mix(in srgb, var(--waxD) 60%, transparent);
+  line-height: 1; white-space: nowrap;
+}
+.pb-seal-t i { font-style: normal; font-size: 0.64rem; font-weight: 900; letter-spacing: 0.01em; }
+.pb-seal-t b { font-size: 1.02rem; font-weight: 900; display: inline-flex; align-items: center; gap: 1px; }
+.pb-seal-t .ic { width: 0.95em; height: 0.95em; vertical-align: 0; --ic-body: var(--waxD); --ic-line: color-mix(in srgb, var(--text) 40%, #fff); --ic-acc: var(--waxL); --ic-ink: var(--waxD); }
+@keyframes pbStamp {
+  0% { opacity: 0; transform: rotate(var(--seal-turn, -12deg)) scale(1.7); }
+  55% { opacity: 1; transform: rotate(var(--seal-turn, -12deg)) scale(0.9, 0.86); }
+  78% { transform: rotate(var(--seal-turn, -12deg)) scale(1.05); }
+  100% { transform: rotate(var(--seal-turn, -12deg)); }
+}
+@keyframes pbSheen { 0%, 70% { transform: translateX(-30px); } 100% { transform: translateX(64px); } }
+
+/* 1. Constellation portal: an arched window onto the chapter's constellation. */
+.pb-portal { --pb-max: 430px; }
+.pb-portal .pb-seal { right: -4px; top: -16px; --seal-turn: 12deg; }
+.pb-portal .pb-plate { z-index: 2; min-width: 58%; }
+.pb-portal .dust { fill: var(--text); opacity: 0.45; }
+.pb-portal .cl { fill: none; stroke: var(--pbFoilD); stroke-width: 0.55; stroke-dasharray: 1.3 1.7; stroke-linecap: round; opacity: 0.8; }
+.pb-portal .cl.won { stroke: var(--pbLight); stroke-dasharray: none; stroke-width: 0.7; opacity: 0.7; }
+.pb-portal .cl.nx { stroke: var(--pbLight); opacity: 0.55; }
+.pb-portal .draw { fill: none; stroke: var(--pbLight); stroke-width: 0.9; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.pb-portal .todo { fill: var(--text); opacity: 0.5; }
+.pb-portal .minor { fill: var(--text); opacity: 0.3; }
+.pb-portal .moon-off { fill: var(--pbLight); fill-opacity: 0.12; stroke: var(--pbFoilD); stroke-width: 0.6; stroke-dasharray: 1.2 1.2; }
+.pb-portal .crater { fill: var(--pbFoilL); opacity: 0.55; }
+.pb-portal .ring { fill: none; stroke: var(--pbLight); stroke-width: 0.8; }
+.pb-portal .shoot { fill: none; stroke: var(--pbLight); stroke-width: 0.7; stroke-linecap: round; stroke-dasharray: 14 100; stroke-dashoffset: 14; }
+.pb-portal .flash { fill: var(--pbLight); opacity: 0; transition: opacity 0.12s; }
+.pb-portal .flood { opacity: 0; }
+/* Idle: the next level's star pulses, the won ones twinkle, a star shoots by now and then. */
+.pb-portal .cur .ring { animation: pbPtRing 2s ease-out infinite; transform-origin: inherit; }
+.pb-portal .cur .halo { animation: pbPtHalo 2s ease-in-out infinite; transform-origin: inherit; }
+.pb-portal .won { animation: pbPtTwinkle 3.2s ease-in-out var(--d, 0s) infinite; }
+.pb-portal .shoot { animation: pbPtShoot 8s linear 2.5s infinite; }
+@keyframes pbPtRing { 0% { transform: scale(0.5); opacity: 1; } 100% { transform: scale(1.9); opacity: 0; } }
+@keyframes pbPtHalo { 50% { opacity: 0.5; } }
+@keyframes pbPtTwinkle { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+@keyframes pbPtShoot { 0% { stroke-dashoffset: 14; opacity: 1; } 9% { stroke-dashoffset: -100; opacity: 1; } 10%, 100% { stroke-dashoffset: -100; opacity: 0; } }
+/* Press: the plate goes down, the glass catches the light. */
+.play-btn.pb-portal:is(:active, .is-down) .flash { opacity: 0.12; }
+/* Tap to start: the line to the next star draws in, the star flares, and the
+   window falls towards it as its light floods the glass. */
+.pb-portal.starting .draw { animation: pbPtDraw 0.28s ease-out both; }
+.pb-portal.starting .cur { animation: pbPtFlare 0.9s cubic-bezier(.3, .7, .4, 1) 0.15s both; }
+.pb-portal.starting .cur .ring { animation: pbPtRing 0.45s ease-out 0.15s 2; }
+.pb-portal.starting .glass { animation: pbPtZoom 0.9s cubic-bezier(.55, 0, .8, .45) both; }
+.pb-portal.starting .flood { animation: pbPtFlood 0.9s ease-in both; }
+.pb-portal.starting .pb-plate { transform: translate(-50%, calc(-50% + 3px)); box-shadow: inset 0 0 0 3px var(--foil), inset 0 0 0 4.5px var(--jet), 0 1px 0 var(--jet); }
+@keyframes pbPtDraw { to { stroke-dashoffset: 0; } }
+@keyframes pbPtFlare { 0% { transform: none; } 35% { transform: scale(2.2) rotate(45deg); } 100% { transform: scale(1.6) rotate(90deg); } }
+@keyframes pbPtZoom { 0%, 25% { transform: none; } 100% { transform: scale(3.4); } }
+@keyframes pbPtFlood { 0%, 30% { opacity: 0; } 100% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .play-btn, .play-btn * { animation: none !important; transition: none !important; }
+}
+
 
 .home-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .tile {
@@ -323,42 +462,195 @@ h1, h2, h3, p { margin: 0; }
 .subbar-title { font-family: var(--serif); font-weight: 400; color: var(--foil); font-size: 1.45rem; }
 .subbar-stat { justify-self: end; font-weight: 900; color: var(--muted); font-size: 0.9rem; }
 
-/* Map */
+/* ---------- The Star Map (openMap in js/ui.js) ----------
+   Gilded glass: won levels gold orbs, the level to play a red lacquer orb in
+   a turning foil ring, locked levels smoked glass that warms the nearer it is
+   (--warm, 0-1). A brass plaque heads each chapter (--plq-fill: its stars over
+   30); its constellation lights from the bottom up as its levels are won.
+   .now marks what a win has just changed, so it plays its change once. */
+@property --warm { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --plq-fill { syntax: '<number>'; inherits: true; initial-value: 0; }
 .map { display: flex; flex-direction: column-reverse; gap: 0; padding: 10px 0 80px; }
+.map-defs { position: absolute; width: 0; height: 0; }
 .chapter { display: flex; flex-direction: column-reverse; align-items: center; position: relative; padding: 0; }
-.chapter-head { display: flex; align-items: center; gap: 12px; padding: 10px 16px; margin: 14px 0 6px; }
-.chapter-glyph { font-size: 2rem; color: var(--foil); font-family: "Segoe UI Symbol", "Noto Sans Symbols", "DejaVu Sans", serif; }
-.chapter-name { font-family: var(--serif); font-weight: 400; font-size: 1.2rem; color: var(--foil); }
-.chapter-sub { font-size: 0.75rem; color: var(--muted); }
+/* Chapters far from the screen are not laid out or painted (a long map has 30 or more). */
+.chapter { content-visibility: auto; contain-intrinsic-size: auto 1060px; }
+.chapter:not(.in-view) * { animation-play-state: paused !important; } /* see watchChapters() */
 .chapter-path { position: relative; width: 100%; }
-.chapter-art { position: absolute; left: 10%; top: 12%; width: 80%; height: 76%; opacity: 0.35; pointer-events: none; }
-.chapter-art line { stroke: var(--foil); stroke-width: 0.6; stroke-linecap: round; }
-.chapter-art circle { fill: var(--text); animation: twinkle 3s ease-in-out infinite paused; }
-.chapter.in-view .chapter-art circle { animation-play-state: running; } /* see watchChapters() */
-@keyframes twinkle { 50% { opacity: 0.3; } }
-.node-row { display: none; }
-/* Level nodes are orbs: beaten ones in foil, the next one in the seal colour. */
-.node {
-  position: absolute; width: 64px; height: 64px; margin-left: -32px; border-radius: 50%;
-  display: grid; place-items: center; font-weight: 900; font-size: 1.2rem;
-  --fill: var(--card2);
-  color: var(--text);
-  transform: translateY(-50%);
-  transition: transform 0.15s;
+.chapter-art { position: absolute; left: 5%; top: 9%; width: 90%; height: 82%; pointer-events: none; overflow: visible; }
+.chapter-art * { transform-box: fill-box; transform-origin: center; }
+.map-line { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.map .node {
+  position: absolute; width: 64px; height: 64px; margin-left: -32px; border-radius: 50%; padding: 0;
+  display: grid; place-items: center; font-weight: 900; font-size: 1.2rem; color: var(--text);
+  transform: translateY(-50%); border: 0; -webkit-tap-highlight-color: transparent; cursor: pointer;
 }
-.node:active { transform: translateY(-50%) scale(0.92); }
-.node.done { --fill: var(--foil); color: var(--jet); }
-.node.current { --fill: var(--seal); color: var(--text); outline: 2.5px solid var(--foil); outline-offset: 5px; animation: nodePulse 1.4s ease-in-out infinite; }
-.node.boss { width: 78px; height: 78px; margin-left: -39px; font-size: 1.6rem; }
-.node.locked { background: var(--card); color: var(--muted); box-shadow: none; border: 2px dashed color-mix(in srgb, var(--danger) 55%, var(--card)); }
-@keyframes nodePulse { 50% { transform: translateY(-50%) scale(1.12); } }
-.node-stars { position: absolute; bottom: -18px; left: 50%; transform: translateX(-50%); font-size: 0.8rem; color: var(--foil); white-space: nowrap; letter-spacing: -1px; text-shadow: 0 1.5px 0 var(--jet), 0 -1px 0 var(--jet); }
-.node-stars .off { color: var(--rule); }
-.node-you { position: absolute; top: -18px; right: -20px; --size: 30px; }
-.node-gift { position: absolute; top: -10px; left: -10px; font-size: 1.3rem; animation: float 2.4s ease-in-out infinite; }
-.map-line { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
-.map-line .trail { fill: none; stroke: var(--rule); stroke-width: 5; stroke-dasharray: 2 12; stroke-linecap: round; }
-.map-line .trail.lit { stroke: var(--foil); stroke-width: 4; stroke-dasharray: none; opacity: 0.7; }
+.map .node:active { scale: 0.92; }
+.map .node.boss { width: 78px; height: 78px; margin-left: -39px; }
+.map .node > * { grid-area: 1 / 1; }
+.map .node:focus-visible { outline: 3px solid var(--foil); outline-offset: 4px; }
+.map .node .craters { width: 100%; height: 100%; overflow: visible; display: block; }
+.node-you { position: absolute; top: -18px; right: -20px; z-index: 3; pointer-events: none; --size: 30px; }
+
+/* A sign drawn in strokes (Art.glyph): an ink stroke under a foil one. */
+.sg { display: block; overflow: visible; }
+.sg path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.sg .sg-u { stroke: var(--sg-u, var(--jet)); stroke-width: var(--sg-uw, 3.8); }
+.sg .sg-o { stroke: var(--sg-o, var(--foil)); stroke-width: var(--sg-w, 1.9); }
+
+.map { --o1-hot: color-mix(in srgb, var(--foil) 45%, #fff); }
+/* Orbs lit like the game's (--gloss, --shade), each in its colour. */
+.map .node {
+  --c: var(--card2);
+  background:
+    var(--gloss),
+    radial-gradient(circle at 44% 42%, transparent 58%, color-mix(in srgb, var(--c), #fff) 72%),
+    var(--shade), var(--c);
+}
+.map .num { font-size: 1.2rem; line-height: 1; }
+.map .node.done { --c: var(--foil); color: var(--jet); }
+.map .node.current { --c: var(--seal); color: var(--text); text-shadow: 0 2px 0 var(--jet); animation: o1Breathe 2.4s ease-in-out infinite; }
+@keyframes o1Breathe { 50% { transform: translateY(-50%) scale(1.06); } }
+.map .ring { position: absolute; inset: -14px; width: calc(100% + 28px); height: calc(100% + 28px); overflow: visible; pointer-events: none; }
+.map .ring g { transform-box: view-box; transform-origin: 0 0; animation: o1Turn 24s linear infinite; }
+.map .ring circle { fill: none; stroke: var(--foil); stroke-width: 1.6; stroke-dasharray: 3 2.2; }
+.map .ring path { fill: var(--o1-hot); stroke: var(--jet); stroke-width: 0.8; }
+@keyframes o1Turn { to { transform: rotate(360deg); } }
+
+/* Locked: smoked glass. The nearer it is (--warm), the more gold light inside it. */
+.map .node.locked {
+  --wp: calc(var(--warm) * 100%);
+  background:
+    radial-gradient(ellipse 24% 13% at 33% 23%, rgba(255, 255, 255, 0.3), transparent 100%),
+    radial-gradient(circle at 50% 50%, transparent 60%, color-mix(in srgb, var(--o1-hot) calc(12% + var(--warm) * 50%), transparent) 69%, transparent 71%),
+    radial-gradient(circle at 50% 58%, color-mix(in srgb, var(--foil) calc(var(--warm) * 62%), transparent) 0, transparent 66%),
+    radial-gradient(circle at 38% 32%, color-mix(in srgb, var(--card2) 85%, #fff 5%), color-mix(in srgb, var(--card) 88%, transparent) 70%, var(--jet) 100%);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--foil) calc(14% + var(--warm) * 40%), transparent), 0 0 calc(4px + var(--warm) * 20px) color-mix(in srgb, var(--foil) calc(var(--warm) * 45%), transparent);
+  color: color-mix(in srgb, var(--o1-hot) calc(var(--warm) * 80%), color-mix(in srgb, var(--muted) 70%, var(--card)));
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.14), 0 -1px 0 rgba(0, 0, 0, 0.8);
+  transition: --warm 0.9s ease;
+}
+
+/* Stars on a black ribbon under a won orb. */
+.map .stars { position: absolute; left: 50%; bottom: -13px; width: 40px; height: 14px; margin-left: -20px; overflow: visible; background: var(--jet); border-radius: 7px; box-shadow: 0 0 0 1.5px var(--jet); }
+.map .boss .stars { bottom: -11px; }
+.map .st { fill: var(--card2); stroke: var(--rule); stroke-width: 0.8; stroke-linejoin: round; }
+.map .st.on { fill: var(--o1-hot); stroke: var(--foil); }
+
+/* The gift, as the game draws it, bobbing. */
+.map .gift { position: absolute; top: -12px; left: -12px; width: 28px; height: 28px; display: grid; place-items: center; --ic-body: var(--card2); --ic-acc: var(--seal); animation: o1Bob 2.6s ease-in-out infinite; }
+.map .gift .ic { width: 26px; height: 26px; filter: drop-shadow(0 2px 0 var(--jet)); }
+@keyframes o1Bob { 50% { transform: translateY(-4px) rotate(5deg); } }
+
+/* Full Moon: seas and craters over the moon's colour. */
+.map .craters .mare { fill: #000; opacity: 0.16; }
+.map .craters .cr { fill: #000; fill-opacity: 0.14; stroke: #fff; stroke-opacity: 0.28; stroke-width: 0.8; }
+.map .node.boss.done { --c: color-mix(in srgb, var(--foil) 82%, #fff); }
+.map .node.boss.current { --c: var(--seal); box-shadow: 0 0 24px color-mix(in srgb, var(--seal) 60%, transparent); }
+.map .node.boss.locked {
+  background: radial-gradient(circle at 40% 36%, color-mix(in srgb, var(--card2) 85%, #fff 6%), var(--card) 70%, var(--jet));
+  box-shadow: inset calc(-2px - var(--warm) * 12px) 0 0 -1px color-mix(in srgb, var(--text) 75%, transparent), 0 0 0 1.5px color-mix(in srgb, var(--foil) 22%, transparent);
+}
+.map .node.boss.locked .craters { opacity: 0.6; }
+
+/* ---- The header: a brass plaque ---- */
+.map .chapter-head { margin: 22px 0 10px; transition: --plq-fill 1s cubic-bezier(.2, .9, .3, 1); }
+.map .plq {
+  position: relative; display: grid; grid-template-columns: 58px minmax(0, 1fr); column-gap: 12px; align-items: center;
+  width: min(272px, 86vw); padding: 10px 16px 10px 12px; border-radius: 7px; border: 2px solid var(--jet);
+  --rv: color-mix(in srgb, var(--foil) 55%, #fff);
+  background:
+    radial-gradient(circle at 7px 7px, var(--rv) 1.2px, var(--jet) 2.2px, transparent 2.8px),
+    radial-gradient(circle at calc(100% - 7px) 7px, var(--rv) 1.2px, var(--jet) 2.2px, transparent 2.8px),
+    radial-gradient(circle at 7px calc(100% - 7px), var(--rv) 1.2px, var(--jet) 2.2px, transparent 2.8px),
+    radial-gradient(circle at calc(100% - 7px) calc(100% - 7px), var(--rv) 1.2px, var(--jet) 2.2px, transparent 2.8px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.06) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, color-mix(in srgb, var(--foil) 72%, #fff) 0, var(--foil) 22%, color-mix(in srgb, var(--foil) 78%, var(--jet)) 100%);
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.45), inset 0 -2px 0 rgba(0, 0, 0, 0.25), inset 0 0 0 4px color-mix(in srgb, var(--foil) 85%, var(--jet)), inset 0 0 0 5px color-mix(in srgb, var(--foil) 45%, var(--jet)), 0 5px 0 var(--jet);
+  color: var(--jet);
+}
+.map .medal {
+  grid-row: span 3; width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; border: 2.5px solid var(--jet);
+  --c: var(--seal);
+  background: var(--gloss), var(--shade), var(--c);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--foil) 55%, #fff), 0 0 0 3.5px var(--jet);
+  --sg-o: var(--o1-hot); --sg-w: 2.2; --sg-uw: 4.4;
+}
+.map .medal .sg { width: 36px; height: 36px; }
+.map .complete .medal { --c: var(--foil); --sg-o: var(--jet); --sg-u: color-mix(in srgb, var(--foil) 50%, #fff); }
+.map .complete.now .medal { animation: o1Medal 1s ease-out; }
+@keyframes o1Medal { 0% { transform: scale(1); } 30% { transform: scale(1.2) rotate(-8deg); } 60% { transform: scale(0.95) rotate(4deg); } 100% { transform: none; } }
+.map .plq-name { margin: 0; font: 400 1.4rem/1 var(--display); text-shadow: 0 1px 0 color-mix(in srgb, var(--foil) 40%, #fff); }
+.map .plq-sub { margin: 2px 0 0; font-size: 0.72rem; font-weight: 800; color: color-mix(in srgb, var(--jet) 78%, var(--foil)); }
+.map .plq-meter { margin: 6px 0 0; display: flex; align-items: center; gap: 7px; }
+.map .plq-meter .bar { flex: 1; height: 9px; border-radius: 5px; background: var(--jet); box-shadow: inset 0 1px 2px #000, 0 1px 0 rgba(255, 255, 255, 0.35); overflow: hidden; position: relative; }
+.map .plq-meter i { position: absolute; inset: 0 auto 0 0; width: calc(var(--plq-fill) * 100%); background: linear-gradient(180deg, color-mix(in srgb, var(--foil) 40%, #fff), color-mix(in srgb, var(--foil) 75%, #fff) 50%, var(--foil)); }
+.map .plq-meter .bar::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), rgba(0, 0, 0, 0.55) calc(10% - 1px) 10%); }
+.map .plq-meter b { display: inline-flex; align-items: center; gap: 3px; font-size: 0.8rem; font-weight: 900; white-space: nowrap; }
+.map .plq-meter svg { width: 12px; height: 12px; fill: var(--jet); }
+.map .chapter-head.now .plq-meter b { animation: o1Count 0.6s ease-out; }
+@keyframes o1Count { 40% { transform: scale(1.3); } }
+.map .plq-no { position: absolute; top: 5px; right: 16px; font: 400 0.8rem/1 var(--display); color: color-mix(in srgb, var(--jet) 70%, var(--foil)); }
+
+/* ---- The constellation ---- */
+.map .chapter-art .l0 { stroke: var(--foil); stroke-opacity: 0.22; stroke-width: 0.5; stroke-dasharray: 1 2; }
+.map .chapter-art .l1, .map .chapter-art .l2 { stroke: var(--foil); stroke-linecap: round; opacity: 0; }
+.map .chapter-art .l1 { stroke-width: 0.8; }
+.map .chapter-art .l2 { stroke-width: 3.2; }
+.map .cs-line.lit .l1 { opacity: 0.75; }
+.map .cs-line.lit.now .l1 { stroke-dasharray: 1; animation: o1Draw 0.7s ease-out 0.25s backwards; }
+.map .dot { fill: var(--text); opacity: 0.35; }
+.map .gl, .map .sp, .map .core { opacity: 0; }
+.map .sp { fill: var(--o1-hot); }
+.map .core { fill: #fff; }
+.map .cs-star.lit .dot { opacity: 0; }
+.map .cs-star.lit .gl { opacity: 0.75; }
+.map .cs-star.lit .sp, .map .cs-star.lit .core { opacity: 1; }
+.map .cs-star.lit.now .sp { animation: o1Flare 0.9s cubic-bezier(.2, .9, .3, 1.3) backwards; }
+.map .cs-star.lit.now .gl { animation: o1GlowIn 1.1s ease-out backwards; }
+@keyframes o1Flare { 0% { transform: scale(0) rotate(-90deg); opacity: 0; } 50% { transform: scale(2.2) rotate(10deg); opacity: 1; } 100% { transform: none; } }
+@keyframes o1GlowIn { 0% { opacity: 0; transform: scale(0.3); } 40% { opacity: 1; transform: scale(1.8); } 100% { opacity: 0.75; transform: none; } }
+@keyframes o1Draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.map .halo { opacity: 0; }
+.map .complete .halo { opacity: 1; }
+.map .complete .cs-line .l2 { opacity: 0.18; }
+.map .complete .cs-line .l1 { opacity: 1; }
+.map .complete .cs-star .sp { animation: o1Twinkle 3s ease-in-out calc(var(--i) * -0.7s) infinite; }
+.map .complete.now .halo { animation: o1HaloIn 1.6s ease-out; }
+.map .complete.now .l2 { animation: o1HaloIn 1.6s ease-out; }
+@keyframes o1HaloIn { 0% { opacity: 0; } 40% { opacity: 1; } }
+@keyframes o1Twinkle { 50% { transform: scale(0.65); opacity: 0.7; } }
+
+/* ---- The path: dark beads ahead, a gold rule behind ---- */
+.map .map-line path { fill: none; stroke-linecap: round; }
+.map .t0 { stroke: var(--rule); stroke-width: 4.5; stroke-dasharray: 0.1 11; opacity: 0.7; }
+.map .t1 { stroke: var(--jet); stroke-width: 7; opacity: 0; }
+.map .t2 { stroke: var(--foil); stroke-width: 3.5; opacity: 0; }
+.map .seg.lit .t1 { opacity: 0.9; }
+.map .seg.lit .t2 { opacity: 1; }
+.map .seg.lit .t0 { opacity: 0; }
+.map .seg.now :is(.t1, .t2) { stroke-dasharray: 1; animation: o1Draw 0.6s ease-in-out backwards; }
+.map .seg.now .t0 { opacity: 0.7; animation: o1Fade 0.6s ease-in forwards; }
+@keyframes o1Fade { to { opacity: 0; } }
+
+/* ---- The win ---- */
+.map .fx { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; opacity: 0; }
+/* Won: the red melts into gold, a ring of light leaves it, its stars pop in. */
+.map .node.done.now { animation: o1Pop 0.7s cubic-bezier(.2, .9, .3, 1.3); }
+.map .node.done.now .fx { background: var(--gloss), var(--shade), var(--seal); box-shadow: 0 0 0 0 var(--o1-hot); animation: o1Melt 0.8s ease-out; }
+.map .node.done.now .st.on { animation: o1StarIn 0.5s cubic-bezier(.2, .9, .3, 1.5) calc(0.45s + var(--k) * 0.17s) backwards; }
+.map .node.done.now .stars { animation: o1RibbonIn 0.35s ease-out 0.3s backwards; }
+@keyframes o1Pop { 0% { transform: translateY(-50%) scale(1); } 30% { transform: translateY(-50%) scale(1.22); } 100% { transform: translateY(-50%); } }
+@keyframes o1Melt { 0% { opacity: 1; box-shadow: 0 0 0 0 var(--o1-hot); } 60% { opacity: 0; box-shadow: 0 0 0 22px transparent; } 100% { opacity: 0; } }
+@keyframes o1StarIn { from { transform: scale(0) rotate(-120deg); } }
+@keyframes o1RibbonIn { from { transform: scaleX(0); } }
+/* Woken: the glass fills with light, then turns red, and its ring spins in. */
+.map .node.current.now { animation: o1Wake 0.9s cubic-bezier(.2, .9, .3, 1.2), o1Breathe 2.4s ease-in-out 0.9s infinite; }
+.map .node.current.now .fx { background: radial-gradient(circle at 50% 55%, var(--o1-hot), var(--foil) 40%, transparent 70%), radial-gradient(circle at 38% 32%, var(--card2), var(--jet)); animation: o1Ignite 0.9s ease-out; }
+.map .node.current.now .ring { animation: o1RingIn 0.9s cubic-bezier(.2, .9, .3, 1.2) 0.2s backwards; }
+@keyframes o1Wake { 0% { transform: translateY(-50%) scale(0.9); } 50% { transform: translateY(-50%) scale(1.15); } 100% { transform: translateY(-50%); } }
+@keyframes o1Ignite { 0% { opacity: 1; } 45% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes o1RingIn { from { transform: scale(0.4) rotate(-120deg); opacity: 0; } }
 
 /* Forge */
 .choice-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
@@ -523,15 +815,7 @@ h1, h2, h3, p { margin: 0; }
 .modal-body { color: var(--text); line-height: 1.45; }
 .modal-body .muted { color: var(--muted); font-size: 0.92rem; }
 
-.stars-row { display: flex; justify-content: center; gap: 10px; margin: 6px 0 14px; }
-.big-star { font-size: 3.2rem; color: var(--rule); text-shadow: 0 3px 0 var(--jet); transform: scale(0.4); transition: none; }
-.big-star.lit { color: var(--foil); animation: starPop 0.55s cubic-bezier(.2, .9, .3, 1.6) forwards; }
-.big-star:nth-child(2) { font-size: 4rem; margin-top: -12px; }
 @keyframes starPop { 0% { transform: scale(0.2) rotate(-90deg); } 100% { transform: scale(1) rotate(0); } }
-/* Played once (see settle in js/ui.js): back from a window opened over the
-   win screen, its stars, stats and new best stay as they ended. */
-.big-star.lit.settled { animation: none; transform: none; }
-.stat-card.flipped.settled, .new-best.settled { animation: none; }
 .result-score { font-size: 2.2rem; font-weight: 900; font-variant-numeric: tabular-nums; }
 .result-lines { display: flex; flex-direction: column; gap: 6px; margin: 12px 0 4px; }
 .result-line { display: flex; justify-content: space-between; padding: 8px 14px; border-radius: 6px; background: var(--card2); font-size: 0.95rem; }
@@ -601,29 +885,200 @@ h1, h2, h3, p { margin: 0; }
 .toggle { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-radius: 6px; background: var(--card2); }
 .toggle input { width: 22px; height: 22px; accent-color: var(--foil); }
 
-/* Daily fortune: three cards from the deck, black and foil like the rest. */
-.tarot-row { display: flex; justify-content: center; gap: 10px; perspective: 900px; margin: 10px 0; }
-.tarot { width: 30%; max-width: 110px; aspect-ratio: 2 / 3.2; position: relative; transform-style: preserve-3d; transition: transform 0.8s cubic-bezier(.3, 1.4, .5, 1); animation: tarotFloat 3s ease-in-out infinite; }
-.tarot:nth-child(2) { animation-delay: -1s; }
-.tarot:nth-child(3) { animation-delay: -2s; }
-@keyframes tarotFloat { 50% { translate: 0 -6px; } }
-.tarot.flipped { transform: rotateY(180deg); animation: none; }
-.tarot.faded { opacity: 0.35; filter: grayscale(0.6); }
-.tarot-face {
-  position: absolute; inset: 0; border-radius: 8px; backface-visibility: hidden; -webkit-backface-visibility: hidden;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 6px;
-  border: 2px solid var(--foil); box-shadow: inset 0 0 0 3px var(--card), inset 0 0 0 4.5px var(--foil2), 0 5px 0 var(--jet);
+/* ---------- The Daily Fortune (openFortune in js/ui.js, its art in js/tarot.js) ----------
+   .fortune                       the window's body; states:
+     .chosen                      a card was picked (as the game grants the gift)
+     .gifted                      from --fo-gift-at: the gift shows, the meaning replaces the ask
+     .done                        from --fo-end: resting, nothing left to play
+     .still                       drawn straight into its state (already drawn today)
+   .fo-spread                     the reading cloth (.fo-cloth) and three cards
+   button.fo-card.c0|c1|c2        a card; .picked or .passed once chosen
+     .fo-lift > .fo-turn          its float, and its turn (rotateY)
+       .fo-back                   the Eye of Fate
+       .fo-face                   the arcana's painted face, .fo-num, .fo-plate (name + gift)
+   .fo-result                     chips for powerups and a life, the streak line
+   Placement is by custom properties on .fo-card: --x, --y (from the middle),
+   --r (turn), --s (size), with --hy, --hs for the card under the finger. */
+.fortune {
+  --fo-gift-at: 1000ms; --fo-end: 1900ms;
+  container-type: inline-size; position: relative;
 }
-.tarot-back {
-  background:
-    var(--star) no-repeat left 8px top 8px / 8px, var(--star) no-repeat right 8px top 8px / 8px,
-    var(--star) no-repeat left 8px bottom 8px / 8px, var(--star) no-repeat right 8px bottom 8px / 8px,
-    var(--card);
-  font-size: 2.2rem; color: var(--foil);
+.fo-ask { display: grid; min-height: 2.9em; align-items: center; margin: 0 0 2px; }
+.fo-ask > span { grid-area: 1 / 1; transition: opacity 0.4s, translate 0.4s; }
+.fo-meaning { opacity: 0; translate: 0 6px; color: var(--muted); font-style: italic; font-size: 0.95rem; }
+.fortune.gifted .fo-q { opacity: 0; translate: 0 -6px; }
+.fortune.gifted .fo-meaning { opacity: 1; translate: none; }
+
+.fo-spread {
+  --cw: 30cqi; --ch: calc(var(--cw) * 1.6); --grow: 1.3;
+  position: relative; height: var(--sh, calc(var(--ch) * 1.36 + 12px)); margin: 4px 0 2px;
 }
-.tarot-front { background: var(--card); color: var(--text); transform: rotateY(180deg); }
-.tarot-front .tg { font-size: 2.2rem; color: var(--foil); font-family: "Segoe UI Symbol", "Noto Sans Symbols", "DejaVu Sans", serif; }
-.tarot-front .tn { font-family: var(--serif); font-weight: 400; font-size: 0.78rem; line-height: 1.1; text-align: center; color: var(--foil); }
+.fo-decor { position: absolute; pointer-events: none; }
+.fo-card {
+  position: absolute; left: calc(50% - var(--cw) / 2); top: calc(50% - var(--ch) / 2);
+  width: var(--cw); height: var(--ch); padding: 0; border: 0; background: none; color: inherit;
+  border-radius: 7px; z-index: 1; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transform-origin: var(--o, 50% 50%);
+  translate: var(--x, 0px) calc(var(--y, 0px) + var(--hy, 0px));
+  rotate: var(--r, 0deg); scale: calc(var(--s, 1) * var(--hs, 1));
+  transition: translate 0.55s cubic-bezier(.2, .9, .3, 1.1), rotate 0.55s cubic-bezier(.2, .9, .3, 1.1), scale 0.55s cubic-bezier(.2, .9, .3, 1.15);
+}
+.fo-card:focus-visible { outline: none; }
+.fo-card:focus-visible .fo-back { outline: 3px solid var(--foil); outline-offset: 3px; }
+/* The card under the finger lifts (a mouse's pointer, a finger held down, the keyboard). */
+.fortune:not(.chosen) .fo-card:is(:hover, :active, :focus-visible, .hov) { --hy: calc(var(--ch) * -0.09); --hs: 1.05; z-index: 2; }
+.fortune.chosen .fo-card { cursor: default; transition-delay: var(--move-at, 0s); }
+/* The passed cards wait for the picked one to leave its place (--move-at, the design's), then step aside. */
+.fo-lift { position: absolute; inset: 0; perspective: 700px; }
+.fo-turn {
+  position: absolute; inset: 0; transform-style: preserve-3d;
+  transition: transform 0.7s cubic-bezier(.3, 1.25, .5, 1) 0.2s;
+}
+.fo-back, .fo-face {
+  position: absolute; inset: 0; border-radius: 7px; overflow: hidden;
+  backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  box-shadow: 0 4px 0 var(--jet), 0 6px 14px rgba(0, 0, 0, 0.35);
+}
+.fo-back > svg, .fo-face > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.fo-face { transform: rotateY(180deg); background: var(--card); }
+/* Chosen: the picked card comes to the middle and grows; the other two step to the sides.
+   (These outrank a design's own placing, .fo-N .fo-card.cK; a design overrides them with .fo-N.chosen …) */
+.fortune.chosen .fo-spread .fo-card.picked { z-index: 3; --x: 0px; --y: calc(var(--ch) * 0.01); --r: 0deg; --s: var(--grow); }
+.fo-card.picked .fo-turn, .fortune.all .fo-card.passed .fo-turn { transform: rotateY(180deg); }
+/* The two left behind: dimmed with a veil (not a filter, which stalls phones in motion). */
+.fo-card::after {
+  content: ''; position: absolute; inset: 0; border-radius: 7px; background: var(--jet);
+  opacity: 0; transition: opacity 0.5s; pointer-events: none; z-index: 2;
+}
+.fo-card.passed::after { opacity: 0.55; }
+.fortune.chosen .fo-spread .fo-card.passed { --s: 0.82; --r: calc(var(--side) * 6deg); --x: calc(var(--side) * var(--cw) * 1.13); --y: calc(var(--ch) * 0.1); }
+.fo-card.c0 { --side: -1; } .fo-card.c1 { --side: var(--px, 0); } .fo-card.c2 { --side: 1; }
+/* A side card picked: the middle one steps over to its place. */
+.fortune.p0 { --px: -1; } .fortune.p2 { --px: 1; }
+/* Extra: the other two turn over too, a little smaller than the picked one, so all three fit. */
+.fortune.all .fo-spread .fo-card.picked { --s: var(--grow-all, 1.12); }
+.fortune.all .fo-spread .fo-card.passed { --s: var(--pass-all, 0.95); --x: calc(var(--side) * var(--cw) * var(--gap-all, 1.08)); --r: calc(var(--side) * 3deg); --y: calc(var(--ch) * 0.06); }
+.fortune.all .fo-card.passed::after { opacity: 0.25; transition-delay: 0.3s; }
+.fortune.all .fo-card.passed .fo-turn { transition-delay: calc(var(--k, 0) * 0.18s); }
+
+/* The painted face: its number at the top, its name plate at the foot, and
+   the gift (stardust) written on the plate once given. */
+.fo-face { color: var(--foil); }
+.fo-face::before {
+  content: ''; position: absolute; inset: 0; border-radius: 7px; z-index: 1; pointer-events: none;
+  border: 2px solid var(--foil); box-shadow: inset 0 0 0 3px var(--card), inset 0 0 0 4px var(--foil2);
+}
+.fo-num {
+  position: absolute; left: 0; right: 0; top: 3.2%; text-align: center; z-index: 1;
+  font: 400 calc(var(--cw) * 0.085)/1 var(--serif); letter-spacing: 0.04em; color: var(--foil);
+}
+.fo-plate {
+  position: absolute; left: 8%; right: 8%; bottom: 4.5%; z-index: 1; padding: 3.5% 3% 3%;
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  background: var(--jet); border: 1px solid var(--foil); border-radius: 3px;
+  box-shadow: inset 0 0 0 1.5px var(--jet), inset 0 0 0 2.2px var(--foil2);
+}
+.fo-name {
+  font: 400 calc(var(--cw) * 0.125)/1.02 var(--serif); color: var(--foil); text-align: center;
+  text-wrap: balance; letter-spacing: 0.01em;
+}
+.fo-plate.long .fo-name { font-size: calc(var(--cw) * 0.112); }
+.fo-gift {
+  display: none; align-items: center; gap: 0.2em; font: 900 calc(var(--cw) * 0.12)/1 var(--body);
+  color: var(--text); font-style: normal; font-variant-numeric: tabular-nums;
+}
+.fo-gift .ic { width: 1.15em; height: 1.15em; }
+.fo-card.gifted .fo-gift { display: inline-flex; animation: foGift 0.5s cubic-bezier(.2, .9, .3, 1.5) backwards; }
+@keyframes foGift { from { opacity: 0; scale: 0.3; } }
+/* The face's art lives a little once it's turned up. */
+.fo-face .tw { transform-box: fill-box; transform-origin: center; }
+.fo-card.picked .fo-face .tw, .fortune.all .fo-face .tw { animation: foTwinkle 2.4s ease-in-out infinite; }
+.fo-face .tw:nth-of-type(2n) { animation-delay: -0.8s; } .fo-face .tw:nth-of-type(3n) { animation-delay: -1.6s; }
+@keyframes foTwinkle { 50% { opacity: 0.35; scale: 0.7; } }
+.fo-face .spin { transform-box: fill-box; transform-origin: center; }
+.fo-card.picked .fo-face .spin { animation: foSpin 40s linear infinite; }
+.fo-card.picked .fo-face .spin.slow { animation-duration: 90s; }
+@keyframes foSpin { to { rotate: 360deg; } }
+
+/* The gift below the card: powerups and a life rise out of it; then the streak. */
+.fo-result { min-height: 0; }
+.fo-chips { display: flex; flex-wrap: wrap; justify-content: center; }
+.fo-chips:empty { display: none; }
+.fo-chips .reward-chip { margin: 6px 4px 2px; }
+.fo-chips .reward-chip.power-chip { margin: 8px 5px 4px; }
+.fo-chips .reward-chip.fo-rise { animation: foRise 0.6s cubic-bezier(.2, .9, .3, 1.15) backwards; }
+@keyframes foRise { from { opacity: 0; transform: translate(var(--rx), var(--ry)) scale(0.2); } 35% { opacity: 1; } }
+.fo-streak { margin-top: 6px; animation: fade 0.5s backwards; }
+.fo-streak .ic-streak { --ic-acc: var(--seal); --ic-line: var(--foil); }
+.fo-wait { margin-top: 2px; }
+.fo-wait .result-score { line-height: 1.1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .fortune *, .fortune *::before, .fortune *::after { animation: none !important; transition: none !important; }
+}
+
+/* Art colours, by class, from the theme (backs and faces alike). */
+.fo-art * { stroke-linejoin: round; stroke-linecap: round; }
+.fo-art .F { fill: var(--foil); } .fo-art .F2 { fill: var(--foil2); } .fo-art .S { fill: var(--seal); }
+.fo-art .C { fill: var(--card2); } .fo-art .K { fill: var(--card); } .fo-art .J { fill: var(--jet); }
+.fo-art .T { fill: var(--text); } .fo-art .N { fill: none; } .fo-art .R { fill: var(--rule); }
+.fo-art .sf { stroke: var(--foil); } .fo-art .sf2 { stroke: var(--foil2); } .fo-art .sj { stroke: var(--jet); }
+.fo-art .ss { stroke: var(--seal); } .fo-art .st { stroke: var(--text); } .fo-art .sr { stroke: var(--rule); }
+
+/* Hooks a design may use: a glow behind each card, a shine across a face. */
+.fo-glow { position: absolute; left: 50%; top: 50%; width: 0; height: 0; display: none; pointer-events: none; }
+.fo-shine {
+  position: absolute; inset: 0; z-index: 2; border-radius: 7px; pointer-events: none; opacity: 0;
+  background: linear-gradient(105deg, transparent 32%, rgba(255, 255, 255, 0.55) 48%, color-mix(in srgb, var(--foil) 60%, #fff) 52%, transparent 68%) no-repeat;
+  background-size: 250% 100%; background-position: 130% 0;
+}
+@keyframes foShine { 0% { opacity: 1; background-position: 130% 0; } 100% { opacity: 1; background-position: -30% 0; } }
+
+/* Drawn straight into a state (already drawn today; reduced motion): no entrances, no reveal moves. */
+.fortune.still :is(.fo-card, .fo-lift, .fo-decor, .fo-glow), .fortune.still .fo-gift { animation: none !important; }
+.fortune.still .fo-card, .fortune.still .fo-turn { transition: none !important; }
+
+/* The Eye of Fate on its reading cloth. */
+/* The cloth: the three lie on it a little askew, each with its shadow. */
+.fortune .fo-spread { --cw: 28.5cqi; --sh: calc(var(--ch) * 1.42 + 12px); }
+.fortune .fo-cloth { left: -3%; right: -3%; top: 9%; bottom: 0; animation: fade 0.4s backwards; }
+.fortune .fo-cloth svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.fortune .fo-card.c0 { --x: calc(var(--cw) * -1.14); --r: -5deg; --y: calc(var(--ch) * 0.04); }
+.fortune .fo-card.c1 { --r: 1.5deg; --y: calc(var(--ch) * -0.02); }
+.fortune .fo-card.c2 { --x: calc(var(--cw) * 1.14); --r: 5deg; --y: calc(var(--ch) * 0.05); }
+.fortune .fo-card { animation: fo4Lay 0.5s cubic-bezier(.3, .9, .4, 1.1) backwards; }
+.fortune .c1 { animation-delay: 0.1s; } .fortune .c2 { animation-delay: 0.2s; }
+@keyframes fo4Lay { from { scale: 1.25; opacity: 0; } }
+.fortune .fo-glow { display: block; inset: 4% -2% -4% 4%; width: auto; height: auto; border-radius: 7px; background: rgba(0, 0, 0, 0.45); transition: translate 0.4s, opacity 0.4s; }
+.fortune .fo-card:is(:hover, :active, :focus-visible, .hov) .fo-glow { translate: 4px 8px; opacity: 0.6; }
+/* The eyes blink, each to its own time, and wander (or follow your finger). */
+.fortune .fo-back :is(.eye, .lid) { transform-box: view-box; transform-origin: 50px 80px; }
+.fortune .fo-back .lid { scale: 1 0; }
+.fortune .fo-back .eye { animation: fo4Blink 5.2s ease-in-out infinite; }
+.fortune .c1 .fo-back .eye { animation-delay: -1.9s; animation-duration: 6.1s; } .fortune .c2 .fo-back .eye { animation-delay: -3.6s; animation-duration: 4.7s; }
+@keyframes fo4Blink { 0%, 90%, 100% { scale: 1 1; } 94% { scale: 1 0.06; } }
+.fortune .fo-back .iris { animation: fo4Look 7s ease-in-out infinite; transition: translate 0.25s; }
+.fortune .c1 .fo-back .iris { animation-delay: -2.5s; } .fortune .c2 .fo-back .iris { animation-delay: -5s; }
+@keyframes fo4Look { 0%, 20%, 100% { translate: 0 0; } 30%, 45% { translate: -4px 0.8px; } 60%, 75% { translate: 4px -0.8px; } }
+.fortune .fo-spread.look .fo-back .iris { animation: none; translate: var(--lx, 0px) var(--ly, 0px); }
+.fortune .fo-back .sb { transform-box: view-box; transform-origin: 50px 80px; transition: scale 0.4s, opacity 0.4s; opacity: 0.85; }
+.fortune .fo-card:is(:hover, :active, :focus-visible, .hov) .fo-back .sb { scale: 1.12; opacity: 1; }
+.fortune .fo-card:is(:hover, :active, :focus-visible, .hov) .fo-back .eye { animation: none; scale: 1.15; transition: scale 0.3s; }
+/* Picked: the eye opens wide, its sunburst blazes, it rises off the cloth and turns. */
+.fortune.chosen .fo-back .iris { animation: none; }
+.fortune.chosen .picked .fo-back .eye { animation: fo4Wide 0.6s cubic-bezier(.3, 1.6, .5, 1) forwards; }
+@keyframes fo4Wide { 0% { scale: 1; } 40% { scale: 1 0.1; } 100% { scale: 1.35; } }
+.fortune.chosen .picked .fo-back .sb { animation: fo4Blaze 0.7s ease-out forwards; }
+@keyframes fo4Blaze { to { scale: 1.3; opacity: 1; rotate: 15deg; } }
+.fortune.chosen .passed .fo-back .eye { animation: none; }
+.fortune.chosen .passed .fo-back .lid { scale: 1 1; transition: scale 0.35s ease-in 0.2s; }
+.fortune.chosen .picked .fo-glow { translate: 5px 10px; opacity: 0.3; }
+.fortune .fo-turn { transition-delay: 0.6s; transition-duration: 0.6s; }
+.fortune { --move-at: 0.45s; }
+.fortune.chosen .picked .fo-lift { animation: fo4Rise 1.3s ease-in-out; }
+@keyframes fo4Rise { 0% { translate: 0 0; } 30%, 55% { translate: 0 calc(var(--ch) * -0.07); } 100% { translate: 0 0; } }
+.fortune.chosen .picked .fo-shine { animation: foShine 0.6s ease-in-out 1.15s; }
+.fortune { --fo-gift-at: 1300ms; --fo-end: 2100ms; }
 
 /* Toast */
 .toast {
@@ -672,17 +1127,222 @@ h1, h2, h3, p { margin: 0; }
 .quest.claimed { opacity: 0.55; }
 .quest-done { width: 84px; text-align: center; color: var(--foil); font-size: 1.3rem; }
 
+/* ---------- Win screen (winModal in js/ui.js): a star chart and a ledger ----------
+   The level's own constellation is its three stars, each lit with a line of
+   light drawn to it; the score counts up on a gold plate across the chart's
+   foot, where the freed familiars perch; the stats are pictures that move
+   while they count; every reward is a line in one ledger card, a faint blank
+   line until it is written in (.zoom-wait, see playWin). */
+:root, .palette { --c-light: color-mix(in srgb, var(--foil) 30%, #fff); }
+.v-wait { opacity: 0; }
+.v-n { font-variant-numeric: tabular-nums; }
+.v-claimed { font-size: 0.85rem; color: var(--foil); font-weight: 900; white-space: nowrap; }
+.v-rise:not(.reward-chip) { animation: acRise 0.6s cubic-bezier(.2, .9, .3, 1.15) backwards; }
+
+/* An orb, lit as the game lights its orbs (the logo's orbs). */
+.v-orb {
+  display: block; width: var(--o, 26px); aspect-ratio: 1; border-radius: 50%;
+  background: var(--gloss), radial-gradient(circle at 44% 42%, transparent 58%, color-mix(in srgb, var(--fill), #fff) 72%), var(--shade), var(--fill);
+}
+
+/* A medallion: a disc of card stock in a foil rim, an icon struck on it. */
+.v-medal {
+  --m: 36px; width: var(--m); height: var(--m); flex: none; border-radius: 50%; display: grid; place-items: center; font-size: calc(var(--m) * 0.5);
+  background: radial-gradient(circle at 50% 32%, var(--card2), var(--card) 85%);
+  border: 1.5px solid var(--foil); box-shadow: inset 0 0 0 2px var(--card), inset 0 0 0 3px var(--foil2), 0 2px 0 var(--jet);
+}
+.v-medal .ic { width: 1.3em; height: 1.3em; vertical-align: 0; }
+.v-medal .ic-streak { width: 1.2em; height: 1.2em; }
+
+/* A wax seal: an uneven disc of the seal colour, its rim, what is pressed in. */
+.v-seal { --wax: var(--seal); display: block; width: var(--sz, 44px); height: var(--sz, 44px); overflow: visible; }
+.v-seal .sw { fill: var(--wax); stroke: color-mix(in srgb, var(--wax) 55%, #000); stroke-width: 0.8; }
+.v-seal .sr { fill: none; stroke: color-mix(in srgb, var(--wax) 50%, #000); stroke-width: 1.5; }
+.v-seal .si { fill: color-mix(in srgb, var(--wax) 84%, #000); }
+.v-seal .se * { fill: color-mix(in srgb, var(--wax) 58%, #000) !important; stroke: color-mix(in srgb, var(--wax) 62%, #fff) !important; stroke-width: 0.7 !important; }
+.v-seal .se .l { fill: none !important; }
+.v-seal .sh { fill: none; stroke: #fff; stroke-opacity: 0.38; stroke-width: 1.6; stroke-linecap: round; }
+.v-seal-shadow { fill: #000; opacity: 0.35; }
+@keyframes vStamp {
+  0% { transform: scale(2.6) rotate(-30deg); opacity: 0; }
+  40% { opacity: 1; }
+  60% { transform: scale(0.9) rotate(3deg); }
+  78% { transform: scale(1.08, 0.93); }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes vSpeck { 0% { opacity: 0; transform: none; } 20% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)); } }
+
+/* The stats as pictures: an orb bursting, an orb falling, a familiar set
+   free. While a number counts (.live) its picture moves; at rest it holds
+   the moment. */
+.v-pic { --pz: 44px; position: relative; display: grid; place-items: center; width: var(--pz); height: var(--pz); flex: none; }
+.v-pic > * { grid-area: 1 / 1; }
+.v-pic svg { width: 100%; height: 100%; overflow: visible; }
+.v-pic * { transform-box: view-box; }
+.v-pop .v-orb { --o: calc(var(--pz) * 0.46); }
+.v-pop .sd { transform: translate(var(--x), var(--y)) rotate(var(--r)); stroke: var(--jet); stroke-width: 0.5; }
+.v-pop .sp { fill: var(--c-light); }
+.v-pop.live .v-orb { animation: vPopOrb 0.8s ease-in infinite; }
+.v-pop.live .sd { animation: vShard 0.8s ease-out infinite; }
+.v-pop.live .sp { animation: vTwinkle 0.8s ease-in-out infinite; }
+@keyframes vPopOrb { 0%, 25% { transform: scale(1); opacity: 1; } 42% { transform: scale(1.2); opacity: 1; } 52% { transform: scale(0.3); opacity: 0; } 80% { transform: scale(0.3); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes vShard { 0%, 44% { transform: rotate(var(--r)) scale(0.3); opacity: 0; } 52% { opacity: 1; } 100% { transform: translate(calc(var(--x) * 1.35), calc(var(--y) * 1.35)) rotate(calc(var(--r) + 120deg)); opacity: 0; } }
+@keyframes vTwinkle { 0%, 40% { opacity: 0; transform: scale(0.4); } 60% { opacity: 1; transform: scale(1.2); } 100% { opacity: 0; transform: scale(0.6); } }
+.v-drop .v-orb { --o: calc(var(--pz) * 0.46); transform: translateY(16%); }
+.v-drop .tr { fill: none; stroke: var(--c-light); stroke-width: 1.5; stroke-linecap: round; opacity: 0.75; }
+.v-drop .th { fill: none; stroke: var(--rule); stroke-width: 1; stroke-dasharray: 1.5 1.5; }
+.v-drop.live .v-orb { animation: vFall 0.85s cubic-bezier(.5, 0, .9, .6) infinite; }
+.v-drop.live .tr { animation: vTrail 0.85s linear infinite; }
+@keyframes vFall { 0% { transform: translateY(-80%); opacity: 0; } 20%, 75% { opacity: 1; } 100% { transform: translateY(90%); opacity: 0; } }
+@keyframes vTrail { 0% { transform: translateY(-14px); opacity: 0; } 30%, 70% { opacity: 0.8; } 100% { transform: translateY(10px); opacity: 0; } }
+.v-free .ic-fam { width: calc(var(--pz) * 0.66); height: calc(var(--pz) * 0.66); transform: translateY(-10%); }
+.v-free .gl { fill: color-mix(in srgb, #fff 14%, transparent); stroke: color-mix(in srgb, #fff 60%, transparent); stroke-width: 1; stroke-linejoin: round; }
+.v-free.live .ic-fam { animation: vHop 0.5s ease-out infinite alternate; }
+@keyframes vHop { from { transform: translateY(8%) scale(0.92, 1.05); } to { transform: translateY(-22%); } }
+
+/* The level's constellation (sky() in shared.js): faint lines and stars,
+   legs of light that draw in, and three star sockets that light. */
+.c-sky { display: block; width: 100%; height: auto; overflow: visible; }
+.c-sky * { transform-box: fill-box; }
+.c-line { stroke: var(--foil2); stroke-width: 0.8; stroke-dasharray: 2 3; opacity: 0.5; }
+.c-leg { stroke: var(--c-light); stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset var(--seg, 110ms) linear calc(var(--i) * var(--seg, 110ms)); }
+.c-leg.on { stroke-dashoffset: 0; }
+.c-dot { fill: var(--text); opacity: 0.55; animation: twinkle 3s ease-in-out var(--d) infinite; }
+.c-socket { fill: color-mix(in srgb, var(--jet) 70%, transparent); stroke: var(--rule); stroke-width: 0.8; stroke-dasharray: 1.6 1.4; transition: opacity 0.3s; }
+.c-dim { fill: var(--rule); transition: opacity 0.3s; }
+.c-star { fill: var(--foil); stroke: var(--jet); stroke-width: 0.8; stroke-linejoin: round; transform-origin: center; transform: scale(0); }
+.c-glow { opacity: 0; transform-origin: center; }
+.c-spark { fill: var(--c-light); opacity: 0; transform-origin: center; }
+.c-pick.lit .c-star { animation: cStar 0.6s cubic-bezier(.2, .9, .3, 1.6) forwards; }
+.c-pick.lit .c-glow { animation: cGlow 0.9s ease-out forwards; }
+.c-pick.lit .c-spark { animation: cSpark 0.75s ease-out var(--sd) both; }
+.c-pick.lit :is(.c-socket, .c-dim) { opacity: 0; }
+@keyframes cStar { 0% { transform: scale(0.1) rotate(-140deg); } 100% { transform: scale(1) rotate(0); } }
+@keyframes cGlow { 0% { opacity: 0; transform: scale(0.3); } 40% { opacity: 1; transform: scale(1.35); } 100% { opacity: 0.7; transform: none; } }
+@keyframes cSpark { 0% { opacity: 0; transform: none; } 20% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(90deg); } }
+/* A powerup's icon in a medallion: alive as in a reward chip (.power-chip). */
+.v-pw { display: contents; }
+.v-pw .ic { width: 1.55em; height: 1.55em; margin: 0; filter: none; }
+.c-leg { transition-duration: calc(300ms / var(--n)); transition-delay: calc(var(--i) * 300ms / var(--n)); }
+
+.vc-chart {
+  position: relative; border-radius: 6px; padding: 22px 8px 34px;
+  background: radial-gradient(120% 95% at 50% 0%, color-mix(in srgb, var(--sky2) 50%, var(--card)), color-mix(in srgb, var(--sky0) 60%, var(--card)) 72%);
+  border: 1.5px solid var(--foil2); box-shadow: inset 0 0 0 3px var(--card), inset 0 0 0 4px color-mix(in srgb, var(--foil2) 45%, transparent);
+}
+.vc-chart::before {
+  content: ""; position: absolute; inset: 4px; border-radius: 4px; pointer-events: none; opacity: 0.7;
+  background: radial-gradient(1px 1px at 18% 30%, #fff 50%, transparent 51%) 0 0 / 70px 60px, radial-gradient(1px 1px at 60% 70%, #fffa 50%, transparent 51%) 0 0 / 53px 47px;
+}
+.vc-sign { position: absolute; left: 12px; top: 7px; font: 400 0.92rem/1 var(--serif); color: var(--foil); }
+.vc-sign span { font: 800 0.72rem/1 var(--body); color: var(--muted); }
+.vc-chart .c-sky { position: relative; max-height: 128px; }
+.vc-chart.all .c-line { opacity: 0.9; stroke: var(--foil); transition: opacity 0.6s, stroke 0.6s; }
+/* The familiars fly up and perch along the top of the plate. */
+.vc-perch { position: absolute; left: 0; right: 0; bottom: calc(100% - 3px); display: flex; justify-content: center; gap: 0; pointer-events: none; }
+.vc-fam { width: 25px; height: 25px; margin: 0 -1px; transition: transform 0.9s cubic-bezier(.25, .8, .3, 1.15), opacity 0.4s; }
+.vc-fam .ic { width: 25px; height: 25px; display: block; filter: drop-shadow(0 0 2px color-mix(in srgb, var(--foil) 55%, transparent)); transform-origin: 50% 100%; animation: v1Bob 2.6s ease-in-out var(--d) infinite; }
+.vc-fam.v-wait { transform: translate(var(--sx), 170px) scale(0.6); }
+@keyframes v1Bob { 50% { transform: translateY(-3px) rotate(-3deg); } }
+.vc-plate {
+  position: relative; z-index: 2; width: fit-content; min-width: 54%; margin: -21px auto 0; padding: 2px 18px 3px; border-radius: 4px; text-align: center;
+  font: 900 1.85rem/1.2 var(--body); font-variant-numeric: tabular-nums; color: var(--jet);
+  background: radial-gradient(circle at 9px 50%, var(--jet) 1.6px, transparent 2.2px), radial-gradient(circle at calc(100% - 9px) 50%, var(--jet) 1.6px, transparent 2.2px),
+    linear-gradient(180deg, color-mix(in srgb, var(--foil) 55%, #fff), var(--foil) 45%, var(--foil2));
+  border: 2px solid var(--jet); box-shadow: inset 0 0 0 2px var(--foil), inset 0 0 0 3px var(--jet), 0 4px 0 var(--jet);
+}
+.vc-best { text-wrap: balance; margin-top: 8px; font: 400 1.1rem/1 var(--serif); color: var(--foil); letter-spacing: 0.04em; transition: opacity 0.3s, transform 0.4s cubic-bezier(.2, .9, .3, 1.6); }
+.vc-best.v-wait { transform: scale(0.4); }
+.vc-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)); gap: 4px; margin-top: 12px; }
+.vc-stat { display: grid; justify-items: center; transition: opacity 0.3s, transform 0.45s cubic-bezier(.2, .9, .3, 1.3); }
+.vc-stat.v-wait { transform: translateY(10px) scale(0.8); }
+.vc-stat .v-pic { --pz: 46px; }
+.vc-stat b { color: var(--foil); font-size: 1.3rem; font-weight: 900; line-height: 1.05; margin-top: 2px; }
+.vc-stat > span { font-size: 0.74rem; color: var(--muted); }
+.vc-feats { margin-top: 6px; font-size: 0.8rem; color: var(--muted); transition: opacity 0.4s; }
+.vc-feats b { color: var(--text); }
+/* The ledger: one tarot card strip, its title on a plate in its top edge. */
+.vc-ledger {
+  position: relative; margin: 24px 0 4px; padding: 14px 8px 4px; border-radius: 6px; text-align: left;
+  background: var(--star) no-repeat left 6px top 6px / 7px, var(--star) no-repeat right 6px top 6px / 7px,
+    var(--star) no-repeat left 6px bottom 6px / 7px, var(--star) no-repeat right 6px bottom 6px / 7px, var(--card2);
+  border: 2px solid var(--foil); box-shadow: inset 0 0 0 3px var(--card2), inset 0 0 0 4px var(--foil2), 0 4px 0 var(--jet);
+}
+.vc-lt {
+  position: absolute; top: 0; left: 50%; transform: translate(-50%, -58%); padding: 1px 12px 2px; white-space: nowrap;
+  font: 400 1rem/1.2 var(--serif); color: var(--foil); background: var(--jet); box-shadow: 0 -1px 0 var(--foil2), 0 1px 0 var(--foil2);
+}
+.vc-tease { margin-top: 12px; color: var(--muted); font-size: 0.9rem; font-weight: 800; transition: opacity 0.4s; }
+
+/* The game's own reward rows (the chest, the festival, sigils, Moon Tasks)
+   as lines of the ledger. */
+.vc-ledger > .chest-row {
+  display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 2px 10px;
+  margin: 0; padding: 8px 4px; width: 100%; text-align: left; background: none; box-shadow: none;
+  border: 1.5px solid transparent; border-radius: 6px; position: relative;
+}
+.vc-ledger > .chest-row + .chest-row { background: linear-gradient(90deg, var(--foil2) 50%, transparent 0) top left / 6px 1px repeat-x; }
+.vc-ledger > .chest-row.ready { background-color: color-mix(in srgb, var(--seal) 18%, transparent); border-color: var(--seal); box-shadow: none; }
+.vc-ledger .chest-title { margin: 0; font-weight: 800; font-size: 0.9rem; line-height: 1.2; }
+.vc-ledger .chest-main { display: flex; flex-direction: column; gap: 2px; }
+.vc-ledger .chest-main .quest-bar { margin: 2px 0 1px; }
+.vc-ledger .ledger-sub, .vc-ledger .sigil-row-sub, .vc-ledger .fest-bless-left { margin: 0; font-size: 0.74rem; color: var(--muted); font-weight: 700; line-height: 1.25; }
+.vc-md { display: grid; place-items: center; width: 40px; height: 40px; }
+.vc-md .v-medal { --m: 36px; }
+.vc-amt, .vc-ledger .chest-count { font-weight: 900; color: var(--foil); white-space: nowrap; font-size: 1rem; }
+.vc-amt .ic { vertical-align: -0.2em; }
+/* An icon set straight in a row (the festival, the Moon Tasks): a medallion too. */
+.vc-ledger .chest-row > .chest-icon {
+  width: 36px; height: 36px; margin: 2px; display: grid; place-items: center; font-size: 1.15rem; border-radius: 50%;
+  background: radial-gradient(circle at 50% 32%, var(--card2), var(--card) 85%);
+  border: 1.5px solid var(--foil); box-shadow: inset 0 0 0 2px var(--card), inset 0 0 0 3px var(--foil2), 0 2px 0 var(--jet);
+}
+.vc-ledger .sigil-row-icons { justify-content: center; }
+.vc-ledger .sigil-row-icons .sigil { --size: 30px !important; }
+.vc-ledger .fest-paid { grid-column: 1 / -1; }
+.vc-ledger .fest-paid .reward-chip { background: var(--card); }
+/* The Lucky Streak's line: its candelabrum, small, at the end. */
+.vc-ledger .ls-mini { display: block; position: relative; width: 64px; aspect-ratio: 128 / 84.4; margin: -4px 0 0; }
+.vc-ledger .ls-mini .lucky-streak { position: absolute; inset: 0; display: block; line-height: 0; }
+.vc-ledger .ls-mini .ls-solo { display: inline; }
+/* The first win: a wax seal, stamped. */
+.vc-ledger > .is-first:not(.zoom-wait) { background-color: color-mix(in srgb, var(--seal) 13%, transparent); }
+.vc-ledger > .is-first .v-seal { --sz: 42px; }
+.vc-ledger > .is-first:not(.zoom-wait) .v-seal { animation: vStamp 0.6s cubic-bezier(.3, .8, .4, 1) both; }
+.vc-ledger > .is-first.settled .v-seal { animation: none; }
+/* The chest: the coffer is the medallion, then opens in the middle of its line. */
+.vc-ledger > .chest-row .chest-stage { margin: 0; }
+.vc-ledger > .chest-row .astral-chest { width: 48px; margin: -14px -4px -4px; }
+.vc-ledger > .chest-row.opened { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 0; padding-top: 0; }
+.vc-ledger > .chest-row.opened .astral-chest { width: 112px; margin: -8px 0 2px; }
+.vc-ledger .chest-prize { width: 100%; text-align: center; }
+.vc-ledger .chest-prize .chest-title { font: 400 1.05rem/1.2 var(--serif); color: var(--foil); margin-bottom: 6px; }
+.vc-ledger .chest-prize .reward-chip { padding: 3px 10px; margin: 3px; border-radius: 999px; font-size: 0.85rem; background: var(--card); border: 1px solid var(--foil2); }
+.vc-ledger .chest-prize .reward-chip.power-chip { padding-left: 8px; }
+.vc-ledger .claim-pill { padding: 4px 7px; font-size: 0.76rem; gap: 3px; }
+/* Not yet written: a blank line and an empty ring, faint. */
+.vc-ledger > .zoom-wait { scale: 1; opacity: 1; }
+.vc-ledger > .chest-row > * { transition: opacity 0.3s, transform 0.4s cubic-bezier(.2, .9, .3, 1.2); }
+.vc-ledger > .zoom-wait > * { opacity: 0; transform: translateX(-10px); }
+.vc-ledger > .chest-row::before, .vc-ledger > .chest-row::after { content: ""; position: absolute; pointer-events: none; opacity: 0; transition: opacity 0.3s; }
+.vc-ledger > .chest-row::before { left: 6px; top: 50%; width: 34px; height: 34px; margin-top: -17px; border-radius: 50%; border: 1.5px dashed var(--rule); }
+.vc-ledger > .chest-row::after { left: 56px; right: 10px; top: 50%; border-top: 2px dotted var(--rule); }
+.vc-ledger > .zoom-wait::before { opacity: 0.55; }
+.vc-ledger > .zoom-wait::after { opacity: 0.4; }
+.vc-ledger > .chest-row .v-medal { transition: transform 0.45s cubic-bezier(.2, .9, .3, 1.7); }
+.vc-ledger > .zoom-wait .v-medal { transform: scale(0.3); }
+.victory .vc-tease.zoom-wait { scale: 1; opacity: 0; }
+.vc-ledger > .zoom-wait.claim { border-color: transparent; box-shadow: none; background: none; }
+.vc-ledger .claim-pill .ic { width: 1.1em; height: 1.1em; }
+/* Back from a window opened over the win screen, a lit star stays as it ended. */
+.c-pick.settled :is(.c-star, .c-glow, .c-spark) { animation: none; }
+.c-pick.settled .c-star { transform: none; }
+.c-pick.settled .c-glow { opacity: 0.7; }
+/* The way on: its words stay on one line on a small phone. */
+.modal:has(.victory) .button-row .btn { padding-inline: 12px; white-space: nowrap; }
+
 /* ---------- Win screen ---------- */
 .near-miss { margin-top: 10px; font-size: 1.15rem; font-weight: 900; color: var(--foil); animation: bump 1.2s infinite; }
-.win-constellation { margin: -4px auto 4px; width: 70%; max-width: 220px; }
-.win-constellation svg { width: 100%; aspect-ratio: 1; overflow: visible; }
-.win-constellation p { color: var(--muted); font-size: 0.9rem; margin-top: -6px; }
-.draw-in line { stroke: var(--foil); stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 120; stroke-dashoffset: 120; animation: drawLine 1.4s ease-out forwards; }
-.draw-in line:nth-child(2) { animation-delay: 0.15s; } .draw-in line:nth-child(3) { animation-delay: 0.3s; }
-.draw-in line:nth-child(4) { animation-delay: 0.45s; } .draw-in line:nth-child(5) { animation-delay: 0.6s; }
-.draw-in line:nth-child(6) { animation-delay: 0.75s; } .draw-in line:nth-child(n+7) { animation-delay: 0.9s; }
-.draw-in circle { fill: var(--text); animation: starPop 0.6s backwards, twinkle 2.5s 0.6s infinite; }
-@keyframes drawLine { to { stroke-dashoffset: 0; } }
 
 .side-panel { display: none; }
 @media (min-width: 1100px) and (min-height: 600px) {
@@ -705,11 +1365,6 @@ h1, h2, h3, p { margin: 0; }
 }
 
 /* ---------- Lucky Streak, Astral Chest, first-win bonus ---------- */
-.play-bonus {
-  position: absolute; top: -12px; right: 14px; padding: 4px 10px; border-radius: 6px;
-  background: var(--seal); color: var(--text); border: 2px solid var(--jet); font-size: 0.75rem; font-weight: 900;
-  box-shadow: 0 3px 0 var(--jet); animation: float 2.4s ease-in-out infinite;
-}
 .progress-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .prog-card { padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; justify-content: center; min-width: 0; }
 .prog-card.hot { border-color: var(--foil2); }
@@ -942,39 +1597,156 @@ h1, h2, h3, p { margin: 0; }
 .prog-card.chest.grand .chest-loot { top: calc(min(100cqw, 200px) * (48.9 - 21) / 64); flex-wrap: wrap; row-gap: 2px; }
 /* ==== end of the Astral Chest skin ==== */
 
+/* ---------- The Lucky Streak (js/streak.js) ----------
+   The home card is the drawing, as the chest's is: no box, the half card's
+   width (up to 200px), 128 x 84.4 units, so it stands exactly as tall as the
+   Astral Chest beside it. Its words sit on the plinth's panel (--ls-ty,
+   --ls-sy), and at three wins or more the count is a wax seal stamped on it
+   (.ls-count). g.ls-f1-3 are its flames, in the order they light: .on when
+   lit, .ignite as a win lights one, .out as a loss snuffs it; .full on the
+   wrapper at 3+ wins sheds embers. Colours come only from the theme.
+   ==== Lucky Streak skin ==== */
+.prog-card.streak {
+  container-type: inline-size; display: block; position: relative; align-self: end;
+  padding: 0; background: none; border: 0; box-shadow: none;
+}
+.ls-stage { position: relative; display: block; width: min(100cqw, 200px); aspect-ratio: 128 / 84.4; margin: 0 auto; }
+.lucky-streak { position: absolute; inset: 0; display: block; line-height: 0; pointer-events: none; }
+.ls-art { display: block; width: 100%; height: 100%; overflow: visible; }
+.prog-card.streak .prog-title {
+  position: absolute; z-index: 1; left: var(--ls-tx, 50%); top: var(--ls-ty, 53.3%); transform: translate(-50%, -50%);
+  margin: 0; white-space: nowrap; justify-content: center;
+  font-size: clamp(0.84rem, 9.2cqw, 1.08rem); color: var(--foil); padding: 1px 10px 2px; background: var(--jet);
+  box-shadow: 0 -1px 0 var(--foil2), 0 1px 0 var(--foil2);
+}
+.prog-card.streak .prog-sub {
+  position: absolute; z-index: 1; left: var(--ls-sx, 50%); top: var(--ls-sy, 77.5%); width: var(--ls-sw, 84%);
+  transform: translate(-50%, -50%); margin: 0; text-align: center; text-wrap: balance;
+  font: 800 clamp(0.7rem, 6.6cqw, 0.8rem)/1.15 var(--body); color: var(--ls-ink, color-mix(in srgb, var(--foil) 40%, var(--text)));
+  text-shadow: 0 1px 0 var(--jet), 0 0 3px var(--jet); transition: opacity 0.25s;
+}
+.prog-sub.swap { opacity: 0; }
+/* The count, at 3 wins or more: a wax seal stamped on the drawing. */
+.ls-count {
+  position: absolute; z-index: 2; left: var(--ls-cx, 89%); top: var(--ls-cy, 40%);
+  transform: translate(-50%, -50%) rotate(-8deg); min-width: 2.25em; height: 2.25em; padding: 0 0.35em;
+  display: grid; place-items: center; border-radius: 1.15em; white-space: nowrap;
+  font: 900 clamp(0.68rem, 6.6cqw, 0.8rem)/1 var(--body); color: #fff; text-shadow: 0 1px 0 var(--jet);
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--seal) 65%, #fff), var(--seal) 55%, color-mix(in srgb, var(--seal) 60%, #000));
+  box-shadow: 0 0 0 1.5px var(--jet), 0 0 0 3px var(--foil), 0 0 0 4.5px var(--jet), 0 2px 0 4.5px var(--jet);
+}
+.ls-count.stamp { animation: lsStamp 0.5s cubic-bezier(.3, 1.5, .5, 1) both; }
+.ls-count.gone { animation: lsUnstamp 0.45s ease-in both; }
+@keyframes lsStamp { 0% { opacity: 0; transform: translate(-50%, -50%) rotate(-30deg) scale(2.2); } 45% { opacity: 1; } 70% { transform: translate(-50%, -50%) rotate(-4deg) scale(0.9); } 100% { transform: translate(-50%, -50%) rotate(-8deg); } }
+@keyframes lsUnstamp { to { opacity: 0; transform: translate(-50%, 30%) rotate(14deg) scale(0.8); } }
+
+/* The paint kit (as the chest's): .w lacquer, .wl/.wd lighter and darker,
+   .m foil, .md/.ml darker and lighter foil, .n night, .g seal, .j black,
+   .ln a foil line, .hl a white glint, .lt starlight, .sh its shadow,
+   .wax/.waxd a candle and its shaded side, .plaque a night panel in foil,
+   .fr a fine foil frame. */
+.ls-art {
+  --lsBody: color-mix(in srgb, var(--seal) 34%, var(--card2));
+  --lsBodyL: color-mix(in srgb, var(--seal) 52%, var(--card2));
+  --lsBodyD: color-mix(in srgb, var(--seal) 22%, var(--jet));
+  --lsMetal: var(--foil);
+  --lsMetalD: var(--foil2);
+  --lsMetalL: color-mix(in srgb, var(--foil) 45%, #fff);
+  --lsNight: color-mix(in srgb, var(--card) 55%, #000);
+  --lsLight: color-mix(in srgb, var(--foil) 26%, #fff);
+  --lsLine: var(--jet);
+  --lsWax: color-mix(in srgb, var(--text) 82%, var(--foil));
+  --lsWaxD: color-mix(in srgb, var(--text) 50%, var(--card2));
+  --lsAsh: color-mix(in srgb, var(--text) 30%, var(--card2));
+  --lsSmoke: color-mix(in srgb, var(--text) 70%, var(--card2));
+}
+.ls-art * { transform-box: view-box; }
+.ls-art .w { fill: var(--lsBody); stroke: var(--lsLine); stroke-width: 0.9; stroke-linejoin: round; }
+.ls-art .wl { fill: var(--lsBodyL); }
+.ls-art .wd { fill: var(--lsBodyD); }
+.ls-art .m { fill: var(--lsMetal); stroke: var(--lsLine); stroke-width: 0.7; stroke-linejoin: round; }
+.ls-art .md { fill: var(--lsMetalD); }
+.ls-art .ml { fill: var(--lsMetalL); }
+.ls-art .n { fill: var(--lsNight); }
+.ls-art .g { fill: var(--seal); stroke: var(--lsLine); stroke-width: 0.6; stroke-linejoin: round; }
+.ls-art .j { fill: var(--lsLine); }
+.ls-art .ln { fill: none; stroke: var(--lsMetal); stroke-width: 0.9; stroke-linecap: round; stroke-linejoin: round; }
+.ls-art .hl { fill: none; stroke: #fff; stroke-opacity: 0.45; stroke-width: 0.9; stroke-linecap: round; }
+.ls-art .lt { fill: var(--lsLight); }
+.ls-art .sh { fill: #000; opacity: 0.4; }
+.ls-art .wax { fill: var(--lsWax); stroke: var(--lsLine); stroke-width: 0.7; stroke-linejoin: round; }
+.ls-art .waxd { fill: var(--lsWaxD); }
+.ls-art .wick { fill: none; stroke: var(--lsLine); stroke-width: 0.9; stroke-linecap: round; }
+.ls-art .plaque { fill: var(--lsNight); stroke: var(--lsMetal); stroke-width: 0.7; }
+.ls-art .fr { fill: none; stroke: var(--lsMetalD); stroke-width: 0.5; }
+.ls-art .ls-solo { display: none; }
+
+/* The flame: the streak icon's three layers, foil, seal and a white-hot heart. */
+.ls-art { --flO: var(--foil); --flM: var(--seal); --flH: color-mix(in srgb, var(--foil) 35%, #fff); }
+.ls-flw .o { fill: var(--flO); stroke: var(--lsLine); stroke-width: 0.7; stroke-linejoin: round; }
+.ls-flw .mid { fill: var(--flM); stroke: color-mix(in srgb, var(--foil) 55%, #fff); stroke-width: 0.45; stroke-linejoin: round; }
+.ls-flw .hot { fill: var(--flH); }
+.ls-flw .em { fill: var(--lsLight); opacity: 0; transform-box: fill-box; transform-origin: center; }
+/* Unlit, a flame is gone; lit, it licks up from its base in its three layers,
+   each at its own speed (flameLick, as the icon's); a full streak sheds embers. */
+.ls-f .ls-flw { transform: scale(0.3, 0); opacity: 0; }
+.ls-f.on .ls-flw { transform: none; opacity: 1; }
+.ls-f.on .ls-flw > path { animation: flameLick 1.6s ease-in-out var(--d, 0s) infinite; }
+.ls-f.on .ls-flw > .mid { animation-duration: 1.1s; animation-delay: calc(var(--d, 0s) - 0.3s); }
+.ls-f.on .ls-flw > .hot { animation-duration: 0.8s; animation-delay: calc(var(--d, 0s) - 0.5s); }
+.lucky-streak.full .ls-f.on .em { animation: lsEmber var(--u, 1.3s) ease-out calc(var(--d, 0s) + var(--e, 0s)) infinite; }
+.ls-art .ls-glow { opacity: 0; transition: opacity 0.5s; }
+.ls-f.on .ls-glow { opacity: var(--ls-glow, 0.7); }
+.lucky-streak.full .ls-f.on .ls-glow { animation: lsPulse 1.7s ease-in-out var(--d, 0s) infinite alternate; }
+.ls-art .ls-flash { opacity: 0; transform-box: fill-box; transform-origin: center; }
+.ls-art .ls-spark { opacity: 0; fill: var(--lsLight); }
+.ls-art .ls-smoke { fill: none; stroke: var(--lsSmoke); stroke-width: 1.15; stroke-linecap: round; opacity: 0; stroke-dasharray: 30; stroke-dashoffset: 30; }
+@keyframes lsEmber { 0% { opacity: 0; transform: translate(0, 0) scale(1); } 15% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx, 0px), -15px) scale(0.3); } }
+@keyframes lsPulse { from { opacity: calc(var(--ls-glow, 0.7) * 0.75); } to { opacity: 1; } }
+
+/* A win: the next flame catches, with a flash and a few sparks. */
+.ls-f.ignite .ls-flw { animation: lsIgnite 0.9s ease-out both; }
+.ls-f.ignite .ls-flash { animation: lsFlash 0.9s ease-out both; }
+.ls-f.ignite .ls-spark { animation: lsSpark 0.75s cubic-bezier(.15, .7, .3, 1) calc(0.12s + var(--sd, 0ms)) both; }
+@keyframes lsIgnite { 0% { transform: scale(0.15, 0); opacity: 0; } 12% { transform: scale(0.3, 0.25); opacity: 1; } 35% { transform: scale(0.75, 0.9) skewX(-6deg); } 60% { transform: scale(1.2, 1.35) skewX(4deg); } 80% { transform: scale(0.95, 0.92); } 100% { transform: none; opacity: 1; } }
+@keyframes lsFlash { 0% { opacity: 0; transform: scale(0.2); } 30% { opacity: 1; transform: scale(1.3); } 100% { opacity: 0; transform: scale(2.2); } }
+@keyframes lsSpark { 0% { opacity: 0; transform: translate(0, 0) scale(0.3); } 15% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1) rotate(90deg); } }
+
+/* A loss: every lit flame gutters, gasps and goes out; smoke curls up. */
+.ls-f.out .ls-flw { animation: lsGutter 1.2s ease-in both; }
+.lucky-streak .ls-f.on.out .ls-glow { animation: lsGlowOut 1.2s ease-in both; }
+.ls-f.out .ls-smoke { animation: lsSmoke 1.9s ease-out 0.8s both; }
+.ls-f.out .ls-smoke.s2 { animation-delay: 1s; }
+@keyframes lsGutter {
+  0% { transform: none; opacity: 1; }
+  15% { transform: scale(1.1, 0.7) skewX(8deg); }
+  30% { transform: scale(0.95, 1.05) skewX(-7deg); }
+  46% { transform: scale(0.9, 0.42) skewX(6deg); }
+  58% { transform: scale(0.85, 0.7) skewX(-3deg); }
+  78% { transform: scale(0.5, 0.15); opacity: 1; }
+  100% { transform: scale(0.3, 0); opacity: 0; }
+}
+@keyframes lsGlowOut { from { opacity: var(--ls-glow, 0.7); } to { opacity: 0; } }
+@keyframes lsSmoke { 0% { opacity: 0; stroke-dashoffset: 30; transform: none; } 15% { opacity: 0.9; } 100% { opacity: 0; stroke-dashoffset: 0; transform: translateY(-7px); } }
+
+/* The Candelabrum: the words are the plinth's name plate, where the chest's are. */
+.ls-candelabrum .arm { fill: none; stroke: var(--lsLine); stroke-width: 4.2; stroke-linecap: round; }
+.ls-candelabrum .arm.a2 { stroke: var(--lsMetal); stroke-width: 2.6; }
+.prog-card.streak:has(.ls-candelabrum) { --ls-sy: 77.8%; --ls-cx: 89%; --ls-cy: 42%; }
+/* Its panel is a little narrower than the chest's front: on a small phone the
+   line under the title shrinks with the card, so the longest still fits. */
+.prog-card.streak:has(.ls-candelabrum) .prog-sub { font-size: clamp(0.62rem, 6.6cqw, 0.8rem); }
+/* ==== end of the Lucky Streak skin ==== */
+
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 8px; margin: 12px 0 4px; }
 .stat { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border-radius: 6px; background: var(--card2); }
 .stat b { color: var(--foil); font-size: 1.1rem; font-variant-numeric: tabular-nums; }
 .stat > span { font-size: 0.72rem; color: var(--muted); }
-/* The win screen plays out in turn (playWin in js/ui.js). Its stats are dealt
-   face down, with the daily fortune's card backs, and turned over one by one,
-   lifted as they turn. */
-.stat-card { display: grid; transform-style: preserve-3d; transform: perspective(420px) rotateY(180deg); }
-.stat-card.flipped { transform: none; animation: statTurn 0.56s cubic-bezier(.3, .8, .4, 1) backwards; }
-@keyframes statTurn {
-  0% { transform: perspective(420px) rotateY(180deg); }
-  45% { transform: perspective(420px) translateY(-5px) rotateY(90deg) scale(1.12); }
-  100% { transform: perspective(420px) rotateY(0deg); }
-}
-.stat-card > * { grid-area: 1 / 1; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
-/* Its face is framed like a turned fortune card (.tarot-face): a foil edge and
-   a finer line set in from it. */
-.stat-card .stat {
-  padding: 12px 8px; background: var(--card); border: 2px solid var(--foil);
-  box-shadow: inset 0 0 0 3px var(--card), inset 0 0 0 4.5px var(--foil2), 0 5px 0 var(--jet);
-}
-.stat-card .tarot-back {
-  position: relative; inset: auto; transform: rotateY(180deg); border-radius: 6px; padding: 0; font-size: 1.3rem;
-  background-size: 6px, 6px, 6px, 6px, auto;
-  background-position: left 6px top 6px, right 6px top 6px, left 6px bottom 6px, right 6px bottom 6px, 0 0;
-}
 /* Its rewards each zoom in from a point in the middle of their place. */
 .zoomable { transition: scale 0.43s cubic-bezier(.2, .9, .3, 1.2), opacity 0.18s; }
 button.tap-row.zoomable { transition: transform 0.12s, border-color 0.2s, scale 0.43s cubic-bezier(.2, .9, .3, 1.2), opacity 0.18s; }
 .zoom-wait { scale: 0.02; opacity: 0; pointer-events: none; }
 .reward-chip.zoomable { animation: none; }
-.new-best { color: var(--foil); font-family: var(--serif); font-weight: 400; font-size: 1.15rem; letter-spacing: 0.04em; margin-top: -4px; animation: bump 1.2s 3; }
-.win-streak { margin-top: 10px; font-size: 0.9rem; color: var(--foil); }
 .chest-row {
   display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 12px; border-radius: 6px;
   background: var(--card2); border: 2px solid transparent; text-align: left;
@@ -1011,7 +1783,6 @@ button.tap-row.zoomable { transition: transform 0.12s, border-color 0.2s, scale 
 .btn-sub { font-size: 0.8rem; opacity: 0.8; }
 
 .fly { position: fixed; left: 0; top: 0; z-index: 50; pointer-events: none; font-size: 1.3rem; margin: -0.65em 0 0 -0.5em; }
-.teaser { margin-top: 12px; color: var(--muted); font-size: 0.92rem; font-weight: 800; }
 
 /* ---------- Wheel of the Year ---------- */
 /* Each sabbat is a trump of the deck, printed in its festival theme's own
